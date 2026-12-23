@@ -38,6 +38,7 @@ import {
   yenText,
 } from '../../engine';
 import { CUISINE_ART, MEALS_ART } from '../art';
+import { useDraftText } from '../drafts';
 import { WEEKDAYS_MON_FIRST, budgetText, cls, plainYen, weekdaysText } from '../lib';
 import { Art } from './Art';
 import { CountStepper, RadioSeg, WeekdayPicker } from './Forms';
@@ -403,9 +404,9 @@ export function BudgetPicker({
   live?: boolean;
 }) {
   const custom = value !== null && !BUDGET_STEPS.includes(value);
-  const [text, setText] = useState(custom ? String(value) : '');
-  const [error, setError] = useState<string | null>(null);
   const inputId = `${idPrefix}-budget-other`;
+  const [text, setText] = useDraftText(inputId, custom ? String(value) : '');
+  const [error, setError] = useState<string | null>(null);
   const pick = (next: number | null) => {
     setText('');
     setError(null);

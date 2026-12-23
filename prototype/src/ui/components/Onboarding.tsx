@@ -8,11 +8,13 @@ import type { ReactNode } from 'react';
 import type { Catalog, CuisineGenre, CuisineLevel, Household, ISODate, OnboardingInput, SpiceLevel, Weekday } from '../../engine';
 import type { AppTarget } from '../../pwa';
 import { DEFAULT_CUISINES, SPICE_LABEL, householdNotices } from '../../engine';
+import { checkSettingsExtras } from '../../engine/settings';
+import { isRecord, isText, keptDraft, useKeepDraft } from '../drafts';
 import { budgetText, cls, normalizeForSearch } from '../lib';
 import type { ClockMode } from '../storage';
 import { Art } from './Art';
 import type { MemberDraft } from './Forms';
-import { DishPicker, MemberEditor, PLAN_INFO, PlanPicker, RadioSeg, emptyMemberDraft, exclusionLine, memberLine } from './Forms';
+import { DishPicker, MemberEditor, PLAN_INFO, PlanPicker, RadioSeg, emptyMemberDraft, exclusionLine, isMemberDraft, memberLine } from './Forms';
 import { Icon } from './Icon';
 import type { MealsValue } from './SettingsFields';
 import {
@@ -44,6 +46,46 @@ export const PLAN_NOTE = {
   web: '試作なので、本物の課金はありません。あとから「家族と設定」で変えられます。',
   pwa: '本物の支払いはありません。あとから「家族と設定」で変えられます。',
 } as const;
+
+/** 途中まで入れた初回設定（claude.ai で公開し直したときに、新しい版へ渡す。../drafts）。 */
+interface StartDraft {
+  step: number;
+  calendar: boolean;
+  members: MemberDraft[];
+  editing: number | null;
+  shoppingWeekdays: Weekday[];
+  mealsValue: MealsValue;
+  cuisines: Record<CuisineGenre, CuisineLevel>;
+  spice: SpiceLevel;
+  budget: number | null;
+  budgetTouched: boolean;
+  favoriteDishIds: string[];
+  customNames: string[];
+  plan: 'free' | 'paid';
+}
+
+const isUpTo = (v: unknown, max: number): boolean => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+
+function isStartDraft(v: unknown): v is StartDraft {
+  if (!isRecord(v) || !Array.isArray(v.members) || !isRecord(v.mealsValue)) return false;
+  const { meals, breakfastStyle, lunchStyle, lunchCount } = v.mealsValue;
+  const settings = { meals, breakfastStyle, lunchStyle, lunchCount, cuisines: v.cuisines, spice: v.spice, weeklyBudget: v.budget };
+  const lists = [v.shoppingWeekdays, v.favoriteDishIds, v.customNames];
+  return (
+    isUpTo(v.step, STEPS.length - 1) &&
+    v.members.length <= MAX_MEMBERS &&
+    v.members.every(isMemberDraft) &&
+    (v.editing === null || isUpTo(v.editing, MAX_MEMBERS - 1)) &&
+    Object.values(settings).every((x) => x !== undefined) &&
+    checkSettingsExtras(settings) === null &&
+    lists.every(Array.isArray) &&
+    (v.shoppingWeekdays as unknown[]).every((d) => isUpTo(d, 6)) &&
+    [...(v.favoriteDishIds as unknown[]), ...(v.customNames as unknown[])].every(isText) &&
+    typeof v.calendar === 'boolean' &&
+    typeof v.budgetTouched === 'boolean' &&
+    (v.plan === 'free' || v.plan === 'paid')
+  );
+}
 
 /** 手順の見出しと、その手順の絵。children は、見出しの下の一言。 */
 function StepHead({ id, art, title, children }: { id: string; art: string; title: string; children?: ReactNode }) {
@@ -98,10 +140,12 @@ export function Onboarding({
     // 開いたときだけ（あとで focusTitle が変わっても動かさない）。
     if (focusOnOpen.current) titleRef.current?.focus({ preventScroll: true });
   }, []);
-  const [step, setStep] = useState(0);
+  /** 前の版で途中まで入れていた分（claude.ai で公開し直したとき。ふつうは、ない）。 */
+  const [kept] = useState(() => keptDraft('start', isStartDraft));
+  const [step, setStep] = useState(kept?.step ?? 0);
   /** 本物の日付で進める（1週間の試用）。自分の家族で試す人のための既定。 */
-  const [calendar, setCalendar] = useState(true);
-  const [members, setMembers] = useState<MemberDraft[]>(() => [emptyMemberDraft(0)]);
+  const [calendar, setCalendar] = useState(kept?.calendar ?? true);
+  const [members, setMembers] = useState<MemberDraft[]>(() => kept?.members ?? [emptyMemberDraft(0)]);
   // 今の状態から開いたとき（onCancel がある）は、デモで始め直す前にページの中で確かめる（リセットと同じ）。
   const [demoConfirm, setDemoConfirm] = useState(false);
   const demoButtonRef = useRef<HTMLButtonElement>(null);
@@ -113,19 +157,36 @@ export function Onboarding({
     else if (confirmWasOpen.current) demoButtonRef.current?.focus();
     confirmWasOpen.current = demoConfirm;
   }, [demoConfirm]);
-  const [editing, setEditing] = useState<number | null>(0);
+  const [editing, setEditing] = useState<number | null>(kept ? kept.editing : 0);
   // 買い物は、週2回（日・水）で始める。
-  const [shoppingWeekdays, setShoppingWeekdays] = useState<Weekday[]>([0, 3]);
-  const [mealsValue, setMealsValue] = useState<MealsValue>(DEFAULT_MEALS_VALUE);
-  const [cuisines, setCuisines] = useState<Record<CuisineGenre, CuisineLevel>>(() => ({ ...DEFAULT_CUISINES }));
-  const [spice, setSpice] = useState<SpiceLevel>('normal');
-  const [budget, setBudget] = useState<number | null>(null);
+  const [shoppingWeekdays, setShoppingWeekdays] = useState<Weekday[]>(kept?.shoppingWeekdays ?? [0, 3]);
+  const [mealsValue, setMealsValue] = useState<MealsValue>(kept?.mealsValue ?? DEFAULT_MEALS_VALUE);
+  const [cuisines, setCuisines] = useState<Record<CuisineGenre, CuisineLevel>>(() => ({ ...DEFAULT_CUISINES, ...kept?.cuisines }));
+  const [spice, setSpice] = useState<SpiceLevel>(kept?.spice ?? 'normal');
+  const [budget, setBudget] = useState<number | null>(kept?.budget ?? null);
   /** 予算を選んだか（選ばなければ、設定に書かない）。 */
-  const [budgetTouched, setBudgetTouched] = useState(false);
-  const [favoriteDishIds, setFavoriteDishIds] = useState<string[]>([]);
-  const [customNames, setCustomNames] = useState<string[]>([]);
-  const [plan, setPlan] = useState<'free' | 'paid'>('free');
+  const [budgetTouched, setBudgetTouched] = useState(kept?.budgetTouched ?? false);
+  // 新しい版で料理が入れ替わっていたら、なくなった料理は外す。
+  const [favoriteDishIds, setFavoriteDishIds] = useState<string[]>(() => (kept?.favoriteDishIds ?? []).filter((id) => catalog.dishById.has(id)));
+  const [customNames, setCustomNames] = useState<string[]>(kept?.customNames ?? []);
+  const [plan, setPlan] = useState<'free' | 'paid'>(kept?.plan ?? 'free');
   const [error, setError] = useState<string | null>(null);
+  const current: StartDraft = {
+    step,
+    calendar,
+    members,
+    editing,
+    shoppingWeekdays,
+    mealsValue,
+    cuisines,
+    spice,
+    budget,
+    budgetTouched,
+    favoriteDishIds,
+    customNames,
+    plan,
+  };
+  useKeepDraft('start', current);
 
   // 除外の印と注意と、定番の選び方（国の料理の好みの順）のための、入力中の世帯。
   const draft: Household = useMemo(

@@ -4,6 +4,7 @@ import type { KeyboardEvent, ReactElement } from 'react';
 import type { Action, ActionButton, AppState, Card, Catalog, ChatMessage, ISODate, Member } from '../../engine';
 import { formatJa, weekStartOf } from '../../engine';
 import type { AiStatus } from '../ai';
+import { isText, keptDraft, useKeepDraft } from '../drafts';
 import { cls, formerSenderName, nobodyEatsOn } from '../lib';
 import { ChatCard } from './ChatCard';
 import type { CardHandlers } from './ChatCard';
@@ -430,7 +431,9 @@ export function Talk(props: TalkProps) {
 }
 
 function Composer(props: TalkProps) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => keptDraft('talk', isText) ?? '');
+  // 読み取り中に読み直しになったら、送った文を入力欄に戻す（まだトークに載っていないので、消えてしまう）。
+  useKeepDraft('talk', text || (props.pendingText ?? ''));
   const composing = useRef(false);
   const send = (value: string) => {
     const t = value.trim();

@@ -4,6 +4,7 @@ import type { AgeBand, AllergenId, Catalog, Dish, Exclusion, Household, Ingredie
 import { AGE_BAND_LABEL, PROTEIN_LABEL, WEEKDAY_JA, allergensOfText, checkDishSafety, cuisineLevel, textExclusionTargets } from '../../engine';
 import { PROTEIN_ART } from '../art';
 import type { MemberRole } from '../lib';
+import { isRecord, isText, useDraftText } from '../drafts';
 import { ROLE_LABEL, ROLE_ORDER, WEEKDAYS_MON_FIRST, cls, normalizeForSearch } from '../lib';
 import { Art } from './Art';
 import { Icon } from './Icon';
@@ -13,6 +14,19 @@ export interface MemberDraft {
   ageBand: AgeBand;
   role?: MemberRole;
   exclusions: Exclusion[];
+}
+
+/** 前の版から受け取った、家族の入力として使えるか（../drafts）。 */
+export function isMemberDraft(v: unknown): v is MemberDraft {
+  return (
+    isRecord(v) &&
+    isText(v.nickname) &&
+    isText(v.ageBand) &&
+    Object.keys(AGE_BAND_LABEL).includes(v.ageBand) &&
+    (v.role === undefined || (isText(v.role) && Object.keys(ROLE_LABEL).includes(v.role))) &&
+    Array.isArray(v.exclusions) &&
+    v.exclusions.every((e) => isRecord(e) && (e.type === 'text' ? isText(e.text) : (e.type === 'allergen' || e.type === 'ingredient') && isText(e.id)))
+  );
 }
 
 const AGE_BANDS: AgeBand[] = ['adult', 'teen', 'child', 'preschool', 'infant'];
@@ -338,7 +352,7 @@ export function MemberEditor({
   const recommended = catalog.allergens.filter((a) => !a.mandatory);
   const allergenOf = (id: AllergenId) => value.exclusions.find((e): e is Extract<Exclusion, { type: 'allergen' }> => e.type === 'allergen' && e.id === id);
   const [showMore, setShowMore] = useState(() => recommended.some((a) => allergenOf(a.id)));
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useDraftText(`${idPrefix}-ing`);
   /** 年齢に合わせて続柄を直したときの、直す前の続柄（年齢を戻したら、続柄も戻す）。 */
   const [roleMemo, setRoleMemo] = useState<RoleMemo | null>(null);
   const excludedIngredientIds = useMemo(
@@ -611,7 +625,7 @@ export function DishPicker({
   customNames: string[];
   onChange: (ids: string[], customNames: string[]) => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useDraftText('favorite-search');
   const [showHidden, setShowHidden] = useState(false);
   const q = normalizeForSearch(query);
   const safety = useMemo(() => {

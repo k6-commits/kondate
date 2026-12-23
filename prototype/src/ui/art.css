@@ -154,6 +154,36 @@
   border-top: 1px dashed var(--rule);
 }
 
+/* 見出しの行（うちの献立）もある版（claude.ai のデモ）は、上に帯がいくつも重なるので、画面が低いときは、見出しの行を
+   見えなくし（読み上げには残す）、帯を2行に詰めて、トークを広く見せる。 */
+@media (max-height: 800px) {
+  .talk-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .talk-head + .today-strip {
+    margin-top: 6px;
+  }
+  .talk-head + .today-strip .strip-meal {
+    padding-block: 4px;
+  }
+  /* 皿の大きさは、部品が style で決めている（ArtCluster の size）。 */
+  .talk-head + .today-strip .art-cluster {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .talk-head + .today-strip .strip-sides {
+    display: none;
+  }
+}
+
 /* ------------------------------------------------------------------ 設定の目次 */
 
 .toc {

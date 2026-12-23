@@ -4,6 +4,7 @@
 //
 // 断片の形（公開のときに <!doctype>・<html>・<head>・<body> で包まれる）：
 //   <title>きめとく</title>
+//   <meta name="claude:search" content="…このページの説明…">
 //   <meta name="claude:viewport-fit-sides" content="cover">
 //   <link rel="stylesheet" href="https://fonts.googleapis.com/...">
 //   <style>…インライン化した CSS…</style>
@@ -18,6 +19,16 @@ const SOURCE = join(ROOT, 'dist-single', 'index.html');
 const OUT_DIR = join(ROOT, 'dist-artifact');
 const OUT = join(OUT_DIR, 'kimetoku.html');
 const TITLE = 'きめとく';
+/**
+ * claude.ai の中で探すときのための説明（何のページか・何ができるか・どんな見た目か・ほかの呼び名）。ページを見られる人は
+ * だれでも読めるので、ページに出ていないことは書かない。画面でできることを変えたら、ここも直す。
+ */
+const SEARCH_TEXT =
+  '平日の夕食の献立と買い物リストを、1週間分まとめて決めておく「きめとく」を、さわって試せるデモです。' +
+  'デモの家族の献立を見ながら、トークに「明日は飲み会」のように書いて献立や人数を変えたり、翌日へ進めたり、買い物リストに印を付けたりできます。自分の家族を入れて始めることもできます。' +
+  'LINE のトークのような画面に、野菜や料理の3Dの絵が並びます。' +
+  'ほかの呼び名は、献立アプリ、献立表、食事プランナー、ミールプランナー、買い物メモ。';
+const SEARCH_MAX = 600;
 const MAX_BYTES = 16 * 1024 * 1024;
 const TITLE_WINDOW = 8 * 1024;
 const FONT_HOST = 'https://fonts.googleapis.com/';
@@ -85,6 +96,7 @@ for (const m of css.matchAll(/url\(\s*["']?([^"')]+)/gi)) {
 
 const head = [
   `<title>${TITLE}</title>`,
+  `<meta name="claude:search" content="${SEARCH_TEXT}">`,
   '<meta name="claude:viewport-fit-sides" content="cover">',
   ...[...new Set(fontLinks)].map((href) => `<link rel="stylesheet" href="${href}">`),
 ];
@@ -106,6 +118,10 @@ if (bytes >= MAX_BYTES) problems.push(`大きすぎます：${bytes} バイト�
 const titleEnd = out.indexOf('</title>');
 if (!out.startsWith(`<title>${TITLE}</title>`) || titleEnd < 0 || Buffer.byteLength(out.slice(0, titleEnd + 8)) > TITLE_WINDOW) {
   problems.push('タイトルが先頭8KB以内にありません');
+}
+
+if (SEARCH_TEXT.length >= SEARCH_MAX || /["<>&]/.test(SEARCH_TEXT)) {
+  problems.push(`ページの説明（claude:search）は、${SEARCH_MAX}字未満で、" < > & を使わずに書いてください（いま${SEARCH_TEXT.length}字）`);
 }
 
 // script と style の中身を除いた「外側」で、文書のタグと外部の読み込みを確かめる。

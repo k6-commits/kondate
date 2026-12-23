@@ -34,7 +34,7 @@ npm run server           # サーバー（http://localhost:8787）
 npm run check            # typecheck・test・build・build:artifact・build:report・build:pwa を全部
 ```
 
-- `npm run build:artifact` は、エンジンも画面も1つの HTML に入れた版（`npm run build:single` の dist-single/）から、Artifact 用のページを作り、大きさや外部の読み込みがないかを検査する。
+- `npm run build:artifact` は、エンジンも画面も1つの HTML に入れた版（`npm run build:single` の dist-single/）から、Artifact 用のページを作り、大きさや外部の読み込みがないかを検査する。claude.ai の中で探すときのための説明（scripts/make-artifact.mjs の SEARCH_TEXT）も入れるので、画面でできることを変えたら直す。公開し直すと、開いている人の画面もその場で新しい版に切り替わる（記録と、書きかけの文・途中の初回設定は残る）。
 - `npm run build:report` は、試用の集計ページ（[report.html](report.html)。開発中は `npm run dev` の http://localhost:5173/report.html）を1つの HTML にして（dist-report/）、同じ形の Artifact 用のページを作り、同じ検査をする（下の「1週間の試用」）。
 - `npm run build:pwa` は、ホーム画面に置く版（下の「ホーム画面アプリ（PWA）」）を dist-pwa/ に作り、[scripts/check-pwa.mjs](scripts/check-pwa.mjs) で検査する（マニフェスト・アイコン・サービスワーカー・相対の URL など。ほかのフォルダは `node scripts/check-pwa.mjs <フォルダ>`）。設定は [vite.pwa.ts](vite.pwa.ts)。
 - アイコンの PNG は、元の絵 `public-pwa/icons/icon.svg` から作ってリポジトリに入れてある。絵を変えたときだけ、Playwright が入っている環境で `NODE_PATH=<playwright が入っている node_modules> node scripts/make-icons.mjs` を実行して作り直す（`npm run check` では作らない）。
@@ -137,7 +137,7 @@ npm run check            # typecheck・test・build・build:artifact・build:rep
   - 通知はない（スマホに知らせは届かない。有料版の配信などは、アプリを開いたときにトークで見る）。
   - 記録は、その端末のそのアプリの中にだけある（サーバーにも、ほかの家族のスマホにも送らない）。アプリを消す・サイトのデータを消すと、記録も消える。家族の初回設定のあとに、ブラウザに「データを消さないで」と頼む（断られても、ふだんどおり使える）。
   - LINE の中のブラウザでは、ホーム画面に追加できない（上の案内を出す）。Instagram などのアプリの中のブラウザは見分けていない。
-  - 本物の iPhone・Android・LINE では、まだ確かめていない（Chromium で、インストールできること・オフライン・新しい版の切り替えを確かめた）。本物の Netlify にも、まだ公開していない（netlify.toml は、Netlify の設定の読み込みと、手元での同じ手順で確かめた）。
+  - 本物の iPhone・Android・LINE では、まだ確かめていない（Chromium では、インストールできることを手元のサーバーで、オフラインと新しい版の切り替えを公開したページで確かめた）。
 - **試用の記録**：「家族と設定」→「データ」の「試用の記録」に［LINE などで送る］が出る（端末の共有の画面で送る。使えない端末では［コピー］だけ）。
 - **開発で試す**：`npm run dev -- --mode pwa` で、PWA の版の画面（はじめの画面・ルールだけの説明など）を開ける。開発用のサーバーでは、サービスワーカーを登録しない。オフラインと新しい版の知らせは、`npm run build:pwa` の dist-pwa/ を配って試す（`npm run preview -- --mode pwa` か、dist-pwa/ を一番上に置いた静的なサーバー。URL はすべて相対なので、フォルダの下に置いても動く）。
 

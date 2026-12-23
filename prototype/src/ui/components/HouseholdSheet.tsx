@@ -28,12 +28,13 @@ import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
 import { dishArt } from '../art';
+import { isRecord, isText, keptDraft, useDraftText, useKeepDraft } from '../drafts';
 import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, nextMemberId, normalizeForSearch, planToast } from '../lib';
 import { parseImportedState } from '../storage';
 import type { ClockMode } from '../storage';
 import { Art, ArtCluster } from './Art';
 import type { MemberDraft } from './Forms';
-import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, memberLine } from './Forms';
+import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, isMemberDraft, memberLine } from './Forms';
 import { Icon } from './Icon';
 import type { MealsValue } from './SettingsFields';
 import {
@@ -193,6 +194,16 @@ export function NoticeList({ household }: { household: Household }) {
   );
 }
 
+/** 直しかけの家族（id が null なら、加えるところ）。 */
+interface MemberEdit {
+  id: string | null;
+  draft: MemberDraft;
+}
+
+function isMemberEdit(v: unknown): v is MemberEdit {
+  return isRecord(v) && (v.id === null || isText(v.id)) && isMemberDraft(v.draft);
+}
+
 function toDraft(m: Member): MemberDraft {
   return { nickname: m.nickname, ageBand: m.ageBand, role: m.role, exclusions: m.exclusions };
 }
@@ -259,7 +270,12 @@ export function HouseholdSheet({
   const h = state.household;
   const settings = h.settings;
   const pwa = target === 'pwa';
-  const [editing, setEditing] = useState<{ id: string | null; draft: MemberDraft } | null>(null);
+  // 直しかけの家族。前の版から受け取ったときは、その人がまだ家族にいるときだけ使う（いないと、直す欄が出ないまま閉じられない）。
+  const [editing, setEditing] = useState<MemberEdit | null>(() => {
+    const kept = keptDraft('member-edit', isMemberEdit);
+    return kept && (kept.id === null || h.members.some((m) => m.id === kept.id)) ? kept : null;
+  });
+  useKeepDraft('member-edit', editing);
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [clockError, setClockError] = useState<string | null>(null);
@@ -946,7 +962,7 @@ function DataTools({
 }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const [importText, setImportText] = useState('');
+  const [importText, setImportText] = useDraftText('import-text');
   const [importError, setImportError] = useState<string | null>(null);
   const [resetStep, setResetStep] = useState(false);
   const exportRef = useRef<HTMLTextAreaElement>(null);
