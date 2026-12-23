@@ -1,9 +1,11 @@
-// 今週の献立（と、できていれば来週）。差し替え・今日は無理・作った・反応をここから押せる。
+// 今週の献立（と、できていれば来週）。いちばん上に、その週の夕食をひと目で見る一覧（押すと、その日へ）。
+// 差し替え・今日は無理・作った・反応をここから押せる。終わった週の振り返りは、これからの献立のじゃまをしないように、日の下に置く。
 // 夕食のほかの食事（朝ごはん・お弁当・お昼）を決める家族には、日ごとに夕食の下に添える。いちばん下に、その週の食費の目安。
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Action, AppState, Catalog, ExtraMeal, ISODate, PlannedMeal } from '../../engine';
 import {
   EXTRA_SLOT_LABEL,
+  WEEKDAY_JA,
   addDays,
   alternativesFor,
   budgetOf,
@@ -13,13 +15,18 @@ import {
   mealsOf,
   weekCost,
   weekStartOf,
+  weekdayOf,
   weeklySummary,
 } from '../../engine';
+import { dishArt, mealArt } from '../art';
 import { REACTIONS, SERVINGS_NOTE, cls, hasPartialServings, nobodyEats } from '../lib';
+import { Art, ArtCluster } from './Art';
 import { SummaryBody } from './ChatCard';
+import { Icon } from './Icon';
 import { MealDetails, RakuBadge, StatusBadge, statusBadgeShown } from './MealDetails';
+import { NameText } from './NameText';
 import { CostMeter, PRICE_SHORT_NOTE, USE_COST_NOTE, extrasLabelOf } from './SettingsFields';
-import { Sheet } from './Sheet';
+import { Sheet, scrollInSheet } from './Sheet';
 
 /** 夕食のほかの食事の1行の中身（「鶏の照り焼き弁当（2人分）」）。朝ごはんは家族みんなの分なので、人数は書かない。 */
 function extraText(x: ExtraMeal): string {
@@ -31,10 +38,18 @@ export function extraLine(x: ExtraMeal): string {
   return `${EXTRA_SLOT_LABEL[x.slot]}：${extraText(x)}`;
 }
 
+/** 日のカードを、画面のいちばん上まで送る（instant：開いたときは、動きを付けずに送る）。 */
+function showDay(date: ISODate, instant = false): HTMLElement | null {
+  const el = document.getElementById(`day-${date}`);
+  scrollInSheet(el, instant);
+  return el;
+}
+
 export function WeekSheet({
   state,
   catalog,
   weekStart,
+  day = null,
   onWeekChange,
   onAction,
   onBack,
@@ -42,6 +57,8 @@ export function WeekSheet({
   state: AppState;
   catalog: Catalog;
   weekStart: ISODate | null;
+  /** はじめに見せる日（トークの上の帯から開いたとき）。なければ、いちばん上から見せる。 */
+  day?: ISODate | null;
   onWeekChange: (weekStart: ISODate) => void;
   onAction: (action: Action) => void;
   onBack: () => void;
@@ -71,6 +88,11 @@ export function WeekSheet({
   const when = shown === nextWeek ? '来週' : shown === lastWeek ? '先週' : '今週';
   const title = `${when}の献立`;
 
+  // 開いたときだけ（日を変えた・作ったを押したあとには動かさない）。
+  useEffect(() => {
+    if (day) showDay(day, true);
+  }, []);
+
   return (
     <Sheet id="week" title={title} onBack={onBack}>
       <div className="sheet-tools">
@@ -94,29 +116,25 @@ export function WeekSheet({
       </div>
       {!hasNext && shown !== lastWeek ? <p className="hint">来週の献立は、来週の最初の買い物日の前日にできます。</p> : null}
 
-      {shown === thisWeek && lastHasRecord ? (
-        <section className="panel" aria-label="先週の振り返り">
-          <h3 className="panel-title">先週の振り返り</h3>
-          <SummaryBody weekStart={lastWeek} state={state} catalog={catalog} />
-        </section>
-      ) : null}
+      {meals.length === 0 ? (
+        <p className="empty">この週の献立はまだありません。</p>
+      ) : (
+        <>
+          <WeekStrip state={state} catalog={catalog} meals={meals} />
+          <ol className="days">
+            {meals.map((m) => (
+              <DayCard key={`${m.date}|${m.dishIds.join(',')}|${m.status}`} state={state} catalog={catalog} meal={m} onAction={onAction} />
+            ))}
+          </ol>
+        </>
+      )}
+
       {thisWeekSummary ? (
         <section className="panel" aria-label="今週の振り返り">
           <h3 className="panel-title">今週の振り返り</h3>
           <SummaryBody weekStart={thisWeek} state={state} catalog={catalog} />
         </section>
       ) : null}
-
-      {meals.length === 0 ? (
-        <p className="empty">この週の献立はまだありません。</p>
-      ) : (
-        <ol className="days">
-          {meals.map((m) => (
-            <DayCard key={`${m.date}|${m.dishIds.join(',')}|${m.status}`} state={state} catalog={catalog} meal={m} onAction={onAction} />
-          ))}
-        </ol>
-      )}
-
       {shownDone ? (
         <section className="panel" aria-label="この週の振り返り">
           <h3 className="panel-title">この週の振り返り</h3>
@@ -124,8 +142,58 @@ export function WeekSheet({
         </section>
       ) : null}
       {meals.length > 0 ? <WeekCostPanel state={state} catalog={catalog} weekStart={shown} label={`${when}の食費の目安`} /> : null}
+      {shown === thisWeek && lastHasRecord ? (
+        <section className="panel" aria-label="先週の振り返り">
+          <h3 className="panel-title">先週の振り返り</h3>
+          <SummaryBody weekStart={lastWeek} state={state} catalog={catalog} />
+        </section>
+      ) : null}
       {meals.length > 0 && hasPartialServings(state.household.members) ? <p className="hint">{SERVINGS_NOTE}</p> : null}
     </Sheet>
+  );
+}
+
+/** 週の一覧に出す、その日の主菜の名前（みんな外で食べる日・料理のない日は、そう書く）。 */
+function mainName(state: AppState, catalog: Catalog, meal: PlannedMeal): string {
+  if (nobodyEats(state, meal)) return '夕食なし';
+  const id = meal.dishIds[0];
+  return id ? (findDish(state, catalog, id)?.name ?? id) : '外食など';
+}
+
+/** その週の夕食をひと目で見る一覧（曜日・絵・主菜の名前）。押すと、その日のカードへ送る。 */
+function WeekStrip({ state, catalog, meals }: { state: AppState; catalog: Catalog; meals: PlannedMeal[] }) {
+  return (
+    <ol className="wk-strip" aria-label="この週の夕食">
+      {meals.map((m) => {
+        const isToday = m.date === state.today;
+        const cooked = m.status === 'cooked' && !nobodyEats(state, m);
+        const name = mainName(state, catalog, m);
+        return (
+          <li key={m.date} className={cls('wk', isToday && 'is-today', m.date < state.today && 'is-past')}>
+            <button
+              type="button"
+              className="wk-btn"
+              aria-current={isToday ? 'date' : undefined}
+              aria-label={`${formatJa(m.date)}${cooked ? '（作った）' : ''} ${name}`}
+              onClick={() => showDay(m.date)?.focus({ preventScroll: true })}
+            >
+              <span className="wk-wd">{isToday ? '今日' : WEEKDAY_JA[weekdayOf(m.date)]}</span>
+              <span className="wk-art">
+                <ArtCluster names={mealArt(state, catalog, m)} size={50} />
+                {cooked ? (
+                  <span className="wk-done">
+                    <Icon name="check" size={13} />
+                  </span>
+                ) : null}
+              </span>
+              <span className="wk-name">
+                <NameText name={name} />
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -155,7 +223,11 @@ function ExtraLines({ state, catalog, date }: { state: AppState; catalog: Catalo
     <ul className="extras" aria-label={`${formatJa(date)}の夕食のほかの食事`}>
       {extras.map((x) => (
         <li key={x.slot} className="extra-line">
-          <span className="extra-key">{EXTRA_SLOT_LABEL[x.slot]}：</span>
+          <Art name={dishArt(x.dish, catalog)[0] ?? null} size={38} />
+          <span className="extra-key">
+            {EXTRA_SLOT_LABEL[x.slot]}
+            <span className="sr-only">：</span>
+          </span>
           <span className="extra-name">{extraText(x)}</span>
         </li>
       ))}
@@ -178,7 +250,7 @@ function DayCard({ state, catalog, meal, onAction }: { state: AppState; catalog:
   const canImpossible = isToday && open && meal.status === 'planned' && meal.kind !== 'raku';
 
   return (
-    <li className={cls('day', isToday && 'is-today', isPast && 'is-past')} data-date={date}>
+    <li id={`day-${date}`} className={cls('day', isToday && 'is-today', isPast && 'is-past')} data-date={date} tabIndex={-1}>
       <header className="day-head">
         <span className="day-date num">{formatJa(date)}</span>
         {isToday ? <span className="badge badge--today">今日</span> : null}
@@ -234,8 +306,11 @@ function DayCard({ state, catalog, meal, onAction }: { state: AppState; catalog:
                     onAction({ type: 'choose_alternative', date, dishIds: option });
                   }}
                 >
-                  <span className="alt-no num">案{i + 1}</span>
-                  <span className="alt-names">{dishes.map((d, k) => d?.name ?? option[k]).join('／')}</span>
+                  <ArtCluster names={dishes[0] ? dishArt(dishes[0], catalog) : []} size={48} />
+                  <span className="alt-body">
+                    <span className="alt-no num">案{i + 1}</span>
+                    <span className="alt-names">{dishes.map((d, k) => d?.name ?? option[k]).join('／')}</span>
+                  </span>
                   <span className="alt-min num">{minutes}分</span>
                 </button>
               );

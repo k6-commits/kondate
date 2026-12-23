@@ -12,7 +12,9 @@ import {
   weekdayOf,
   weeklySummary,
 } from '../../engine';
+import { dishArt, ingredientArt, mealArt } from '../art';
 import { NO_DINNER_TEXT, cls, dishNames, leftCount, nobodyEats } from '../lib';
+import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
 import { MealDetails, RakuBadge, StatusBadge, statusBadgeShown } from './MealDetails';
 
@@ -28,7 +30,7 @@ export function ChatCard({ card, state, catalog, handlers }: { card: Card; state
     case 'meal':
       return <MealCard date={card.date} state={state} catalog={catalog} />;
     case 'shopping':
-      return <ShoppingCard date={card.date} state={state} handlers={handlers} />;
+      return <ShoppingCard date={card.date} state={state} catalog={catalog} handlers={handlers} />;
     case 'alternatives':
       return <AlternativesCard date={card.date} options={card.options} state={state} catalog={catalog} />;
     case 'summary':
@@ -69,6 +71,7 @@ function WeekCard({ weekStart, state, catalog, handlers }: { weekStart: ISODate;
                   <span className="week-wd">{WEEKDAY_JA[weekdayOf(m.date)]}</span>
                   <span className="week-date">{formatJa(m.date).replace(/\(.\)$/, '')}</span>
                 </span>
+                <ArtCluster names={mealArt(state, catalog, m)} size={40} />
                 <span className="week-names">
                   {none ? (
                     <span className="week-none">{NO_DINNER_TEXT}</span>
@@ -126,7 +129,10 @@ function MealCard({ date, state, catalog }: { date: ISODate; state: AppState; ca
   );
 }
 
-function ShoppingCard({ date, state, handlers }: { date: ISODate; state: AppState; handlers: CardHandlers }) {
+/** 買い物のカードに並べる絵の数の上限（1段に収まる数）。 */
+const CARD_ART_MAX = 7;
+
+function ShoppingCard({ date, state, catalog, handlers }: { date: ISODate; state: AppState; catalog: Catalog; handlers: CardHandlers }) {
   const list = state.shopping.find((l) => l.date === date);
   const counts = AISLE_ORDER.map((aisle) => ({
     aisle,
@@ -134,6 +140,17 @@ function ShoppingCard({ date, state, handlers }: { date: ISODate; state: AppStat
   })).filter((x) => x.n > 0);
   // 過ぎた買い物日のリストは、これからの献立に使う物だけを数える（エンジンの返事の「まだチェックしていない物（〇品）」と同じ）。
   const left = list ? leftCount(state, list) : 0;
+  // まだ買っていない物の絵（売り場の順。同じ絵は1つ）。
+  const arts = list
+    ? [
+        ...new Set(
+          list.items
+            .filter((i) => !i.checked)
+            .map((i) => ingredientArt(i.ingredientId))
+            .filter((a): a is string => a !== null),
+        ),
+      ].slice(0, CARD_ART_MAX)
+    : [];
   return (
     <section className="card" data-card="shopping" aria-label={`${formatJa(date)}の買い物`}>
       <header className="card-head">
@@ -146,14 +163,23 @@ function ShoppingCard({ date, state, handlers }: { date: ISODate; state: AppStat
       ) : list.items.length === 0 ? (
         <p className="card-empty">買う物はありません。</p>
       ) : (
-        <ul className="aisle-counts">
-          {counts.map(({ aisle, n }) => (
-            <li key={aisle}>
-              <span>{AISLE_LABEL[aisle]}</span>
-              <span className="num">{n}品</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          {arts.length > 0 ? (
+            <div className="card-arts" aria-hidden="true">
+              {arts.map((a) => (
+                <Art key={a} name={a} size={36} />
+              ))}
+            </div>
+          ) : null}
+          <ul className="aisle-counts">
+            {counts.map(({ aisle, n }) => (
+              <li key={aisle}>
+                <span>{AISLE_LABEL[aisle]}</span>
+                <span className="num">{n}品</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {list ? (
         <footer className="card-foot">
@@ -177,12 +203,18 @@ function AlternativesCard({ date, options, state, catalog }: { date: ISODate; op
         <p className="card-empty">ほかに合う料理が見つかりませんでした。</p>
       ) : (
         <ol className="alt-list">
-          {options.map((o, i) => (
-            <li key={i}>
-              <span className="alt-no num">案{i + 1}</span>
-              <span>{o.map((id) => findDish(state, catalog, id)?.name ?? id).join('／')}</span>
-            </li>
-          ))}
+          {options.map((o, i) => {
+            const main = findDish(state, catalog, o[0] ?? '');
+            return (
+              <li key={i}>
+                <ArtCluster names={main ? dishArt(main, catalog) : []} size={44} />
+                <span className="alt-body">
+                  <span className="alt-no num">案{i + 1}</span>
+                  <span>{o.map((id) => findDish(state, catalog, id)?.name ?? id).join('／')}</span>
+                </span>
+              </li>
+            );
+          })}
         </ol>
       )}
     </section>

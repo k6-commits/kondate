@@ -88,7 +88,6 @@ export interface UiPrefs {
   /** 送る人（member の id）。 */
   sender?: string;
   aiMode?: AiMode;
-  menuOpen?: boolean;
   /** 利用者の発言を送った人（メッセージの id → member の id）。 */
   senders?: Record<string, string>;
   /** 案内（このプロトタイプについて）を一度開いたか。開いたら、スマホ幅の「試し方を見る」を出さない。 */
@@ -103,7 +102,6 @@ export function readUiPrefs(): UiPrefs {
   const prefs: UiPrefs = {};
   if (typeof data.sender === 'string') prefs.sender = data.sender;
   if (data.aiMode === 'auto' || data.aiMode === 'always' || data.aiMode === 'off') prefs.aiMode = data.aiMode;
-  if (typeof data.menuOpen === 'boolean') prefs.menuOpen = data.menuOpen;
   if (typeof data.aboutSeen === 'boolean') prefs.aboutSeen = data.aboutSeen;
   if (data.clock === 'calendar' || data.clock === 'demo') prefs.clock = data.clock;
   if (isRecord(data.senders)) {

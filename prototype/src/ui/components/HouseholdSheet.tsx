@@ -27,9 +27,11 @@ import {
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
+import { dishArt } from '../art';
 import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, nextMemberId, normalizeForSearch, planToast } from '../lib';
 import { parseImportedState } from '../storage';
 import type { ClockMode } from '../storage';
+import { Art, ArtCluster } from './Art';
 import type { MemberDraft } from './Forms';
 import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, memberLine } from './Forms';
 import { Icon } from './Icon';
@@ -53,7 +55,7 @@ import {
   paceLabel,
   withCookTime,
 } from './SettingsFields';
-import { Sheet } from './Sheet';
+import { BlockTitle, Sheet, scrollInSheet } from './Sheet';
 
 export interface HouseholdChange {
   regenerate: boolean;
@@ -348,6 +350,7 @@ export function HouseholdSheet({
 
   return (
     <Sheet id="household" title="家族と設定" onBack={onBack}>
+      <SettingsIndex />
       <section className="block" aria-labelledby="notices-title">
         <h3 className="block-title" id="notices-title">
           大切なお知らせ
@@ -356,12 +359,12 @@ export function HouseholdSheet({
       </section>
 
       <section className="block" aria-labelledby="family-title">
-        <h3 className="block-title" id="family-title">
+        <BlockTitle id="family-title" art="cups">
           家族
           <span className="block-count num">
             {h.members.length}人（最大{MAX_MEMBERS}人）
           </span>
-        </h3>
+        </BlockTitle>
         <ul className="members">
           {h.members.map((m) =>
             editing?.id === m.id ? (
@@ -454,9 +457,9 @@ export function HouseholdSheet({
       </section>
 
       <section className="block" aria-labelledby="meals-title">
-        <h3 className="block-title" id="meals-title">
+        <BlockTitle id="meals-title" art="dinner">
           食事
-        </h3>
+        </BlockTitle>
         <p className="field-note">献立を決める食事と、曜日です。お弁当や朝ごはんを変えても、夕食の献立はそのままです。</p>
         <MealsFields idPrefix="st" labelledBy="meals-title" value={mealsValueOf(settings)} onChange={changeMeals} />
         <div className="pref-field">
@@ -468,9 +471,9 @@ export function HouseholdSheet({
       </section>
 
       <section className="block" aria-labelledby="shop-title">
-        <h3 className="block-title" id="shop-title">
+        <BlockTitle id="shop-title" art="basket">
           買い物のしかた
-        </h3>
+        </BlockTitle>
         <p className="field-note">何日分をまとめて買うかです。買い物リストは、買い物の日ごとに作ります。</p>
         <ShoppingPaceFields
           idPrefix="st"
@@ -487,9 +490,9 @@ export function HouseholdSheet({
       </section>
 
       <section className="block" aria-labelledby="taste-title">
-        <h3 className="block-title" id="taste-title">
+        <BlockTitle id="taste-title" art="hamburg">
           好み
-        </h3>
+        </BlockTitle>
         <p className="field-note">国の料理と辛さの好みです。変えると、今週の献立を作り直します。</p>
         <p className="setting-name">国の料理</p>
         <CuisineRows
@@ -521,9 +524,9 @@ export function HouseholdSheet({
       </section>
 
       <section className="block" aria-labelledby="budget-title">
-        <h3 className="block-title" id="budget-title">
+        <BlockTitle id="budget-title" art="purse">
           1週間の食費
-        </h3>
+        </BlockTitle>
         <p className="field-note">1週間の食費の目安です。選ぶと、目安に近い献立にします。</p>
         <BudgetPicker
           idPrefix="st"
@@ -555,9 +558,9 @@ export function HouseholdSheet({
       </section>
 
       <section className="block" aria-labelledby="time-title">
-        <h3 className="block-title" id="time-title">
+        <BlockTitle id="time-title" art="timer">
           平日の調理時間
-        </h3>
+        </BlockTitle>
         <p className="field-note">夕食づくりにかけられる時間です。主菜は、この時間でできる料理を優先します。</p>
         <RadioSeg
           name="st-time"
@@ -581,9 +584,9 @@ export function HouseholdSheet({
       <FavoritesBlock state={state} catalog={catalog} pwa={pwa} />
 
       <section className="block" aria-labelledby="plan-rule-title">
-        <h3 className="block-title" id="plan-rule-title">
+        <BlockTitle id="plan-rule-title" art="calendar">
           献立の決め方
-        </h3>
+        </BlockTitle>
         <div className="setting-row">
           <div>
             <p className="setting-name">ラク日の数（1週間）</p>
@@ -683,9 +686,9 @@ export function HouseholdSheet({
       )}
 
       <section className="block" aria-labelledby="ai-title">
-        <h3 className="block-title" id="ai-title">
+        <BlockTitle id="ai-title" art="talk">
           AIの読み取り
-        </h3>
+        </BlockTitle>
         {pwa && aiStatus !== 'server' ? (
           // ホーム画面に置く版で AI を使えないとき（鍵がない・電波がない・確かめている途中）は、ルールだけで読むと書く。
           // 選べない設定（おまかせ・いつも AI・使わない）は出さない。
@@ -728,6 +731,43 @@ export function HouseholdSheet({
   );
 }
 
+/** 設定の目次の項目（見出しの id と、見出しと同じ絵）。 */
+export const SETTINGS_INDEX = [
+  { id: 'family-title', label: '家族', art: 'cups' },
+  { id: 'meals-title', label: '食事', art: 'dinner' },
+  { id: 'shop-title', label: '買い物', art: 'basket' },
+  { id: 'taste-title', label: '好み', art: 'hamburg' },
+  { id: 'budget-title', label: '食費', art: 'purse' },
+  { id: 'time-title', label: '調理時間', art: 'timer' },
+  { id: 'fav-title', label: '定番', art: 'karaage' },
+  { id: 'plan-rule-title', label: '決め方', art: 'calendar' },
+  { id: 'ai-title', label: 'AI', art: 'talk' },
+  { id: 'data-title', label: 'データ', art: 'notebook' },
+] as const;
+
+/** 設定の目次。長い画面なので、押すとその見出しまで送る。 */
+function SettingsIndex() {
+  return (
+    <nav className="toc" aria-label="設定の目次">
+      {SETTINGS_INDEX.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className="toc-btn"
+          onClick={() => {
+            const el = document.getElementById(s.id);
+            scrollInSheet(el);
+            el?.focus({ preventScroll: true });
+          }}
+        >
+          <Art name={s.art} size={40} />
+          <span>{s.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 /** うちの定番の一覧。献立に出ない定番（除外に当たる・要確認）には、そのわけを添える。 */
 function FavoritesBlock({ state, catalog, pwa = false }: { state: AppState; catalog: Catalog; pwa?: boolean }) {
   const h = state.household;
@@ -736,15 +776,21 @@ function FavoritesBlock({ state, catalog, pwa = false }: { state: AppState; cata
   const ids = [...h.favorites.map((f) => f.dishId), ...h.customDishes.map((d) => d.id)].filter((id, i, all) => all.indexOf(id) === i);
   const rows = ids.map((id) => {
     const dish = findDish(state, catalog, id);
-    return { id, name: dish?.name ?? id, custom: !!dish?.custom, status: dish ? checkDishSafety(dish, h, catalog).status : 'ok' };
+    return {
+      id,
+      name: dish?.name ?? id,
+      arts: dish ? dishArt(dish, catalog) : [],
+      custom: !!dish?.custom,
+      status: dish ? checkDishSafety(dish, h, catalog).status : 'ok',
+    };
   });
   const hiddenUncertain = !allowUncertain && rows.some((r) => r.status === 'uncertain');
   return (
     <section className="block" aria-labelledby="fav-title">
-      <h3 className="block-title" id="fav-title">
+      <BlockTitle id="fav-title" art="karaage">
         うちの定番
         <span className="block-count num">{rows.length}品</span>
-      </h3>
+      </BlockTitle>
       <p className="field-note">献立は、この定番を中心に組みます（定番の追加と削除は、{pwa ? 'まだできません' : 'この試作ではまだできません'}）。</p>
       {rows.length === 0 ? (
         <p className="field-note">定番はまだありません。</p>
@@ -752,6 +798,7 @@ function FavoritesBlock({ state, catalog, pwa = false }: { state: AppState; cata
         <ul className="fav-list">
           {rows.map((r) => (
             <li key={r.id} className="fav-item">
+              <ArtCluster names={r.arts} size={40} />
               <span className="fav-name">{r.name}</span>
               {r.custom ? <span className="badge badge--planned">名前だけ</span> : null}
               {r.status === 'excluded' ? (
@@ -932,9 +979,9 @@ function DataTools({
 
   return (
     <section className="block" aria-labelledby="data-title">
-      <h3 className="block-title" id="data-title">
+      <BlockTitle id="data-title" art="notebook">
         データ
-      </h3>
+      </BlockTitle>
       {saveFailed ? (
         <p className="field-note">{DATA_TEXT.saveFailed[version]}</p>
       ) : (

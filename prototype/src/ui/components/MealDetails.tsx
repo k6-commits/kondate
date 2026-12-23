@@ -1,8 +1,11 @@
 // 1日の献立の中身（トークのカードと「今週の献立」で共通）。すべて今の state から描く。
 import type { AppState, Catalog, PlannedMeal } from '../../engine';
 import { findDish } from '../../engine';
+import { dishArt, mealArt } from '../art';
 import { NO_DINNER_TEXT, STATUS_LABEL, absentNames, cls, dishNames, dishRoleLabel, eatersOf, mealMinutes, nobodyEats, servingsLabel } from '../lib';
+import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
+import { NameText } from './NameText';
 
 /**
  * 見出しに献立の状態の印（予定・未確認・作った など）を出すか。家で食べる人がいない日は出さない（中身の「夕食なし」で分かる）。
@@ -39,28 +42,23 @@ export function Warnings({ lines }: { lines: string[] }) {
   );
 }
 
-export function MealDetails({
-  state,
-  catalog,
-  meal,
-  compact = false,
-}: {
-  state: AppState;
-  catalog: Catalog;
-  meal: PlannedMeal;
-  compact?: boolean;
-}) {
+export function MealDetails({ state, catalog, meal }: { state: AppState; catalog: Catalog; meal: PlannedMeal }) {
   if (nobodyEats(state, meal)) {
     // みんな外で食べる日：量・作り方・理由・注意は出さない。だれかが食べることになったら戻る献立を、小さく添える。
     return (
       <div className="meal">
-        <p className="meal-empty">{NO_DINNER_TEXT}</p>
-        {meal.dishIds.length > 0 ? (
-          <p className="meal-was">
-            <span className="meal-was-key">もとの献立</span>
-            <span>{dishNames(state, catalog, meal.dishIds)}</span>
-          </p>
-        ) : null}
+        <div className="meal-top">
+          <ArtCluster names={mealArt(state, catalog, meal)} size={72} />
+          <div className="meal-main">
+            <p className="meal-empty">{NO_DINNER_TEXT}</p>
+            {meal.dishIds.length > 0 ? (
+              <p className="meal-was">
+                <span className="meal-was-key">もとの献立</span>
+                <span>{dishNames(state, catalog, meal.dishIds)}</span>
+              </p>
+            ) : null}
+          </div>
+        </div>
       </div>
     );
   }
@@ -73,36 +71,43 @@ export function MealDetails({
       : [];
   return (
     <div className="meal">
-      {meal.dishIds.length === 0 ? (
-        <p className="meal-empty">外食や買ってきたものでどうでしょう。</p>
-      ) : (
-        <ul className="dish-list">
-          {meal.dishIds.map((id, i) => {
-            const dish = findDish(state, catalog, id);
-            return (
-              <li key={`${id}-${i}`} className="dish-row">
-                <span className={cls('dish-role', i === 0 && 'dish-role--main')}>{dishRoleLabel(meal, i, dish)}</span>
-                <span className="dish-name">
-                  {dish?.name ?? id}
-                  {meal.newDishIds.includes(id) ? <span className="badge badge--new">新しい料理</span> : null}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="meal-meta">
-        {minutes > 0 ? <span className="num">{minutes}分</span> : null}
-        <span className="num">{servingsLabel(meal.servings, eatersOf(state, meal).length)}</span>
-        {absent.length > 0 ? <span>{absent.join('・')}はいません</span> : null}
-      </p>
-      {meal.reasons.length > 0 && !compact ? (
+      <div className="meal-top">
+        <ArtCluster names={mealArt(state, catalog, meal)} size={88} />
+        <div className="meal-main">
+          {meal.dishIds.length === 0 ? (
+            <p className="meal-empty">外食や買ってきたものでどうでしょう。</p>
+          ) : (
+            <ul className="dish-list">
+              {meal.dishIds.map((id, i) => {
+                const dish = findDish(state, catalog, id);
+                return (
+                  <li key={`${id}-${i}`} className={cls('dish-row', i === 0 && 'dish-row--main')}>
+                    <span className="sr-only">{dishRoleLabel(meal, i, dish)}：</span>
+                    {i > 0 && dish ? <Art name={dishArt(dish, catalog)[0] ?? null} size={26} /> : null}
+                    <span className="dish-name">
+                      <NameText name={dish?.name ?? id} />
+                      {meal.newDishIds.includes(id) ? <span className="badge badge--new">新しい料理</span> : null}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="meal-meta">
+            {minutes > 0 ? <span className="num">{minutes}分</span> : null}
+            <span className="num">{servingsLabel(meal.servings, eatersOf(state, meal).length)}</span>
+            {absent.length > 0 ? <span>{absent.join('・')}はいません</span> : null}
+          </p>
+        </div>
+      </div>
+      <Warnings lines={meal.warnings} />
+      {meal.reasons.length > 0 ? (
         <p className="meal-line">
           <span className="meal-key">理由</span>
           <span>{meal.reasons.join('／')}</span>
         </p>
       ) : null}
-      {newNames.length > 0 && !compact ? (
+      {newNames.length > 0 ? (
         <p className="meal-line">
           <span className="meal-key">作り方</span>
           <span>
@@ -110,7 +115,6 @@ export function MealDetails({
           </span>
         </p>
       ) : null}
-      <Warnings lines={meal.warnings} />
       {meal.notes.length > 0 ? (
         <ul className="memo-lines">
           {meal.notes.map((n, i) => (

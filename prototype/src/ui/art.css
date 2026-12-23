@@ -1,0 +1,186 @@
+/*
+ * 食べものの絵と、絵を並べる所の見た目（styles.css のあとに読む）。
+ * 絵は src/ui/art の WebP（地は透明）。色は styles.css のトークンだけを使う（ここでは新しい色を作らない）。
+ */
+
+.art {
+  display: block;
+  flex: none;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 料理の絵：丸い皿（地の色）の上に、いちばん主なものを大きく、ほかの2つまでを手前に小さく重ねる。 */
+.art-cluster {
+  position: relative;
+  flex: none;
+  display: block;
+  isolation: isolate;
+}
+
+.art-cluster::before {
+  content: "";
+  position: absolute;
+  inset: 5%;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--paper-sunk);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.art-cluster > .art {
+  position: absolute;
+  top: 4%;
+  left: 4%;
+  width: 92%;
+  height: 92%;
+}
+
+.art-cluster:not([data-count="1"]) > .art:first-child {
+  top: 0;
+  left: 6%;
+  width: 82%;
+  height: 82%;
+}
+
+.art-cluster > .art:nth-child(2) {
+  top: auto;
+  left: auto;
+  right: -2%;
+  bottom: 0;
+  width: 52%;
+  height: 52%;
+}
+
+.art-cluster > .art:nth-child(3) {
+  top: auto;
+  left: -2%;
+  bottom: 1%;
+  width: 46%;
+  height: 46%;
+}
+
+/* ------------------------------------------------------------------ トークの上の帯（今日の夕食・今日の買い物） */
+
+.today-strip {
+  flex: none;
+  margin: 8px 10px 0;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--paper-raised);
+  box-shadow: 0 8px 18px -14px var(--shadow);
+}
+
+.strip-row {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 8px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.strip-row > .icon {
+  margin-left: auto;
+  color: var(--ink-faint);
+}
+
+.strip-row:hover > .icon {
+  color: var(--kaki-strong);
+}
+
+.strip-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.strip-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.strip-key {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--kaki-strong);
+}
+
+.strip-min {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.strip-main {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: auto-phrase;
+}
+
+.strip-sides {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip-shop {
+  padding-block: 4px;
+  border-radius: 0 0 16px 16px;
+}
+
+.strip-meal + .strip-shop {
+  border-top: 1px dashed var(--rule);
+}
+
+/* ------------------------------------------------------------------ 設定の目次 */
+
+.toc {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.toc-btn {
+  min-width: 0;
+  min-height: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.toc-btn > span {
+  white-space: nowrap;
+}
+
+.toc-btn:hover {
+  border-color: var(--kaki);
+}
+
+.toc + .block {
+  border-top: 0;
+  padding-top: 0;
+}

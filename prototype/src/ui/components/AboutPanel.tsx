@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { PWA_AI_PRIVACY_TEXT, RULES_ONLY_TEXT } from '../ai';
+import { artUrl } from '../art';
 import type { ClockMode } from '../storage';
 import { aiStatusText } from './HouseholdSheet';
 import { Icon } from './Icon';
@@ -130,6 +131,7 @@ export function AboutPanel({
           </button>
         ) : null}
       </div>
+      <img className="about-hero" src={artUrl('hero')} alt="" width={1120} height={623} draggable={false} />
       <p>{ABOUT_TEXT.lead[version]}</p>
       <p>{ABOUT_TEXT.scope[version]}</p>
 

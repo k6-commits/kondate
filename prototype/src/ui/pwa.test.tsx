@@ -822,7 +822,7 @@ describe('ブラウザ・ページの言い方（ホーム画面に置く版は�
     fillOnboarding();
     fireEvent.click(screen.getByRole('button', { name: 'この内容で始める' }));
     expect(saved()?.today).toBe(MON);
-    expect(uiPrefs()).toMatchObject({ aiMode: 'auto', menuOpen: true, clock: 'calendar', aboutSeen: false });
+    expect(uiPrefs()).toMatchObject({ aiMode: 'auto', clock: 'calendar', aboutSeen: false });
     expect(screen.queryByRole('button', { name: '翌日へ進む' })).toBeNull();
   });
 });

@@ -60,7 +60,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   },
   workbox: {
     cacheId: 'kimetoku',
-    globPatterns: ['**/*.{html,js,css}'],
+    // webp は食べものの絵（src/ui/art。全部で約1MB）。オフラインでも、献立と買い物リストの絵が出るように、先に入れる。
+    globPatterns: ['**/*.{html,js,css,webp}'],
     maximumFileSizeToCacheInBytes: PRECACHE_MAX_BYTES,
     // ページを開く（ナビゲーション）ときは、URL に ?openExternalBrowser=1（LINE が外のブラウザで開くときに付ける）などが
     // 付いていても、先に入れた index.html を返す。

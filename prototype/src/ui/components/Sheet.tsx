@@ -1,7 +1,27 @@
 // トークの上に重なる全画面のシート（LIFF に似せた画面）。
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { Art } from './Art';
 import { Icon } from './Icon';
+
+/** シートの中を、要素が上に来るところまで送る（画面のほかの部分は動かさない）。instant：動きを付けずに送る。 */
+export function scrollInSheet(el: HTMLElement | null, instant = false): void {
+  const body = el?.closest('.sheet-body');
+  if (!el || !body) return;
+  const top = body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
+  if (typeof body.scrollTo === 'function') body.scrollTo({ top, behavior: instant ? 'instant' : 'auto' });
+  else body.scrollTop = top;
+}
+
+/** 設定のまとまりの見出し（絵つき）。目次から送るときのフォーカスの行き先にもする（tabindex=-1）。 */
+export function BlockTitle({ id, art, children }: { id: string; art?: string; children: ReactNode }) {
+  return (
+    <h3 className="block-title" id={id} tabIndex={-1}>
+      {art ? <Art name={art} size={36} /> : null}
+      {children}
+    </h3>
+  );
+}
 
 export function Sheet({
   id,

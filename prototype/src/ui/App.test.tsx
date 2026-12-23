@@ -847,18 +847,17 @@ describe('AI の読み取りの文', () => {
 });
 
 describe('リセットと画面の設定', () => {
-  it('リセットで、AI の読み取りの設定・メニューの開閉も既定に戻る', () => {
+  it('リセットで、AI の読み取りの設定も既定に戻る', () => {
     render(<App todayFn={todayFn} />);
     fireEvent.click(within(menu()).getByRole('button', { name: '家族と設定' }));
     fireEvent.click(screen.getByLabelText(/使わない/));
     fireEvent.click(screen.getByRole('button', { name: '戻る' }));
-    fireEvent.click(within(menu()).getByRole('button', { name: 'メニュー' }));
-    expect(uiPrefs()).toMatchObject({ aiMode: 'off', menuOpen: false });
+    expect(uiPrefs()).toMatchObject({ aiMode: 'off' });
     window.location.hash = '#household';
     fireEvent(window, new HashChangeEvent('hashchange'));
     fireEvent.click(screen.getByRole('button', { name: 'リセット' }));
     fireEvent.click(screen.getByRole('button', { name: '本当にリセットする' }));
-    expect(uiPrefs()).toMatchObject({ aiMode: 'auto', menuOpen: true, senders: {} });
+    expect(uiPrefs()).toMatchObject({ aiMode: 'auto', senders: {} });
     fireEvent.click(within(menu()).getByRole('button', { name: '家族と設定' }));
     expect((screen.getByLabelText(/おまかせ/) as HTMLInputElement).checked).toBe(true);
   });

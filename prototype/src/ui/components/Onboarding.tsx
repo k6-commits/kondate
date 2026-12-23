@@ -4,11 +4,13 @@
 // 確認（⑤）で、日付の進め方を選ぶ：本物の日付で進める（1週間の試用。既定）か、［翌日へ進む］で進めるデモか。
 // ホーム画面に置く版（target が 'pwa'。本番）は、デモの家族で始めるボタンも、日付の進め方の選択もない（いつも本物の日付）。
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Catalog, CuisineGenre, CuisineLevel, Household, ISODate, OnboardingInput, SpiceLevel, Weekday } from '../../engine';
 import type { AppTarget } from '../../pwa';
 import { DEFAULT_CUISINES, SPICE_LABEL, householdNotices } from '../../engine';
 import { budgetText, cls, normalizeForSearch } from '../lib';
 import type { ClockMode } from '../storage';
+import { Art } from './Art';
 import type { MemberDraft } from './Forms';
 import { DishPicker, MemberEditor, PLAN_INFO, PlanPicker, RadioSeg, emptyMemberDraft, exclusionLine, memberLine } from './Forms';
 import { Icon } from './Icon';
@@ -42,6 +44,21 @@ export const PLAN_NOTE = {
   web: '試作なので、本物の課金はありません。あとから「家族と設定」で変えられます。',
   pwa: '本物の支払いはありません。あとから「家族と設定」で変えられます。',
 } as const;
+
+/** 手順の見出しと、その手順の絵。children は、見出しの下の一言。 */
+function StepHead({ id, art, title, children }: { id: string; art: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="ob-step-head">
+      <div className="ob-step-text">
+        <h2 className="ob-step-title" id={id}>
+          {title}
+        </h2>
+        {children ? <p className="field-note">{children}</p> : null}
+      </div>
+      <Art name={art} size={84} />
+    </div>
+  );
+}
 
 export function Onboarding({
   catalog,
@@ -267,10 +284,9 @@ export function Onboarding({
 
         {step === 0 ? (
           <section className="ob-step" aria-labelledby="ob-family">
-            <h2 className="ob-step-title" id="ob-family">
-              ① 家族を教えてください
-            </h2>
-            <p className="field-note">いっしょに夕食を食べる人です（最大{MAX_MEMBERS}人）。アレルギーや食べない物があれば、除外に入れてください。</p>
+            <StepHead id="ob-family" art="cups" title="① 家族を教えてください">
+              いっしょに夕食を食べる人です（最大{MAX_MEMBERS}人）。アレルギーや食べない物があれば、除外に入れてください。
+            </StepHead>
             <ul className="members">
               {members.map((m, i) =>
                 editing === i ? (
@@ -347,9 +363,9 @@ export function Onboarding({
 
         {step === 1 ? (
           <section className="ob-step" aria-labelledby="ob-shop">
-            <h2 className="ob-step-title" id="ob-shop">
-              ② 食事と買い物
-            </h2>
+            <StepHead id="ob-shop" art="basket" title="② 食事と買い物">
+              決める食事と、買い物に行く回数を選びます。
+            </StepHead>
             <div className="block">
               <h3 className="block-title" id="ob-meals">
                 どの食事を決めますか？
@@ -384,9 +400,9 @@ export function Onboarding({
 
         {step === 2 ? (
           <section className="ob-step" aria-labelledby="ob-fav">
-            <h2 className="ob-step-title" id="ob-fav">
-              ③ 好みと定番
-            </h2>
+            <StepHead id="ob-fav" art="hamburg" title="③ 好みと定番">
+              うちでよく食べる物を教えてください。献立は、ここから組みます。
+            </StepHead>
             <div className="block">
               <h3 className="block-title" id="ob-cuisine">
                 国の料理
@@ -422,9 +438,9 @@ export function Onboarding({
 
         {step === 3 ? (
           <section className="ob-step" aria-labelledby="ob-money">
-            <h2 className="ob-step-title" id="ob-money">
-              ④ 予算とプラン
-            </h2>
+            <StepHead id="ob-money" art="purse" title="④ 予算とプラン">
+              あとから「家族と設定」で変えられます。
+            </StepHead>
             <div className="block">
               <h3 className="block-title" id="ob-budget">
                 1週間の食費の目安
@@ -453,12 +469,13 @@ export function Onboarding({
 
         {step === 4 ? (
           <section className="ob-step" aria-labelledby="ob-confirm">
-            <h2 className="ob-step-title" id="ob-confirm">
-              この内容で始めます
-            </h2>
+            <StepHead id="ob-confirm" art="calendar" title="この内容で始めます" />
             <dl className="confirm-list">
               <div>
-                <dt>家族</dt>
+                <dt>
+                  <Art name="cups" size={28} />
+                  家族
+                </dt>
                 <dd>
                   {members.map((m) => (
                     <span key={m.nickname} className="confirm-member">
@@ -468,15 +485,24 @@ export function Onboarding({
                 </dd>
               </div>
               <div>
-                <dt>食事</dt>
+                <dt>
+                  <Art name="dinner" size={28} />
+                  食事
+                </dt>
                 <dd>{mealsSummary(mealsValue)}</dd>
               </div>
               <div>
-                <dt>買い物</dt>
+                <dt>
+                  <Art name="basket" size={28} />
+                  買い物
+                </dt>
                 <dd className="num">{shoppingSummary(shoppingWeekdays, DINNER_WEEKDAYS)}</dd>
               </div>
               <div>
-                <dt>国の料理</dt>
+                <dt>
+                  <Art name="rice" size={28} />
+                  国の料理
+                </dt>
                 <dd>
                   {cuisineSummary(cuisines).map((line) => (
                     <span key={line}>{line}</span>
@@ -484,19 +510,31 @@ export function Onboarding({
                 </dd>
               </div>
               <div>
-                <dt>辛さ</dt>
+                <dt>
+                  <Art name="red_chili" size={28} />
+                  辛さ
+                </dt>
                 <dd>{SPICE_LABEL[spice]}</dd>
               </div>
               <div>
-                <dt>定番</dt>
+                <dt>
+                  <Art name="hamburg" size={28} />
+                  定番
+                </dt>
                 <dd className="num">{favoriteDishIds.length + customNames.length}品</dd>
               </div>
               <div>
-                <dt>予算</dt>
+                <dt>
+                  <Art name="purse" size={28} />
+                  予算
+                </dt>
                 <dd className="num">{budget === null ? '目安なし' : `1週間 ${budgetText(budget)}`}</dd>
               </div>
               <div>
-                <dt>プラン</dt>
+                <dt>
+                  <Art name="talk" size={28} />
+                  プラン
+                </dt>
                 <dd>{PLAN_INFO.find((p) => p.id === plan)?.title}</dd>
               </div>
             </dl>

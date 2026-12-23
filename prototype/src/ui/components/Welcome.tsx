@@ -1,6 +1,8 @@
 // はじめの画面（ホーム画面に置く版で、まだ自分の家族を設定していないとき）。ホーム画面に置く版は本番なので、デモはない。
 // ［自分の家族で始める］で初回設定へ。ホーム画面への追加の案内は、開いている所で出し分ける。
 import { useEffect, useRef } from 'react';
+import { artUrl } from '../art';
+import { Art } from './Art';
 import { Hanko } from './Icon';
 
 /**
@@ -31,7 +33,7 @@ export function installGuide(env: {
 
 export const WELCOME_TEXT = {
   kicker: 'うちの献立当番',
-  lead: '平日の夕食の献立と買い物リストを、買い物の日に合わせて先に決めておきます。何もしなければそのまま決まり、予定が変わったら1タップで組み直します。',
+  lead: '平日の夕食の献立と買い物リストを、先に決めておくアプリです。',
   lineTitle: 'Safari か Chrome で開いてください',
   lineBody: 'LINE の中で開いたページは、ホーム画面に追加できません。LINE のメニューから、Safari か Chrome でこのページを開き直してください。',
   lineNote: '家族の設定は、Safari か Chrome で開き直してから始めてください。',
@@ -47,6 +49,13 @@ export const WELCOME_TEXT = {
   installed: 'ホーム画面に追加しました。次からは、ホーム画面の「きめとく」から開けます。',
   hint: 'ホーム画面に追加するには、Chrome のメニューから［ホーム画面に追加］か［アプリをインストール］を選びます。',
 } as const;
+
+/** このアプリがすること（絵は飾りで、することは文で言う）。文は、エンジンの実際の動きに合わせる。 */
+export const WELCOME_POINTS = [
+  { art: 'calendar', title: '1週間の夕食を、先に決めておく', text: '何もしなければ、そのまま決まります。' },
+  { art: 'basket', title: '買い物リストも、いっしょにできる', text: '買い物の日ごとに、売り場の順に並びます。' },
+  { art: 'talk', title: '予定が変わったら、書くだけ', text: '「明日は飲み会」で、人数と買う量を直します。' },
+] as const;
 
 export function Welcome({
   guide,
@@ -74,9 +83,16 @@ export function Welcome({
     if (was === 'prompt' && (guide === 'installed' || guide === 'hint')) resultRef.current?.focus({ preventScroll: true });
   }, [guide]);
 
+  const start = (
+    <button type="button" className={guide === 'ios' ? 'btn' : 'btn btn--primary'} onClick={onStart}>
+      自分の家族で始める
+    </button>
+  );
+
   return (
-    <div className="welcome">
+    <div className="welcome" data-guide={guide}>
       <div className="welcome-body">
+        <img className="welcome-hero" src={artUrl('hero')} alt="" width={1120} height={623} draggable={false} />
         <header className="welcome-head">
           <Hanko size={56} />
           <div className="welcome-names">
@@ -112,6 +128,18 @@ export function Welcome({
           </section>
         ) : null}
 
+        <ul className="welcome-points">
+          {WELCOME_POINTS.map((p) => (
+            <li key={p.art}>
+              <Art name={p.art} size={56} />
+              <span className="point-body">
+                <span className="point-title">{p.title}</span>
+                <span className="point-text">{p.text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+
         {guide === 'prompt' ? (
           <section className="install-guide" aria-labelledby="install-title">
             <h2 className="install-title" id="install-title">
@@ -130,16 +158,16 @@ export function Welcome({
           </p>
         ) : null}
 
-        {/* LINE の中では始めない（ホーム画面に追加できず、開き直すと記録が別になる）。案内だけを出す。 */}
-        {guide === 'line' ? null : (
+        {/* iPhone・iPad では、先にホーム画面に追加してほしいので、始めるボタンは目立たせずに、いちばん下に置く。 */}
+        {guide === 'ios' ? (
           <div className="welcome-actions">
-            {guide === 'ios' ? <p className="install-hint">{WELCOME_TEXT.iosAnyway}</p> : null}
-            <button type="button" className="btn btn--primary" onClick={onStart}>
-              自分の家族で始める
-            </button>
+            <p className="install-hint">{WELCOME_TEXT.iosAnyway}</p>
+            {start}
           </div>
-        )}
+        ) : null}
       </div>
+      {/* 始めるボタンは、いつも下に出しておく。LINE の中では始めない（ホーム画面に追加できず、開き直すと記録が別になる）。 */}
+      {guide === 'line' || guide === 'ios' ? null : <div className="welcome-actions is-fixed">{start}</div>}
     </div>
   );
 }

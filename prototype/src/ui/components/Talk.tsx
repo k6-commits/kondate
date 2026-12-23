@@ -8,10 +8,14 @@ import { cls, formerSenderName, nobodyEatsOn } from '../lib';
 import { ChatCard } from './ChatCard';
 import type { CardHandlers } from './ChatCard';
 import { Hanko, Icon } from './Icon';
+import { TodayStrip } from './TodayStrip';
 
 export const EXAMPLE_TEXTS = ['今日は無理', '鶏むねが安い', '水曜は夫が飲み会', '卵切れた', '金曜は魚がいい', '金曜はカレーがいい'];
 
 const MENTION = '@きめとく';
+
+/** 入力欄が空のときの、書き込みの例（何を書けばよいかの手がかり）。 */
+const COMPOSER_HINT = '例：明日は飲み会';
 
 export interface TalkProps {
   state: AppState;
@@ -27,14 +31,15 @@ export interface TalkProps {
   onSend: (text: string) => void;
   onAction: (action: Action) => void;
   cardHandlers: CardHandlers;
-  onMenuWeek: () => void;
-  onMenuToday: () => void;
-  onMenuShopping: () => void;
-  onMenuHousehold: () => void;
-  menuOpen: boolean;
-  onMenuToggle: () => void;
+  /** 上の帯（今日の夕食）を押したとき：今週の献立の、その日を開く。 */
+  onOpenDay: (date: ISODate) => void;
   /** トークが見えているか（シートを閉じたときに下までスクロールする）。 */
   visible: boolean;
+  /**
+   * トークの見出し（「うちの献立」と家族の人数）を出すか（既定は出す）。ホーム画面に置く版は、アプリの上の帯が同じ見出しを
+   * 持つので出さない（帯を2段にしない）。
+   */
+  heading?: boolean;
   /**
    * 吹き出しの横に時刻を出すか（既定は出す）。エンジンの時刻は日付と採番から作る目安なので、本物の日付で進める（試用）ときは
    * 出さない（夜に書いた書き込みが「08:28」と出て、本物の時刻と合わないため）。日の区切りは出す。
@@ -387,10 +392,13 @@ export function Talk(props: TalkProps) {
   const members = state.household.members.length;
   return (
     <div className="talk">
-      <header className="talk-head">
-        <h1 className="talk-title">うちの献立</h1>
-        <span className="talk-count num">家族{members}人・きめとく</span>
-      </header>
+      {props.heading === false ? null : (
+        <header className="talk-head">
+          <h1 className="talk-title">うちの献立</h1>
+          <span className="talk-count num">家族{members}人・きめとく</span>
+        </header>
+      )}
+      <TodayStrip state={state} catalog={catalog} onOpenDay={props.onOpenDay} onOpenShopping={props.cardHandlers.onOpenShopping} />
       <div className="log" ref={logRef} role="log" aria-label="トーク">
         <div className="log-inner" ref={innerRef}>
           {rows}
@@ -410,7 +418,6 @@ export function Talk(props: TalkProps) {
         </div>
       </div>
       <Composer {...props} />
-      <RichMenu {...props} />
     </div>
   );
 }
@@ -436,28 +443,16 @@ function Composer(props: TalkProps) {
   };
   return (
     <div className="composer-wrap">
-      <div className="composer-tools">
-        <label className="sender">
-          <span className="sender-label">送る人</span>
-          <select id="sender-select" value={props.senderId} onChange={(e) => props.onSenderChange(e.target.value)}>
-            {props.adults.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.nickname}
-              </option>
-            ))}
-          </select>
-        </label>
-        {props.examples === false ? null : (
-          <div className="examples" role="group" aria-label="ためしに送る書き込み">
-            <span className="examples-label">ためしに</span>
-            {EXAMPLE_TEXTS.map((t) => (
-              <button key={t} type="button" className="chip chip--example" disabled={props.busy} onClick={() => send(t)}>
-                {t}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {props.examples === false ? null : (
+        <div className="examples" role="group" aria-label="ためしに送る書き込み">
+          <span className="examples-label">ためしに</span>
+          {EXAMPLE_TEXTS.map((t) => (
+            <button key={t} type="button" className="chip chip--example" disabled={props.busy} onClick={() => send(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         className="composer"
         data-ai-status={props.aiStatus}
@@ -466,16 +461,26 @@ function Composer(props: TalkProps) {
           send(text);
         }}
       >
-        {/* label にして、「@きめとく」や余白を押しても入力欄に入れるようにする（押せる所を広く）。 */}
+        {/* 大人が1人の家族では、送る人はいつもその人なので、選ぶ欄を出さない。 */}
+        {props.adults.length > 1 ? (
+          <label className="sender">
+            <span className="sender-label">送る人</span>
+            <select id="sender-select" value={props.senderId} onChange={(e) => props.onSenderChange(e.target.value)}>
+              {props.adults.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nickname}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {/* label にして、余白を押しても入力欄に入れるようにする（押せる所を広く）。 */}
         <label className="composer-field">
-          <span className="mention" aria-hidden="true">
-            {MENTION}
-          </span>
           <input
             id="composer-input"
             type="text"
             aria-label="きめとくへの書き込み"
-            placeholder="書き込む"
+            placeholder={COMPOSER_HINT}
             autoComplete="off"
             enterKeyHint="send"
             maxLength={200}
@@ -495,37 +500,5 @@ function Composer(props: TalkProps) {
         </button>
       </form>
     </div>
-  );
-}
-
-function RichMenu(props: TalkProps) {
-  const open = props.menuOpen;
-  return (
-    <nav className={cls('menu', open && 'is-open')} aria-label="メニュー">
-      <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="rich-menu-tiles" onClick={props.onMenuToggle}>
-        <span>メニュー</span>
-        <Icon name={open ? 'chevronDown' : 'chevronUp'} size={18} />
-      </button>
-      {open ? (
-        <div id="rich-menu-tiles" className="menu-tiles">
-          <button type="button" className="tile" onClick={props.onMenuWeek}>
-            <Icon name="week" size={26} />
-            <span>今週の献立</span>
-          </button>
-          <button type="button" className="tile" onClick={props.onMenuToday} disabled={props.busy}>
-            <Icon name="bowl" size={26} />
-            <span>今日のごはん</span>
-          </button>
-          <button type="button" className="tile" onClick={props.onMenuShopping}>
-            <Icon name="basket" size={26} />
-            <span>買い物リスト</span>
-          </button>
-          <button type="button" className="tile" onClick={props.onMenuHousehold}>
-            <Icon name="family" size={26} />
-            <span>家族と設定</span>
-          </button>
-        </div>
-      ) : null}
-    </nav>
   );
 }

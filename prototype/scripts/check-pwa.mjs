@@ -255,10 +255,10 @@ if (!existsSync(swPath)) {
     if (url.startsWith('/')) problems.push(`sw.js：先頭が '/' の URL を先に入れています：${url}`);
     else if (!existsSync(join(OUT, url))) problems.push(`sw.js：先に入れる ${url} がありません`);
   }
-  // ページの JS・CSS と、あとから読み込む JS（サービスワーカーの登録のコードなど）は、すべて先に入れる。
+  // ページの JS・CSS と、あとから読み込む JS（サービスワーカーの登録のコードなど）、食べものの絵（webp）は、すべて先に入れる。
   const assetsDir = join(OUT, 'assets');
   const builtAssets = existsSync(assetsDir)
-    ? readdirSync(assetsDir).filter((name) => /\.(js|css)$/.test(name)).map((name) => `assets/${name}`)
+    ? readdirSync(assetsDir).filter((name) => /\.(js|css|webp)$/.test(name)).map((name) => `assets/${name}`)
     : [];
   for (const url of new Set([...pageAssets.map((u) => u.replace(/^\.\//, '')), ...builtAssets])) {
     if (!precached.includes(url)) problems.push(`sw.js：${url} を先に入れていません（オフラインで開けません）`);

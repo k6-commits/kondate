@@ -428,7 +428,8 @@ describe('家族と設定：食事・買い物のしかた・好み・1週間の
     store(stateWith({}));
     render(<App catalog={cat} todayFn={() => MONDAY} />);
     const sheet = openSettings();
-    const titles = [...sheet.querySelectorAll('.block-title')].map((h) => h.firstChild?.textContent?.trim());
+    // 見出しの文字（絵と「4人（最大6人）」などの数は除く）
+    const titles = [...sheet.querySelectorAll('.block-title')].map((h) => [...h.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent?.trim());
     expect(titles.slice(0, 8)).toEqual(['大切なお知らせ', '家族', '食事', '買い物のしかた', '好み', '1週間の食費', '平日の調理時間', 'うちの定番']);
     for (const id of ['meals-title', 'shop-title', 'taste-title', 'budget-title', 'time-title']) {
       const block = document.getElementById(id)?.closest('section') as HTMLElement;

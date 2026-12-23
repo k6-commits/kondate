@@ -8,6 +8,41 @@
   display: contents;
 }
 
+/* ------------------------------------------------------------------ ホーム画面に置く版の枠 */
+
+/*
+ * スマホでは、枠と左右の余白をなくして画面いっぱいに使う。いちばん上の帯は冷蔵庫の扉の色（端末の上の帯と同じ色）にして、
+ * その下に、角の丸いメモ紙（.app）を重ねる。広い画面では、ほかの版と同じ枠を使う。
+ */
+.demo-bar--pwa {
+  background: var(--door);
+  border-bottom: 0;
+}
+
+@media (max-width: 899.98px) {
+  .shell--pwa {
+    padding: 0;
+  }
+  .shell--pwa .phone {
+    max-width: 560px;
+    padding-top: env(safe-area-inset-top, 0px);
+    border: 0;
+    border-radius: 0;
+    background: var(--door);
+    box-shadow: none;
+  }
+  .shell--pwa .app {
+    border-radius: 20px 20px 0 0;
+    background: var(--paper);
+    overflow: hidden;
+    box-shadow: 0 -6px 18px -14px var(--shadow);
+  }
+  .shell--pwa .talk,
+  .shell--pwa .log {
+    background: none;
+  }
+}
+
 /* ------------------------------------------------------------------ はじめての人への「試し方を見る」 */
 
 .demo-hint {
@@ -144,24 +179,46 @@
 
 /* ------------------------------------------------------------------ ホーム画面に置く版：はじめの画面 */
 
-/* はじめての起動（まだ何も保存していない）ときに、デモの家族の代わりに出す。縦にスクロールできる。 */
+/* はじめての起動（まだ何も保存していない）ときに出す。中身は縦にスクロールし、始めるボタンはいつも下に出しておく。 */
 .welcome {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
   background: var(--paper);
 }
 
 .welcome-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 28px 18px calc(28px + env(safe-area-inset-bottom, 0px));
+  gap: 16px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 20px;
 }
 
 .welcome-body > * {
   flex-shrink: 0;
+}
+
+/* 野菜の並び。左右の余白をはみ出して、画面の幅いっぱいに置く。 */
+.welcome-hero {
+  display: block;
+  width: calc(100% + 20px);
+  max-width: none;
+  height: auto;
+  margin: 0 -10px -6px;
+  align-self: center;
+  user-select: none;
+}
+
+/* 先に読んでほしい案内（LINE の中・iPhone）があるときは、絵を小さくして、案内を上に出す。 */
+.welcome[data-guide="line"] .welcome-hero,
+.welcome[data-guide="ios"] .welcome-hero {
+  width: 62%;
+  margin: -4px 0 -8px;
 }
 
 .welcome-head {
@@ -185,15 +242,57 @@
 .welcome-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .welcome-lead {
   margin: 0;
-  font-size: 16px;
-  line-height: 1.75;
+  font-size: 15.5px;
+  line-height: 1.7;
+  word-break: auto-phrase;
+}
+
+/* このアプリがすること（絵と、見出しと、一言）。 */
+.welcome-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.welcome-points li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--paper-raised);
+}
+
+.point-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.point-title {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  word-break: auto-phrase;
+}
+
+.point-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  word-break: auto-phrase;
 }
 
 /* ホーム画面への追加の案内。LINE の中・iPhone では「先にすること」なので、柿色の枠で目立たせる。 */
@@ -253,7 +352,16 @@
 .welcome-actions .btn {
   width: 100%;
   min-height: 52px;
+  border-radius: 999px;
   font-size: 16px;
+}
+
+/* いつも画面の下に出しておく、始めるボタン。 */
+.welcome-actions.is-fixed {
+  flex: none;
+  padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
 }
 
 /* フォーカスの行き先にしている見出しと文（tabindex=-1）。ほかの見出しと同じく、枠は出さない。 */
@@ -434,17 +542,22 @@
 
 .cuisine-row {
   display: grid;
-  grid-template-columns: 5.4em minmax(0, 1fr);
+  grid-template-columns: 7.6em minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
 
 .cuisine-name {
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
   font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
 }
 
-@container (max-width: 279.98px) {
+@container (max-width: 309.98px) {
   .cuisine-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
@@ -576,33 +689,41 @@
   padding: 0 12px;
 }
 
-/* 今週の献立：夕食の下に、朝ごはん・お弁当・お昼を添える。 */
+/* 今週の献立：夕食の下に、朝ごはん・お弁当・お昼を添える（左に絵、右に食事の名前と中身の2段）。 */
 .extras {
   list-style: none;
-  margin: 0 12px 10px;
-  padding: 8px 0 0;
+  margin: 0 14px 12px;
+  padding: 10px 0 0;
   border-top: 1px dashed var(--rule);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
   font-size: 14px;
 }
 
 .extra-line {
   display: grid;
-  grid-template-columns: 4.6em minmax(0, 1fr);
-  gap: 4px;
-  align-items: baseline;
+  grid-template-columns: 38px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+}
+
+.extra-line > .art {
+  grid-column: 1;
+  grid-row: 1 / span 2;
 }
 
 .extra-key {
+  grid-column: 2;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--ink-soft);
-  white-space: nowrap;
 }
 
 .extra-name {
+  grid-column: 2;
   min-width: 0;
+  line-height: 1.5;
 }
 
 /* 買い物リストの合計の目安。 */

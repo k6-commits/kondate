@@ -37,7 +37,9 @@ import {
   roundYen,
   yenText,
 } from '../../engine';
+import { CUISINE_ART, MEALS_ART } from '../art';
 import { WEEKDAYS_MON_FIRST, budgetText, cls, plainYen, weekdaysText } from '../lib';
+import { Art } from './Art';
 import { CountStepper, RadioSeg, WeekdayPicker } from './Forms';
 import { Icon } from './Icon';
 
@@ -123,9 +125,14 @@ export function MealsFields({
         {MEALS_ORDER.map((m) => (
           <label key={m} className={cls('radio-card', value.meals === m && 'is-on')}>
             <input type="radio" name={`${idPrefix}-meals`} value={m} checked={value.meals === m} onChange={() => onChange({ meals: m })} />
-            <span>
+            <span className="radio-body">
               <span className="radio-title">{MEALS_LABEL[m]}</span>
               <span className="field-note">{MEALS_NOTE[m]}</span>
+            </span>
+            <span className="radio-arts" aria-hidden="true">
+              {MEALS_ART[m].map((a) => (
+                <Art key={a} name={a} size={40} />
+              ))}
             </span>
           </label>
         ))}
@@ -191,6 +198,21 @@ function sameWeekdays(a: readonly Weekday[], b: readonly Weekday[]): boolean {
   return key(a) === key(b);
 }
 
+/**
+ * 買い物のしかたの絵：袋の数が1週間に買い物へ行く回数、袋の大きさが1回に買う量（毎日＝小さい袋が5つ、週2回＝中くらいが2つ、
+ * 週1回＝大きいのが1つ）。曜日を選ぶときは、カレンダー。
+ */
+function PaceArt({ pace }: { pace: ShoppingPace | 'custom' }) {
+  const [name, count, size] = ({ daily: ['basket', 5, 26], twice: ['basket', 2, 38], weekly: ['basket', 1, 54], custom: ['calendar', 1, 44] } as const)[pace];
+  return (
+    <span className="radio-arts" data-pace={pace} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <Art key={i} name={name} size={size} />
+      ))}
+    </span>
+  );
+}
+
 /** 買い物のしかたの名前（「週2回」。どれにも当たらなければ「曜日を選ぶ」）。 */
 export function paceLabel(pace: ShoppingPace | 'custom'): string {
   return pace === 'custom' ? CUSTOM_PACE.label : (SHOPPING_PACES.find((p) => p.id === pace)?.label ?? CUSTOM_PACE.label);
@@ -247,18 +269,20 @@ export function ShoppingPaceFields({
                 if (!sameWeekdays(next, shoppingWeekdays)) onChange(next, p.id);
               }}
             />
-            <span>
+            <span className="radio-body">
               <span className="radio-title">{p.label}</span>
               <span className="field-note">{p.note}</span>
             </span>
+            <PaceArt pace={p.id} />
           </label>
         ))}
         <label className={cls('radio-card', selected === 'custom' && 'is-on')}>
           <input type="radio" name={`${idPrefix}-pace`} value="custom" checked={selected === 'custom'} onChange={() => setCustom(true)} />
-          <span>
+          <span className="radio-body">
             <span className="radio-title">{CUSTOM_PACE.label}</span>
             <span className="field-note">{CUSTOM_PACE.note}</span>
           </span>
+          <PaceArt pace="custom" />
         </label>
       </div>
       {selected === 'custom' ? (
@@ -306,8 +330,9 @@ export function CuisineRows({
         const id = `${idPrefix}-cuisine-${g}`;
         return (
           <div key={g} className="cuisine-row">
-            <span className="cuisine-name" id={id}>
-              {CUISINE_LABEL[g]}
+            <span className="cuisine-name">
+              <Art name={CUISINE_ART[g]} size={32} />
+              <span id={id}>{CUISINE_LABEL[g]}</span>
             </span>
             <RadioSeg name={id} labelledBy={id} options={LEVEL_OPTIONS} value={value[g]} onChange={(level) => onChange(g, level)} even />
           </div>

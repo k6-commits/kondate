@@ -2,8 +2,10 @@
 import { useMemo, useState } from 'react';
 import type { AgeBand, AllergenId, Catalog, Dish, Exclusion, Household, Ingredient, Protein, TextExclusionTargets, Weekday } from '../../engine';
 import { AGE_BAND_LABEL, PROTEIN_LABEL, WEEKDAY_JA, allergensOfText, checkDishSafety, cuisineLevel, textExclusionTargets } from '../../engine';
+import { PROTEIN_ART } from '../art';
 import type { MemberRole } from '../lib';
 import { ROLE_LABEL, ROLE_ORDER, WEEKDAYS_MON_FIRST, cls, normalizeForSearch } from '../lib';
+import { Art } from './Art';
 import { Icon } from './Icon';
 
 export interface MemberDraft {
@@ -740,7 +742,10 @@ export function DishPicker({
         <div className="dish-groups">
           {groups.map((g) => (
             <section key={g.protein} className="dish-group" aria-label={PROTEIN_LABEL[g.protein]}>
-              <h4 className="dish-group-title">{g.protein === 'none' ? 'そのほか' : PROTEIN_LABEL[g.protein]}</h4>
+              <h4 className="dish-group-title">
+                <Art name={PROTEIN_ART[g.protein]} size={34} />
+                {g.protein === 'none' ? 'そのほか' : PROTEIN_LABEL[g.protein]}
+              </h4>
               <div className="chip-grid">{g.dishes.map((d) => dishChip(d))}</div>
             </section>
           ))}

@@ -1,8 +1,10 @@
-// 買い物リスト：買い物日ごとのタブ、売り場順、チェック、常備品の確認、テキストでコピー、合計の目安。
+// 買い物リスト：買い物日ごとのタブ、のこりと進みぐあい、売り場順、チェック、常備品の確認、テキストでコピー、合計の目安。
 import { useEffect, useRef, useState } from 'react';
 import type { Action, AppState, Catalog, ISODate, ShoppingList } from '../../engine';
-import { AISLE_LABEL, AISLE_ORDER, formatJa, listCost, renderCardText, yenText } from '../../engine';
+import { AISLE_LABEL, AISLE_ORDER, WEEKDAY_JA, addDays, formatJa, listCost, renderCardText, weekdayOf, yenText } from '../../engine';
+import { ingredientArt } from '../art';
 import { cls, leftCount, quantityOf } from '../lib';
+import { Art } from './Art';
 import { Icon } from './Icon';
 import { PACK_COST_NOTE, PRICE_SHORT_NOTE } from './SettingsFields';
 import { Sheet } from './Sheet';
@@ -17,6 +19,15 @@ export function listCostText(list: ShoppingList, catalog: Catalog): { total: str
   const { yen, missing } = listCost(list, catalog);
   if (missing >= list.items.length) return { total: '合計の目安：まだ出せません', note: '値段の目安がわかる品がありません' };
   return { total: `合計の目安：${yenText(yen)}`, note: missing > 0 ? `値段のわからない品${missing}点は含みません` : null };
+}
+
+/**
+ * 使う日の書き方：「火・木に使う」。買い物の日から1週間のうちなら曜日だけ（同じ曜日は1つしかない）。それより先の日があれば、
+ * 日付も書く（「12/22(火)・12/31(木)に使う」）。
+ */
+export function useDaysText(shoppingDate: ISODate, dates: ISODate[]): string {
+  const near = dates.every((d) => d >= shoppingDate && d <= addDays(shoppingDate, 6));
+  return `${dates.map((d) => (near ? WEEKDAY_JA[weekdayOf(d)] : formatJa(d))).join('・')}に使う`;
 }
 
 export function ShoppingSheet({
@@ -99,17 +110,16 @@ export function ShoppingSheet({
             })}
           </div>
 
-          <div className="list-head">
-            <p className="list-sum num">
-              {current.items.length}品
-              {current.items.some((i) => i.checked) ? `（買った ${current.items.filter((i) => i.checked).length}品）` : ''}
-            </p>
-            <button type="button" className="btn btn--small" onClick={copy}>
-              <Icon name="copy" size={18} />
-              テキストでコピー
-            </button>
+          <div className="buy-card">
+            <BuyProgress state={state} list={current} />
+            <div className="buy-foot">
+              {current.items.length > 0 ? <ListCost list={current} catalog={catalog} /> : null}
+              <button type="button" className="btn btn--small" onClick={copy}>
+                <Icon name="copy" size={18} />
+                テキストでコピー
+              </button>
+            </div>
           </div>
-          {current.items.length > 0 ? <ListCost list={current} catalog={catalog} /> : null}
           {current.date < state.today ? (
             <p className="hint">済んだ買い物日のリストです。「のこり」は、まだチェックしていない物のうち、これからの献立に使う物の数です。</p>
           ) : null}
@@ -120,8 +130,7 @@ export function ShoppingSheet({
             </div>
           ) : null}
 
-          {current.items.length === 0 ? <p className="empty">買う物はありません。</p> : null}
-          <div className="memo-paper">
+          <div className="memo-paper" hidden={current.items.length === 0}>
             {AISLE_ORDER.map((aisle) => {
               const items = current.items.filter((i) => i.aisle === aisle);
               if (items.length === 0) return null;
@@ -151,12 +160,16 @@ export function ShoppingSheet({
                               })
                             }
                           />
+                          <Art name={ingredientArt(item.ingredientId)} size={42} className="item-art" />
                           <label htmlFor={inputId} className="item-label">
                             <span className="item-name">{item.name}</span>
                             <span className="item-qty num">{quantityOf(item.name, item.label)}</span>
                           </label>
-                          {item.notes.length > 0 || item.uncertain ? (
+                          {item.notes.length > 0 || item.uncertain || item.forDates.length > 0 ? (
                             <span className="item-tags">
+                              {item.forDates.length > 0 ? (
+                                <span className="item-for num">{useDaysText(current.date, item.forDates)}</span>
+                              ) : null}
                               {item.uncertain ? (
                                 <span className="badge badge--uncertain">
                                   <Icon name="alert" size={13} />
@@ -170,9 +183,6 @@ export function ShoppingSheet({
                                 </span>
                               ))}
                             </span>
-                          ) : null}
-                          {item.forDates.length > 0 ? (
-                            <span className="item-for num">{item.forDates.map(formatJa).join('・')}に使う</span>
                           ) : null}
                         </li>
                       );
@@ -191,7 +201,10 @@ export function ShoppingSheet({
               <p className="hint">調味料などの常備品です。切れていたら、いっしょに買ってください。</p>
               <ul className="pantry-list">
                 {current.pantry.map((p) => (
-                  <li key={p}>{p}</li>
+                  <li key={p}>
+                    <Art name={pantryArt(p, catalog)} size={24} />
+                    {p}
+                  </li>
                 ))}
               </ul>
             </section>
@@ -202,6 +215,45 @@ export function ShoppingSheet({
         </>
       )}
     </Sheet>
+  );
+}
+
+/** 常備品の絵（リストには名前だけが入っている）。 */
+function pantryArt(name: string, catalog: Catalog): string | null {
+  const ing = catalog.ingredients.find((i) => i.name === name);
+  return ing ? ingredientArt(ing.id) : null;
+}
+
+/** のこりの数と、買った数の棒。棒は見た目だけ（同じ数を文字で書く）。 */
+function BuyProgress({ state, list }: { state: AppState; list: ShoppingList }) {
+  const total = list.items.length;
+  const bought = list.items.filter((i) => i.checked).length;
+  const done = total > 0 && bought === total;
+  return (
+    <div className={cls('buy-progress', done && 'is-done')}>
+      <Art name="basket" size={64} />
+      <div className="buy-main">
+        <p className="buy-left num">
+          {total === 0 ? (
+            '買う物はありません'
+          ) : done ? (
+            'ぜんぶ買いました'
+          ) : (
+            <>
+              のこり<strong>{leftCount(state, list)}</strong>品
+            </>
+          )}
+        </p>
+        {total > 0 ? (
+          <>
+            <span className="buy-bar" aria-hidden="true">
+              <span style={{ width: `${Math.round((bought / total) * 100)}%` }} />
+            </span>
+            <p className="list-sum num">{bought > 0 ? `${total}品のうち${bought}品を買いました` : `全部で${total}品`}</p>
+          </>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

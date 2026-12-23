@@ -5,7 +5,7 @@
 // 初回設定のあとの「データを残す」の依頼、AI なし（ルールだけ）の説明もこの版だけ。PWA のことは src/pwa からだけ使う。
 // ホーム画面に置く版は本番：デモ（デモの家族・［翌日へ進む］・上の帯のプランの切り替え・「ためしに」の例）はなく、
 // 日付はいつも本物の日付で進める。
-import { Component, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import type { Action, AppState, Catalog, Household, ISODate, OnboardingInput } from '../engine';
 import {
@@ -54,7 +54,8 @@ import type { ClockMode, UiPrefs } from './storage';
 import { AboutPanel } from './components/AboutPanel';
 import { HouseholdSheet } from './components/HouseholdSheet';
 import type { HouseholdChange } from './components/HouseholdSheet';
-import { Icon } from './components/Icon';
+import { Hanko, Icon } from './components/Icon';
+import { Nav } from './components/Nav';
 import { Onboarding } from './components/Onboarding';
 import { ShoppingSheet } from './components/ShoppingSheet';
 import { Talk } from './components/Talk';
@@ -350,18 +351,20 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const [senders, setSenders] = useState<Record<string, string>>(() => initialPrefs.senders ?? {});
   const [senderPref, setSenderPref] = useState<string | undefined>(initialPrefs.sender);
   const [aiMode, setAiMode] = useState<AiMode>(initialPrefs.aiMode ?? 'auto');
-  const [menuOpen, setMenuOpen] = useState<boolean>(initialPrefs.menuOpen ?? true);
   /** 案内（このプロトタイプについて）を一度でも開いたか。まだなら、スマホ幅でデモの操作に「試し方を見る」を出す。 */
   const [aboutSeen, setAboutSeen] = useState<boolean>(initialPrefs.aboutSeen ?? false);
   const [marks, setMarks] = useState<Record<string, 'ai' | 'rules'>>({});
   const [route, setRoute] = useState<Route>(readRoute);
   const [weekParam, setWeekParam] = useState<ISODate | null>(null);
+  /** 今週の献立を開いたときに、はじめに見せる日（トークの上の帯から開いたとき）。 */
+  const [weekDay, setWeekDay] = useState<ISODate | null>(null);
   const [shoppingParam, setShoppingParam] = useState<ISODate | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [pendingText, setPendingText] = useState<string | null>(null);
   const busyRef = useRef(false);
   const toastSeq = useRef(0);
+  const toastRegion = useRef<HTMLDivElement>(null);
   /** 家族や記録を丸ごと入れ替えた回数（はじめからの設定・リセット・読み込み・家族を外す）。読み取り中に変わったら、その結果は使わない。 */
   const epochRef = useRef(0);
   const routeRef = useRef(route);
@@ -391,7 +394,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const uiPrefsNow = (): UiPrefs => {
     const ids = new Set(state.chat.map((m) => m.id));
     const kept = Object.fromEntries(Object.entries(senders).filter(([id]) => ids.has(id)));
-    return { sender: senderPref, aiMode, menuOpen, senders: kept, aboutSeen, clock };
+    return { sender: senderPref, aiMode, senders: kept, aboutSeen, clock };
   };
 
   /** 記録をこのブラウザに保存できなかったか（サイトのデータを止めている・プライベートブラウズ など）。 */
@@ -481,7 +484,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     // 覚え書き（［翌日へ進む］）を、本物の日付に書き換えると、次に開いたときにデモの家族が本物の日付で開いてしまう）。
     if (pwa && welcome) return;
     writeUiPrefs(uiPrefsNow());
-  }, [state.chat, senders, senderPref, aiMode, menuOpen, aboutSeen, clock, welcome]);
+  }, [state.chat, senders, senderPref, aiMode, aboutSeen, clock, welcome]);
 
   useEffect(() => {
     const onHash = () => setRoute(readRoute());
@@ -595,8 +598,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
 
   const navigate = useCallback(
     (r: Route) => {
-      // トークからシートを開くときは、押したボタンを覚えておき、閉じたらそこへフォーカスを戻す。
-      if (isSheet(r) && !isSheet(routeRef.current)) sheetReturn.current = focusedElement();
+      // シートを開くときは、押したボタンを覚えておき、閉じたらそこへフォーカスを戻す。シートから、下のメニューでほかの
+      // シートへ移ったときは、そのメニューのボタンに戻す（はじめに押したボタンではなく、今の画面のボタンへ）。
+      const from = focusedElement();
+      if (isSheet(r) && (!isSheet(routeRef.current) || from?.closest('.menu'))) sheetReturn.current = from;
       // ホーム画面に置く版：初回設定（#start）から出るとき（始めた・やめた）は、履歴を足さずに置き換える。Android の「戻る」で、
       // 終えた初回設定の空の画面に戻らないように。
       const leaveStart = pwa && routeRef.current === 'start' && r !== 'start';
@@ -624,12 +629,21 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
 
   const sheetOpen = isSheet(route);
 
+  // トークでは、知らせを上の帯（今日の夕食）のすぐ下に出す。下に出すと、いま押してほしい返事のボタンに重なるため。
+  useLayoutEffect(() => {
+    const region = toastRegion.current;
+    const frame = region?.parentElement;
+    if (!region || !frame) return;
+    const log = sheetOpen ? null : frame.querySelector('.log');
+    region.style.top = log ? `${log.getBoundingClientRect().top - frame.getBoundingClientRect().top + 10}px` : '';
+  }, [toast, sheetOpen]);
+
   // シートや案内を閉じたら、開いたときのボタンにフォーカスを戻す（キーボードで続けて操作できるように）。
   const prevSheetOpen = useRef(sheetOpen);
   useEffect(() => {
     const was = prevSheetOpen.current;
     prevSheetOpen.current = sheetOpen;
-    if (was && !sheetOpen && route === 'talk') restoreFocus(sheetReturn, ['.talk-layer .menu-toggle']);
+    if (was && !sheetOpen && route === 'talk') restoreFocus(sheetReturn, ['.menu [aria-current="page"]']);
   }, [sheetOpen, route]);
   const prevAboutVisible = useRef(aboutVisible);
   useEffect(() => {
@@ -888,15 +902,19 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     changeHousehold({ ...h, settings: { ...h.settings, plan } }, { regenerate: false, toast: planToast(plan, clockRef.current) });
   };
 
+  /** 週の献立の画面を開く（ws：開く週。なければ今の週。day：はじめに見せる日。なければいちばん上から）。 */
+  const openWeek = (ws: ISODate | null, day: ISODate | null = null) => {
+    setWeekParam(ws);
+    setWeekDay(day);
+    navigate('week');
+  };
+  const openShopping = (date: ISODate | null) => {
+    setShoppingParam(date);
+    navigate('shopping');
+  };
   const cardHandlers = {
-    onOpenWeek: (ws: ISODate) => {
-      setWeekParam(ws);
-      navigate('week');
-    },
-    onOpenShopping: (date: ISODate) => {
-      setShoppingParam(date);
-      navigate('shopping');
-    },
+    onOpenWeek: (ws: ISODate) => openWeek(ws),
+    onOpenShopping: (date: ISODate) => openShopping(date),
   };
 
   const busy = pendingText !== null;
@@ -907,9 +925,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
    */
   const resetAll = () => {
     clearStored();
-    // 画面の設定（AI の読み取り・メニューの開閉・案内の印）も既定に戻す。画面が壊れたときのリセットと同じ結果にする。
+    // 画面の設定（AI の読み取り・案内の印）も既定に戻す。画面が壊れたときのリセットと同じ結果にする。
     setAiMode('auto');
-    setMenuOpen(true);
     setAboutSeen(false);
     if (!pwa) {
       startDemo('リセットしました。デモの家族で始めています。');
@@ -948,7 +965,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     : 'none';
 
   return (
-    <div className="shell">
+    <div className={cls('shell', pwa && 'shell--pwa')}>
       <aside className="about-col" aria-labelledby="about-title">
         <AboutPanel aiStatus={aiStatus} aiMode={aiMode} clock={clock} target={target} onStartOver={() => navigate('start')} />
       </aside>
@@ -1004,97 +1021,104 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
               onPlanChange={setPlan}
               onHelp={openAbout}
             />
-            <div className="app">
-              <div className="talk-layer" inert={sheetOpen || aboutVisible}>
-                <Talk
-                  state={state}
-                  catalog={catalog}
-                  marks={marks}
-                  senders={senders}
-                  senderId={senderId}
-                  adults={adults}
-                  onSenderChange={setSenderPref}
-                  busy={busy}
-                  pendingText={pendingText}
-                  aiStatus={aiStatus}
-                  onSend={(t) => void sendText(t)}
-                  onAction={(a) => runAction(a)}
-                  cardHandlers={cardHandlers}
-                  onMenuWeek={() => {
-                    setWeekParam(null);
-                    navigate('week');
-                  }}
-                  onMenuToday={() => runAction({ type: 'open_today' })}
-                  onMenuShopping={() => {
-                    setShoppingParam(null);
-                    navigate('shopping');
-                  }}
-                  onMenuHousehold={() => navigate('household')}
-                  menuOpen={menuOpen}
-                  onMenuToggle={() => setMenuOpen((o) => !o)}
-                  visible={!sheetOpen}
-                  showTimes={clock !== 'calendar'}
-                  examples={!pwa}
-                />
-              </div>
-              {/* 案内を重ねて開いているあいだは、シートにもフォーカスが出ないようにする（display: contents の入れ物）。 */}
-              <div className="sheet-layer" inert={aboutVisible}>
-                {route === 'week' ? (
-                  <WeekSheet
+            <div className="app" data-screen={sheetOpen ? route : 'talk'}>
+              <div className="screens">
+                <div className="talk-layer" inert={sheetOpen || aboutVisible}>
+                  <Talk
                     state={state}
                     catalog={catalog}
-                    weekStart={weekParam}
-                    onWeekChange={setWeekParam}
-                    onAction={(a) => runAction(a, { toast: true })}
-                    onBack={() => navigate('talk')}
-                  />
-                ) : null}
-                {route === 'shopping' ? (
-                  <ShoppingSheet
-                    state={state}
-                    catalog={catalog}
-                    date={shoppingParam}
-                    onDateChange={setShoppingParam}
-                    onAction={(a) => runAction(a)}
-                    onBack={() => navigate('talk')}
-                    onToast={showToast}
-                  />
-                ) : null}
-                {route === 'household' ? (
-                  <HouseholdSheet
-                    state={state}
-                    catalog={catalog}
-                    aiMode={aiMode}
+                    marks={marks}
+                    senders={senders}
+                    senderId={senderId}
+                    adults={adults}
+                    onSenderChange={setSenderPref}
+                    busy={busy}
+                    pendingText={pendingText}
                     aiStatus={aiStatus}
-                    clock={clock}
-                    target={target}
-                    saveFailed={saveFailed}
-                    onClockChange={changeClock}
-                    onAiModeChange={(mode) => {
-                      setAiMode(mode);
-                      showToast(aiModeToast(mode));
-                    }}
-                    onHouseholdChange={changeHousehold}
-                    onImport={(s) => {
-                      // ホーム画面に置く版は本物の日付だけで進めるので、今日より先の日付の記録は読み込まない（日付は戻さない）。
-                      if (pwa && s.today > todayFn()) return importAheadText(s.today);
-                      epochRef.current += 1;
-                      setSenders({});
-                      setMarks({});
-                      // 家族ごと入れ替わるので、送る人も読み込んだ家族の最初の大人にする（はじめからの設定と同じ）。
-                      setSenderPref(adultsOf(s.household.members)[0]?.id);
-                      commit(s);
-                      navigate('talk');
-                      afterImport(s);
-                      return null;
-                    }}
-                    onReset={resetAll}
-                    onStartOver={() => navigate('start')}
-                    onBack={() => navigate('talk')}
-                    onToast={showToast}
+                    onSend={(t) => void sendText(t)}
+                    onAction={(a) => runAction(a)}
+                    cardHandlers={cardHandlers}
+                    onOpenDay={(date) => openWeek(weekStartOf(date), date)}
+                    visible={!sheetOpen}
+                    showTimes={clock !== 'calendar'}
+                    examples={!pwa}
+                    heading={!pwa}
                   />
-                ) : null}
+                </div>
+                {/* 案内を重ねて開いているあいだは、シートにもフォーカスが出ないようにする（display: contents の入れ物）。 */}
+                <div className="sheet-layer" inert={aboutVisible}>
+                  {route === 'week' ? (
+                    <WeekSheet
+                      state={state}
+                      catalog={catalog}
+                      weekStart={weekParam}
+                      day={weekDay}
+                      onWeekChange={setWeekParam}
+                      onAction={(a) => runAction(a, { toast: true })}
+                      onBack={() => navigate('talk')}
+                    />
+                  ) : null}
+                  {route === 'shopping' ? (
+                    <ShoppingSheet
+                      state={state}
+                      catalog={catalog}
+                      date={shoppingParam}
+                      onDateChange={setShoppingParam}
+                      onAction={(a) => runAction(a)}
+                      onBack={() => navigate('talk')}
+                      onToast={showToast}
+                    />
+                  ) : null}
+                  {route === 'household' ? (
+                    <HouseholdSheet
+                      state={state}
+                      catalog={catalog}
+                      aiMode={aiMode}
+                      aiStatus={aiStatus}
+                      clock={clock}
+                      target={target}
+                      saveFailed={saveFailed}
+                      onClockChange={changeClock}
+                      onAiModeChange={(mode) => {
+                        setAiMode(mode);
+                        showToast(aiModeToast(mode));
+                      }}
+                      onHouseholdChange={changeHousehold}
+                      onImport={(s) => {
+                        // ホーム画面に置く版は本物の日付だけで進めるので、今日より先の日付の記録は読み込まない（日付は戻さない）。
+                        if (pwa && s.today > todayFn()) return importAheadText(s.today);
+                        epochRef.current += 1;
+                        setSenders({});
+                        setMarks({});
+                        // 家族ごと入れ替わるので、送る人も読み込んだ家族の最初の大人にする（はじめからの設定と同じ）。
+                        setSenderPref(adultsOf(s.household.members)[0]?.id);
+                        commit(s);
+                        navigate('talk');
+                        afterImport(s);
+                        return null;
+                      }}
+                      onReset={resetAll}
+                      onStartOver={() => navigate('start')}
+                      onBack={() => navigate('talk')}
+                      onToast={showToast}
+                    />
+                  ) : null}
+                </div>
               </div>
+              <Nav
+                current={sheetOpen ? (route as 'week' | 'shopping' | 'household') : 'talk'}
+                busy={busy}
+                inert={aboutVisible}
+                onTalk={() => navigate('talk')}
+                onToday={() => {
+                  // カードはトークに出るので、ほかの画面からはトークに移る。
+                  if (sheetOpen) navigate('talk');
+                  runAction({ type: 'open_today' });
+                }}
+                onWeek={() => openWeek(null)}
+                onShopping={() => openShopping(null)}
+                onHousehold={() => navigate('household')}
+              />
               {aboutVisible ? (
                 <div className="about-overlay" role="dialog" aria-modal="true" aria-labelledby="about-overlay-title">
                   <AboutPanel
@@ -1107,7 +1131,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                   />
                 </div>
               ) : null}
-              <div className="toast-region" role="status" aria-live="polite">
+              <div className="toast-region" role="status" aria-live="polite" ref={toastRegion}>
                 {toast ? (
                   <div className="toast" key={toast.id}>
                     {toast.text}
@@ -1136,8 +1160,8 @@ function DemoBar({
 }: {
   today: ISODate;
   /**
-   * ホーム画面に置く版（本番）。今日の日付と案内の「?」だけを出す（［翌日へ進む］・本物の日付の添え書き・「試し方を見る」・
-   * プランの切り替えは出さない。プランは家族と設定で変える）。
+   * ホーム画面に置く版（本番）。見出し（うちの献立）・今日の日付・案内の「?」だけを出す（［翌日へ進む］・本物の日付の
+   * 添え書き・「試し方を見る」・プランの切り替えは出さない。プランは家族と設定で変える）。
    */
   pwa?: boolean;
   /** 本物の日付で進める（試用）ときは、［翌日へ進む］の代わりに、そう書いた小さな添え書きを出す。 */
@@ -1157,6 +1181,8 @@ function DemoBar({
   if (pwa) {
     return (
       <div className="demo-bar demo-bar--pwa" role="region" aria-label="今日の日付" inert={inert} data-clock={clock}>
+        <Hanko size={30} />
+        <h1 className="talk-title">うちの献立</h1>
         <p className="demo-today">
           <span className="demo-label">今日</span>
           <strong className="demo-date num" data-testid="demo-today">
@@ -1228,7 +1254,7 @@ class ErrorBoundary extends Component<{ children: ReactNode; onReset: () => void
     // ホーム画面に置く版は、保存を消すと、はじめの画面から始まる（デモの家族ではない）。
     const pwa = this.props.target === 'pwa';
     return (
-      <div className="shell">
+      <div className={cls('shell', pwa && 'shell--pwa')}>
         <main className="phone">
           <div className="crash" role="alert">
             <h1 className="ob-title">表示できませんでした</h1>

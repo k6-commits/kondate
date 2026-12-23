@@ -124,6 +124,8 @@ body {
   font-family: var(--font-body);
   font-size: 15px;
   line-height: 1.65;
+  /* 「ー」や小さい「ゃ」が行の頭に来ないようにする（「キーマカレ／ー」と折れない）。 */
+  line-break: strict;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -220,6 +222,15 @@ h4 {
   flex-direction: column;
 }
 
+/* 画面（トークと、その上に重なるシート）の入れ物。下のメニューは、この外に置く（どの画面でも同じ所に出る）。 */
+.screens {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .talk-layer,
 .talk {
   flex: 1 1 auto;
@@ -291,14 +302,29 @@ h4 {
   margin-left: auto;
 }
 
-/* ホーム画面に置く版（本番）の上の帯は、今日の日付と「?」だけなので、狭い画面でも1行に並べる。 */
+/* ホーム画面に置く版（本番）の上の帯は、見出しと今日の日付と「?」だけなので、狭い画面でも1行に並べる。 */
+.demo-bar--pwa {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 4px 4px 4px 14px;
+}
+
 .demo-bar--pwa .demo-today {
   flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.demo-bar--pwa .about-toggle {
+  margin-left: 0;
 }
 
 @media (min-width: 900px) {
   .demo-today {
     flex: 1 1 auto;
+  }
+  /* 広い画面では「?」が出ない（案内は左に出ている）ので、日付の右をあける。 */
+  .demo-bar--pwa {
+    padding-right: 16px;
   }
 }
 
@@ -811,10 +837,10 @@ h4 {
 
 .week-row {
   display: grid;
-  grid-template-columns: 3em minmax(0, 1fr) auto;
+  grid-template-columns: 2.6em 40px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
-  padding: 6px 12px;
+  padding: 5px 12px;
 }
 
 .week-row + .week-row {
@@ -862,11 +888,27 @@ h4 {
 }
 
 .meal {
-  padding: 10px 12px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+/* 左に主菜の絵、右に料理の名前と量。 */
+.meal-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.meal-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: center;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 14px;
 }
 
 .meal-empty {
@@ -906,40 +948,61 @@ h4 {
 .dish-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
-.dish-row,
+.dish-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+/* 料理の名前は、意味の切れ目でだけ折り返す（<wbr>。NameText・nameParts.ts）。どこにも入らない長い語だけ、途中で折る。 */
+.name-text {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 2つ以上の名前を続けて書く所は、文節で折り返す（対応しているブラウザだけ）。 */
+.week-names,
+.extra-name,
+.alt-names {
+  word-break: auto-phrase;
+}
+
+.dish-name {
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.dish-row--main .dish-name {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
 .meal-line {
   display: grid;
   grid-template-columns: 3.2em minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
   margin: 0;
-}
-
-.dish-role,
-.meal-key {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-soft);
 }
 
-.dish-role--main {
-  color: var(--kaki-strong);
-  font-weight: 700;
-}
-
-.dish-name {
-  font-size: 15px;
-  font-weight: 700;
-  min-width: 0;
+.meal-key {
+  font-size: 12px;
 }
 
 .meal-meta {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 12px;
+  gap: 0 10px;
   color: var(--ink-soft);
   font-size: 13px;
 }
@@ -1058,66 +1121,87 @@ h4 {
 
 .alt-list li {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 別の案：「案1」と料理の名前。 */
+.alt-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.45;
 }
 
 .alt-no {
   flex: none;
   color: var(--kaki-strong);
+  font-size: 12px;
   font-weight: 700;
+}
+
+/* 買い物のカードの、買う物の絵の列。 */
+.card-arts {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 0;
+  overflow: hidden;
 }
 
 /* ------------------------------------------------------------------ 入力欄 */
 
 .composer-wrap {
   border-top: 1px solid var(--rule);
-  background: var(--paper-sunk);
-  padding: 6px 0 8px;
+  background: var(--paper);
+  padding: 6px 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.composer-tools {
+.composer {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-left: 12px;
-  min-width: 0;
+  padding: 0 10px;
 }
 
+/* 送る人：小さな見出しを、選ぶ欄の中の上に重ねる（1行に収めるため）。 */
 .sender {
+  position: relative;
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .sender-label {
-  font-size: 12px;
+  position: absolute;
+  top: 4px;
+  left: 11px;
+  font-size: 10px;
+  line-height: 1.2;
   color: var(--ink-soft);
+  pointer-events: none;
 }
 
 .sender select {
-  min-height: 44px;
-  max-width: 7.5em;
-  padding: 0 8px;
-  border-radius: 10px;
+  height: 46px;
+  max-width: 6em;
+  padding: 15px 4px 0 7px;
+  border-radius: 14px;
   border: 1px solid var(--rule-strong);
   background: var(--paper-raised);
   font-size: 16px;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .examples {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
   overflow-x: auto;
-  padding: 0 12px 0 2px;
-  scrollbar-width: thin;
+  padding: 0 12px;
+  scrollbar-width: none;
 }
 
 .examples-label {
@@ -1131,21 +1215,13 @@ h4 {
   white-space: nowrap;
 }
 
-.composer {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-}
-
 /* 入れ物（label）のどこを押しても入力欄に入る。枠は内側の影で描き、入力欄が高さ 44px いっぱいになるようにする。 */
 .composer-field {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: stretch;
-  gap: 6px;
-  min-height: 44px;
+  min-height: 46px;
   padding: 0 14px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--rule-strong);
@@ -1159,18 +1235,11 @@ h4 {
   outline-offset: 1px;
 }
 
-.mention {
-  flex: none;
-  align-self: center;
-  color: var(--kaki-strong);
-  font-weight: 700;
-  font-size: 14px;
-}
-
 .composer-field input {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 44px;
+  width: 100%;
+  min-height: 46px;
   border: 0;
   background: transparent;
   outline: none;
@@ -1184,9 +1253,9 @@ h4 {
 
 .send-btn {
   flex: none;
-  min-height: 44px;
-  min-width: 64px;
-  padding: 0 16px;
+  min-height: 46px;
+  min-width: 60px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 0;
   background: var(--kaki);
@@ -1195,62 +1264,73 @@ h4 {
   cursor: pointer;
 }
 
-/* ------------------------------------------------------------------ リッチメニュー */
+/* ------------------------------------------------------------------ 下のメニュー */
 
+/* どの画面でも、いちばん下に出す（5つの絵）。今の画面は、絵のうしろの色と太い字と aria-current で示す。 */
 .menu {
-  background: var(--paper);
-  border-top: 1px solid var(--rule);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.menu-toggle {
-  width: 100%;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: none;
-  border: 0;
-  color: var(--ink-soft);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.menu-tiles {
+  position: relative;
+  z-index: 6;
+  flex: none;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 5px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+  background: var(--paper-raised);
   border-top: 1px solid var(--rule);
 }
 
 .tile {
-  min-height: 64px;
+  min-width: 0;
+  min-height: 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 6px 2px;
-  background: var(--paper-raised);
+  justify-content: flex-start;
+  gap: 1px;
+  padding: 2px 0 0;
+  background: none;
   border: 0;
-  border-right: 1px solid var(--rule);
-  color: var(--ink);
-  font-size: 12.5px;
+  border-radius: 12px;
+  color: var(--ink-soft);
+  font-size: clamp(10px, 3vw, 11.5px);
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
   cursor: pointer;
 }
 
-.tile:last-child {
-  border-right: 0;
+.tile-art {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  max-width: 100%;
+  height: 36px;
+  border-radius: 999px;
+  transition: background 0.15s;
 }
 
-.tile .icon {
-  color: var(--kaki);
+.tile-art .art {
+  transition: transform 0.15s;
+}
+
+.tile-label {
+  white-space: nowrap;
 }
 
 .tile:hover:not(:disabled) {
-  background: var(--paper-sunk);
+  color: var(--ink);
+}
+
+.tile:active:not(:disabled) .art {
+  transform: scale(0.9);
+}
+
+.tile[aria-current="page"] {
+  color: var(--kaki-strong);
+}
+
+.tile[aria-current="page"] .tile-art {
+  background: var(--kaki-wash);
+  box-shadow: inset 0 0 0 1px var(--kaki);
 }
 
 /* ------------------------------------------------------------------ シート */
@@ -1302,10 +1382,12 @@ h4 {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 14px 28px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  /* 週の一覧から日を選んだときの動き（動きを減らす設定では、下の prefers-reduced-motion で止める）。 */
+  scroll-behavior: smooth;
 }
 
 .sheet-tools {
@@ -1345,7 +1427,100 @@ h4 {
   font-size: 15px;
 }
 
-/* 今週の献立 */
+/* 今週の献立：その週の夕食の一覧（曜日・絵・主菜の名前）。押すと、その日のカードへ送る。 */
+.wk-strip {
+  list-style: none;
+  margin: 0 -14px;
+  padding: 2px 14px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(58px, 1fr);
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* 札の幅で、名前の字の大きさを決める（下の .wk-name）。 */
+.wk {
+  container-type: inline-size;
+}
+
+.wk-btn {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 1px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+  cursor: pointer;
+}
+
+.wk-btn:hover {
+  border-color: var(--kaki);
+}
+
+.wk-wd {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  padding: 0 7px;
+  border-radius: 999px;
+}
+
+.wk-art {
+  position: relative;
+}
+
+/* 作った日の印（絵の右下の、小さなチェック）。 */
+.wk-done {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--paper-raised);
+  background: var(--matsu);
+  color: var(--paper-raised);
+}
+
+.wk-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  /* 6文字（キーマカレー・スパゲッティ）が1行に入る大きさ。100cqi は札の幅、4px は枠と余白。 */
+  font-size: 11px;
+  font-size: clamp(10px, calc((100cqi - 4px) / 6), 11.5px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.04em;
+  text-align: center;
+}
+
+.wk.is-today .wk-btn {
+  border-color: var(--kaki);
+  box-shadow: 0 0 0 1px var(--kaki);
+  background: var(--today-wash);
+}
+
+.wk.is-today .wk-wd {
+  background: var(--kaki);
+  color: var(--on-kaki);
+}
+
+.wk.is-past .wk-btn {
+  background: none;
+  color: var(--ink-soft);
+}
+
 .days {
   list-style: none;
   margin: 0;
@@ -1358,7 +1533,7 @@ h4 {
 .day {
   background: var(--paper-raised);
   border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border-radius: 16px;
 }
 
 .day.is-today {
@@ -1375,22 +1550,37 @@ h4 {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px dashed var(--rule);
+  padding: 9px 14px 0;
 }
 
 .day-date {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
+}
+
+/* 日付のとなりに「今日」、右の端に、ラク日と記録の印。 */
+.day-head .badge--today {
   margin-right: auto;
+}
+
+.day-date:not(:has(+ .badge--today)) {
+  margin-right: auto;
+}
+
+.day .meal {
+  padding: 6px 14px 12px;
 }
 
 .day-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 12px 12px;
+  padding: 0 14px 14px;
+}
+
+.day-actions .btn {
+  flex: 1 1 auto;
 }
 
 .alts {
@@ -1489,7 +1679,7 @@ h4 {
 /* 買い物リスト */
 .tabs {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
 }
@@ -1500,10 +1690,11 @@ h4 {
   flex-direction: column;
   align-items: flex-start;
   min-height: 52px;
-  padding: 6px 12px;
-  border-radius: 10px;
+  padding: 6px 10px;
+  border-radius: 12px;
   border: 1px solid var(--rule-strong);
   background: var(--paper-raised);
+  font-size: 14.5px;
   font-weight: 700;
   line-height: 1.35;
   cursor: pointer;
@@ -1520,18 +1711,103 @@ h4 {
   font-weight: 400;
 }
 
-.list-head {
+/* のこりの数と進みぐあい、合計の目安、コピー。 */
+.buy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--paper-raised);
+}
+
+.buy-progress {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
+}
+
+.buy-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.buy-left {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.buy-left strong {
+  margin: 0 3px;
+  font-size: 28px;
+  line-height: 1.1;
+  color: var(--kaki-strong);
+}
+
+.buy-progress.is-done .buy-left {
+  color: var(--matsu);
+  font-size: 18px;
+}
+
+.buy-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--matsu-wash);
+  overflow: hidden;
+}
+
+.buy-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--matsu);
+  transition: width 0.25s;
 }
 
 .list-sum {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--ink-soft);
+}
+
+/* 1段目に合計とコピー、その下に、値段の説明を幅いっぱいに置く。 */
+.buy-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--rule);
+}
+
+.buy-foot > .btn {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.buy-foot > .list-cost {
+  display: contents;
+}
+
+.buy-foot .list-cost-total {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 15px;
+  /* 「約／7,670円」と金額の途中で折り返さない（「合計の目安：」のあとで折る）。 */
+  word-break: keep-all;
+}
+
+.buy-foot .list-cost-note {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .copy-fallback {
@@ -1558,7 +1834,11 @@ h4 {
 .memo-paper {
   background: var(--paper-raised);
   border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border-radius: 16px;
+}
+
+.memo-paper[hidden] {
+  display: none;
 }
 
 .aisle + .aisle {
@@ -1570,7 +1850,7 @@ h4 {
   align-items: baseline;
   gap: 8px;
   margin: 0;
-  padding: 10px 12px 2px;
+  padding: 12px 14px 4px;
   font-family: var(--font-display);
   font-size: 15px;
   font-weight: 700;
@@ -1592,50 +1872,62 @@ h4 {
 .item {
   position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: 44px 42px minmax(0, 1fr);
+  column-gap: 0;
   align-items: center;
-  padding: 0 12px 0 0;
+  padding: 5px 12px 5px 0;
 }
 
 .item + .item {
   border-top: 1px dotted var(--rule);
 }
 
+/* 1段目に品名と量、2段目に、使う日と印（どちらも3列目）。チェックと絵は、2段の真ん中。 */
+.item-check,
+.item-art {
+  grid-row: 1 / span 2;
+}
+
 .item-check {
-  width: 22px;
-  height: 22px;
+  grid-column: 1;
+  width: 24px;
+  height: 24px;
   margin: 0 auto;
   accent-color: var(--kaki);
   cursor: pointer;
 }
 
+.item-art {
+  grid-column: 2;
+  pointer-events: none;
+}
+
 .item-label {
+  grid-column: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0 12px;
-  min-height: 44px;
-  padding: 10px 0;
+  gap: 0 10px;
+  padding-left: 10px;
+  line-height: 1.45;
   cursor: pointer;
 }
 
-/* チェックの列（44px 幅・行の高さ）のどこを押してもチェックできるように、品名の label をチェックの上まで広げる。 */
+/* 行のどこを押してもチェックできるように、品名の label を行いっぱいに広げる（行の高さは 44px 以上）。 */
 .item-label::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 44px;
+  inset: 0;
 }
 
 .item-name {
+  font-size: 15.5px;
   font-weight: 700;
 }
 
 .item-qty {
-  color: var(--ink-soft);
+  margin-left: auto;
   font-size: 14px;
 }
 
@@ -1645,22 +1937,26 @@ h4 {
   color: var(--ink-faint);
 }
 
-.item-tags,
-.item-for {
-  grid-column: 2;
+.item.is-checked .item-art {
+  opacity: 0.4;
 }
 
 .item-tags {
+  grid-column: 3;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding-bottom: 4px;
+  align-items: center;
+  gap: 2px 6px;
+  padding-left: 10px;
 }
 
 .item-for {
   font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.item.is-checked .item-for {
   color: var(--ink-faint);
-  padding-bottom: 8px;
 }
 
 .pantry {
@@ -1687,8 +1983,11 @@ h4 {
 }
 
 .pantry-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 13px;
-  padding: 1px 10px;
+  padding: 2px 10px 2px 6px;
   border: 1px solid var(--rule);
   border-radius: 999px;
   background: var(--paper-raised);
@@ -1709,12 +2008,17 @@ h4 {
 .block-title {
   margin: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 8px;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
+}
+
+/* 設定の目次から送るときの、フォーカスの行き先（tabindex=-1）。ほかの見出しと同じく、枠は出さない。 */
+.block-title:focus {
+  outline: none;
 }
 
 .block-count {
@@ -1813,8 +2117,8 @@ h4 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
-  padding: 5px 0;
+  gap: 2px 10px;
+  padding: 6px 0;
 }
 
 .fav-item + .fav-item {
@@ -2111,6 +2415,25 @@ h4 {
   font-weight: 700;
 }
 
+.radio-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 選択肢の札の右に添える絵。 */
+.radio-arts {
+  flex: none;
+  align-self: center;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.radio-arts[data-pace="daily"] {
+  gap: 0;
+}
+
 .toggle-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -2315,8 +2638,25 @@ h4 {
 .ob-step-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
+  line-height: 1.4;
+}
+
+/* 手順の見出し：左に見出しと一言、右に絵。 */
+.ob-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ob-step-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .dish-picker {
@@ -2342,8 +2682,12 @@ h4 {
 
 .dish-group-title {
   margin: 0 0 6px;
-  font-size: 13px;
-  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--ink);
 }
 
 .confirm-list {
@@ -2355,11 +2699,15 @@ h4 {
 
 .confirm-list div {
   display: grid;
-  grid-template-columns: 6.5em minmax(0, 1fr);
+  grid-template-columns: 7.6em minmax(0, 1fr);
+  align-items: center;
   gap: 8px;
 }
 
 .confirm-list dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   color: var(--ink-soft);
 }
@@ -2411,6 +2759,14 @@ h4 {
 .about-head {
   position: relative;
   padding-right: 44px;
+}
+
+.about-hero {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: -4px 0;
+  user-select: none;
 }
 
 .about-kicker {
@@ -2510,6 +2866,7 @@ h4 {
   box-shadow: 0 2px 4px var(--shadow);
 }
 
+/* 下のメニューの上にも重ねる。 */
 .about-overlay {
   position: absolute;
   inset: 0;
@@ -2521,15 +2878,26 @@ h4 {
 
 /* ------------------------------------------------------------------ 知らせ */
 
+/* 押した指の近く、下のメニューの上に出す。 */
 .toast-region {
   position: absolute;
-  top: 54px;
+  bottom: calc(var(--menu-height) + 12px);
   left: 12px;
   right: 12px;
   z-index: 9;
   display: flex;
   justify-content: center;
   pointer-events: none;
+}
+
+.app {
+  --menu-height: calc(66px + env(safe-area-inset-bottom, 0px));
+}
+
+/* トークでは、いちばん下に返事のボタンと入力欄があるので、上の帯のすぐ下に出す（帯の高さに合わせて、App が top を決める）。 */
+.app[data-screen="talk"] .toast-region {
+  top: 12px;
+  bottom: auto;
 }
 
 .toast {
@@ -2545,7 +2913,7 @@ h4 {
 
 @keyframes toast-in {
   from {
-    transform: translateY(-6px);
+    transform: translateY(8px);
     opacity: 0.4;
   }
   to {
