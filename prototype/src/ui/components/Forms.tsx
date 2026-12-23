@@ -1,5 +1,5 @@
 // 初回設定と「家族と設定」で共通の入力部品。
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { AgeBand, AllergenId, Catalog, Dish, Exclusion, Household, Ingredient, Protein, TextExclusionTargets, Weekday } from '../../engine';
 import { AGE_BAND_LABEL, PROTEIN_LABEL, WEEKDAY_JA, allergensOfText, checkDishSafety, cuisineLevel, textExclusionTargets } from '../../engine';
 import { PROTEIN_ART } from '../art';
@@ -127,6 +127,7 @@ export function Segmented<T extends string | number>({
  * 短い選択肢から1つを選ぶ（国の料理・辛さ・朝ごはん・お昼・調理時間）。見た目は Segmented と同じで、中身は radio
  * （読み上げで「よく出す、ラジオボタン、1/3」と伝わり、矢印キーで選び替えられる）。value がどれにも当たらなければ、どれも選ばない。
  * even：選択肢の幅をそろえる（国の料理の行で、列をそろえるため）。名前は label か、見出しの id（labelledBy）で付ける。
+ * options の parts：せまいときに折ってよい所で、label を分けた物（つなぐと label に戻る）。
  */
 export function RadioSeg<T extends string | number>({
   name,
@@ -140,7 +141,7 @@ export function RadioSeg<T extends string | number>({
   name: string;
   label?: string;
   labelledBy?: string;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; parts?: readonly string[] }[];
   value: T | null;
   onChange: (next: T) => void;
   even?: boolean;
@@ -157,7 +158,14 @@ export function RadioSeg<T extends string | number>({
         return (
           <label key={String(o.value)} className={cls('seg-opt', on && 'is-on')}>
             <input type="radio" name={name} value={String(o.value)} checked={on} onChange={() => onChange(o.value)} />
-            <span>{o.label}</span>
+            <span>
+              {(o.parts ?? [o.label]).map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 ? <wbr /> : null}
+                  {part}
+                </Fragment>
+              ))}
+            </span>
           </label>
         );
       })}

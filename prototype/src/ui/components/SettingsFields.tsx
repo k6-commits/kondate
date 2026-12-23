@@ -349,7 +349,10 @@ export function cuisineSummary(value: Record<CuisineGenre, CuisineLevel>): strin
     .map((r) => `${CUISINE_LEVEL_LABEL[r.level]}：${r.names.join('・')}`);
 }
 
-export const SPICE_OPTIONS = (['mild', 'normal', 'hot'] as const).map((v: SpiceLevel) => ({ value: v, label: SPICE_LABEL[v] }));
+/** 辛さの選択肢。せまいときは「辛くない｜ものだけ」「辛いのも｜好き」で折る（parts をつなぐと、label と同じ）。 */
+const SPICE_PARTS: Record<SpiceLevel, readonly string[]> = { mild: ['辛くない', 'ものだけ'], normal: ['ふつう'], hot: ['辛いのも', '好き'] };
+
+export const SPICE_OPTIONS = (['mild', 'normal', 'hot'] as const).map((v: SpiceLevel) => ({ value: v, label: SPICE_LABEL[v], parts: SPICE_PARTS[v] }));
 
 /** 辛さの説明（既定の「ふつう」が何をするか）。 */
 export const SPICE_NOTE = 'ふつう＝子どもがいる日は、辛い料理を控えめにします。';

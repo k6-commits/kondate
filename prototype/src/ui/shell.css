@@ -418,23 +418,23 @@
 
 /*
  * 短い選択肢から1つを選ぶ（RadioSeg）。.seg と同じ見た目で、中身は radio。radio は札いっぱいに広げて透明にする（押せる所は札
- * 全体。フォーカスは札の枠で見せる）。幅は親いっぱい。
+ * 全体。フォーカスは札の枠で見せる）。幅は親いっぱい。列の幅は字の長さに合わせ、足りないときは長い字の列から縮める
+ * （flex だと「ふつう」のような短い字も一緒に縮み、「ふつ／う」と折れる）。
  */
 .seg--radio {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
   width: 100%;
 }
 
 /* 選択肢の幅をそろえる（国の料理の行で、列をそろえる）。 */
 .seg--even {
-  display: grid;
-  grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
 }
 
 .seg-opt {
   position: relative;
-  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -532,22 +532,36 @@
   font-size: 13px;
 }
 
-/* 国の料理：1行に、国の名前と3つの選択肢。幅が足りないときは、名前を上にする。 */
+/*
+ * 国の料理：1行に、国の名前と3つの選択肢。「ときどき」などの字が1行に入らない幅では、選択肢を名前の下の行に送る
+ * （幅の数字では決めない。フォントが読めないときや、字を大きくしたときも、「ときど／き」と折れないように）。
+ */
 .cuisine-rows {
-  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .cuisine-row {
-  display: grid;
-  grid-template-columns: 7.6em minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
 }
 
+.cuisine-row > .seg--radio {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.cuisine-row .seg-opt {
+  padding-inline: 4px;
+}
+
+/* 名前の列は、いちばん長い5文字の名前（イタリアン など）と絵が入る幅。字の幅が少し違うフォントでも、どの行も同じ幅にする（札の左端をそろえる）。 */
 .cuisine-name {
+  flex: 0 0 7.8em;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -555,13 +569,6 @@
   font-weight: 700;
   white-space: nowrap;
   letter-spacing: -0.02em;
-}
-
-@container (max-width: 309.98px) {
-  .cuisine-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
 }
 
 /* 1週間の食費の目安：金額の札と、ほかの金額。 */

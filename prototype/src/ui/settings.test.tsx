@@ -26,6 +26,7 @@ import { ShoppingSheet, listCostText } from './components/ShoppingSheet';
 import {
   BUDGET_ERROR,
   CostMeter,
+  SPICE_OPTIONS,
   cookTimeOf,
   cuisineSummary,
   mealsSummary,
@@ -209,6 +210,11 @@ describe('設定の画面の小さな関数', () => {
       'ときどき：イタリアン',
       '出さない：エスニック・メキシカン',
     ]);
+  });
+
+  it('辛さの選択肢：せまいときに折る所で分けた物をつなぐと、元の言葉に戻る', () => {
+    for (const o of SPICE_OPTIONS) expect(o.parts.join('')).toBe(o.label);
+    expect(SPICE_OPTIONS.map((o) => o.parts.length)).toEqual([2, 1, 2]);
   });
 });
 
