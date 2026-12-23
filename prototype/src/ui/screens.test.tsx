@@ -171,6 +171,69 @@ describe('下のメニュー（いつも出ている）', () => {
   });
 });
 
+describe('トークは、いちばん下に留まる', () => {
+  // jsdom には高さがないので、トーク（.log）の高さと、大きさの変化の知らせ（ResizeObserver）を作って、開いたときの動きをまねる。
+  const HEIGHT = 500;
+  let content = 1800;
+  let top = 0;
+  let resized: (() => void)[] = [];
+  const isLog = (el: Element) => el.classList.contains('log');
+  const kept: [string, PropertyDescriptor | undefined][] = [];
+  const define = (key: string, get: (this: Element) => number, set?: (this: Element, v: number) => void) => {
+    kept.push([key, Object.getOwnPropertyDescriptor(Element.prototype, key)]);
+    Object.defineProperty(Element.prototype, key, { configurable: true, get, set });
+  };
+
+  beforeEach(() => {
+    [content, top, resized] = [1800, 0, []];
+    define('clientHeight', function () { return isLog(this) ? HEIGHT : 0; });
+    define('scrollHeight', function () { return isLog(this) ? content : 0; });
+    define('scrollTop', function () { return isLog(this) ? top : 0; }, function (v) { if (isLog(this)) top = Math.max(0, Math.min(v, content - HEIGHT)); });
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { resized.push(cb); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const [key, d] of kept.splice(0)) {
+      if (d) Object.defineProperty(Element.prototype, key, d);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[key];
+    }
+  });
+  const log = () => document.querySelector('.log') as HTMLElement;
+  const scrolled = () => fireEvent.scroll(log());
+  const grow = (px: number) => { content += px; };
+  const observed = () => resized.forEach((cb) => cb());
+
+  it('下まで送った知らせより先に中身が伸びても（文字のフォントが入ったとき）、いちばん下まで送り直す', () => {
+    open(demo());
+    expect(top).toBe(content - HEIGHT);
+    grow(100);
+    scrolled();
+    observed();
+    expect(top).toBe(content - HEIGHT);
+  });
+
+  it('人が上へ送ったあとは、中身が伸びても動かさない。下まで戻すと、また留まる', () => {
+    open(demo());
+    scrolled();
+    top = 700;
+    scrolled();
+    grow(100);
+    scrolled();
+    observed();
+    expect(top).toBe(700);
+    top = content - HEIGHT;
+    scrolled();
+    grow(100);
+    observed();
+    expect(top).toBe(content - HEIGHT);
+  });
+});
+
 describe('知らせを出す場所', () => {
   it('トークでは上の帯のすぐ下（top を決める）、ほかの画面では下のメニューの上（top を決めない）', () => {
     open(demo());

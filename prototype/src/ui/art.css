@@ -72,6 +72,14 @@
   box-shadow: 0 8px 18px -14px var(--shadow);
 }
 
+/* 画面がとても低いとき（文字を打つキーボードで画面が縮む端末、横向きのスマホ）は、帯をしまって、トークを広く見せる
+   （今日の夕食と買い物は、下のメニューから見られる）。 */
+@media (max-height: 500px) {
+  .today-strip {
+    display: none;
+  }
+}
+
 .strip-row {
   width: 100%;
   min-height: 44px;

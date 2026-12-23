@@ -288,8 +288,15 @@ export function Talk(props: TalkProps) {
     const el = logRef.current;
     const inner = innerRef.current;
     if (!el || !inner || typeof ResizeObserver === 'undefined') return;
+    // 中身や枠の大きさが変わった直後の知らせ（開いたとき、自分で下まで送った知らせより先に、フォントが入って中身が伸びた など）は、
+    // 人が上へ送ったのではないので、留めるのをやめない（すぐあとの ResizeObserver が、下まで送り直す）。
+    let size = [el.scrollHeight, el.clientHeight];
     const onScroll = () => {
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      const now = [el.scrollHeight, el.clientHeight];
+      const sameSize = now[0] === size[0] && now[1] === size[1];
+      size = now;
+      if (now[0] - el.scrollTop - now[1] < 48) pinned.current = true;
+      else if (sameSize) pinned.current = false;
     };
     const ro = new ResizeObserver(() => {
       if (pinned.current) el.scrollTop = el.scrollHeight;
