@@ -162,6 +162,7 @@ export function makeCatalog(dishes: Dish[] = DISHES, ingredients: Ingredient[] =
     ingredientById: new Map(ingredients.map((i) => [i.id, i])),
     extras,
     extraById: new Map(extras.map((d) => [d.id, d])),
+    recipes: new Map(),
   };
 }
 

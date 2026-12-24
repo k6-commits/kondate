@@ -1,4 +1,4 @@
-import type { AllergenId, Aisle, Ingredient, IngredientKind, Unit } from '../engine/types';
+import type { Access, AllergenId, Aisle, Ingredient, IngredientKind, Unit } from '../engine/types';
 
 // 食材マスタ。
 // - allergens には派生原材料も入れる（例：醤油 → 小麦・大豆）。迷ったら多めに入れる。
@@ -24,6 +24,10 @@ interface Spec {
   subs?: string[];
   /** 値段の目安 [円, unit での量]（例：[198, 100] は 100g あたり198円）。標準の食材は prices.ts の表に書く。 */
   price?: [number, number];
+  /** 買いやすさ。書かないものは、近所のスーパーで買える（near）。 */
+  access?: Access;
+  /** 辛みのもと（作り方で、子どもの分を取り分けてから入れるもの）。 */
+  hot?: true;
 }
 
 function make(id: string, name: string, kind: IngredientKind, aisle: Aisle, unit: Unit, s: Spec): Ingredient {
@@ -46,6 +50,8 @@ function make(id: string, name: string, kind: IngredientKind, aisle: Aisle, unit
   if (s.generic) item.genericAliases = s.generic;
   if (s.thaw) item.thaw = s.thaw;
   if (s.price) item.price = { yen: s.price[0], per: s.price[1] };
+  if (s.access) item.access = s.access;
+  if (s.hot) item.hot = true;
   return item;
 }
 
@@ -313,7 +319,7 @@ const TOFU_ETC: Ingredient[] = [
   // キムチは、えびの塩辛・りんご・ごまなどを使う商品が多い。
   make('kimchi', '白菜キムチ', 'processed', 'tofu', 'g', {
     aliases: ['キムチ', 'きむち'],
-    pack: [300, '1パック（約300g）'], shelf: 14, allergens: ['shrimp', 'apple', 'sesame', 'soy'], uncertain: true,
+    pack: [300, '1パック（約300g）'], shelf: 14, allergens: ['shrimp', 'apple', 'sesame', 'soy'], uncertain: true, hot: true,
   }),
 ];
 
@@ -577,7 +583,7 @@ const SEASONINGS: Ingredient[] = [
     allergens: ['wheat', 'milk', 'soy', 'chicken', 'pork', 'beef'], uncertain: true,
   }),
   pantry('oyster_sauce', 'オイスターソース', 'tbsp', { aliases: ['かき油', '牡蠣油', 'オイスター'], allergens: ['wheat', 'soy'], uncertain: true }),
-  pantry('doubanjiang', '豆板醤', 'tsp', { aliases: ['トウバンジャン', 'とうばんじゃん'], allergens: ['soy', 'wheat'], uncertain: true }),
+  pantry('doubanjiang', '豆板醤', 'tsp', { aliases: ['トウバンジャン', 'とうばんじゃん'], allergens: ['soy', 'wheat'], uncertain: true, hot: true }),
   pantry('tianmianjiang', '甜麺醤', 'tbsp', { aliases: ['テンメンジャン', 'てんめんじゃん'], allergens: ['wheat', 'soy'], uncertain: true }),
   pantry('yakiniku_tare', '焼き肉のたれ', 'tbsp', {
     aliases: ['焼肉のたれ', '焼き肉のタレ', '焼肉のタレ'], allergens: ['wheat', 'soy', 'sesame', 'apple'], uncertain: true,

@@ -54,7 +54,7 @@ export const EXTRA_INGREDIENTS: Ingredient[] = [
   make('granola', 'グラノーラ', 'grain', 'staple', 'g', {
     aliases: ['フルーツグラノーラ', 'シリアル'],
     pack: [400, '1袋（約400g）'], shelf: 30, uncertain: true,
-    allergens: ['wheat', 'milk', 'soy', 'sesame', 'apple', 'banana', 'almond', 'walnut', 'cashew'], price: [598, 400],
+    allergens: ['wheat', 'milk', 'soy', 'sesame', 'apple', 'banana', 'almond', 'walnut', 'cashew', 'pistachio'], price: [598, 400],
   }),
   // 常備品。りんごの果汁を使うジャムがあるので、りんごを入れる。
   make('strawberry_jam', 'いちごジャム', 'processed', 'other', 'tbsp', {

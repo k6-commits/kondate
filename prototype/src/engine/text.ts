@@ -86,7 +86,10 @@ export function servingsText(state: AppState, meal: PlannedMeal, inParens = fals
   return inParens ? `${eaters}人分、大人換算${n}` : `${eaters}人分（大人換算${n}）`;
 }
 
-/** 新しい料理（はじめて作る料理）の作り方の手がかり。アプリは作り方の本文を持たない。献立が planned の日だけ（みんな外で食べる日は除く）。 */
+/**
+ * 新しい料理（はじめて作る料理）の作り方の手がかり。LINE に送る文だけで使う（画面では、作り方そのものを料理モードで見せる）。
+ * 献立が planned の日だけ（みんな外で食べる日は除く）。
+ */
 export function newDishHint(state: AppState, catalog: Catalog, meal: PlannedMeal): string {
   if (meal.status !== 'planned' || everyoneOut(state.household, meal)) return '';
   const names = meal.dishIds.filter((id) => meal.newDishIds.includes(id)).map((id) => dishName(state, catalog, id));

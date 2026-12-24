@@ -1,5 +1,6 @@
 // 組み直し（DESIGN.md 3-7・3-8）。ここの関数は、複製済みの state（s）を書き換え、bot の返事を追加する。
 import type { ActionButton, AppState, Catalog, Dish, ISODate, Ingredient, Member, PlannedMeal, Proposal } from './types';
+import { COUNTRY_LABEL } from './types';
 import { addDays, diffDays, formatJa, weekStartOf, weekdayOf } from './dates';
 import {
   allDishes,
@@ -14,8 +15,11 @@ import {
   mealOn,
   proteinOfKind,
   servingsFor,
+  shoppingDateFor,
   sortMeals,
 } from './context';
+import { isCountry, worldOf } from './settings';
+import { countryReason } from './passport';
 import {
   alternativesFor,
   bestRakuFor,
@@ -130,9 +134,17 @@ function ingIdsOf(s: AppState, dish: Dish): string[] {
   return ingredientsOf(s.household, dish).map((di) => di.ingredientId);
 }
 
-/** 家族が自分で決めた献立か（自分で替えた・特売で替えた・今日は無理で決めた日）。特売・在庫・日付のないリクエストの提案では、後回しにする。 */
+/**
+ * 家族が自分で決めた献立か（自分で替えた・特売で替えた・今日は無理で決めた日。自分で選んだ国の料理の日も）。
+ * 特売・在庫・日付のないリクエストの提案では、後回しにする。
+ */
 function userDecided(meal: PlannedMeal): boolean {
-  return meal.changedBy === 'user' || meal.changedBy === 'sale';
+  return meal.changedBy === 'user' || meal.changedBy === 'sale' || !!meal.country;
+}
+
+/** 頼まれたジャンルに合うか。「エスニックがいい」は、タイ・ベトナム・インドの料理もふくむ。 */
+function genreMatches(asked: Dish['genre'], dish: Dish): boolean {
+  return dish.genre === asked || (asked === 'eth' && (dish.genre === 'th' || dish.genre === 'vn' || dish.genre === 'in'));
 }
 
 /** 変えてよい献立か（今日以降で、まだ作っていない）。 */
@@ -351,6 +363,7 @@ export function todayImpossible(s: AppState, catalog: Catalog, date: ISODate, tu
       rebuildMeal(s, catalog, target.date, original, {
         kind: 'normal',
         changedBy: 'user',
+        country: meal.country,
         reasons: [`${formatJa(date)}の分を移しました`],
       }),
     );
@@ -554,6 +567,73 @@ export function chooseAlternative(s: AppState, catalog: Catalog, date: ISODate, 
     card: { kind: 'meal', date },
     actions: mealActions(s, date),
   });
+}
+
+// ---------------------------------------------------------------------------
+// 選んだ料理を、合う日に入れる（料理パスポートの［献立に入れる］）
+// ---------------------------------------------------------------------------
+
+/**
+ * その料理を入れるのに、いちばん合う日の献立（明日から。安全・旬・7日以内の重複に当たる日は除く）。買い物が間に合う日と、作る時間の
+ * ある日を先にし、家族が自分で決めた日（国の料理の日も）は、ほかに日がないときだけ選ぶ。なければ undefined。
+ */
+export function dayForDish(s: AppState, catalog: Catalog, dish: Dish): PlannedMeal | undefined {
+  const settings = s.household.settings;
+  let best: { meal: PlannedMeal; value: number } | undefined;
+  for (const meal of s.meals) {
+    if (meal.date <= s.today || meal.kind !== 'normal' || meal.status !== 'planned' || meal.dishIds.length === 0 || !cookable(s, meal)) continue;
+    const sc = scoreMainOn(s, catalog, meal.date, dish, true);
+    if (!sc.allowed || sc.recent) continue;
+    const max = settings.maxMinutes[weekdayOf(meal.date)];
+    const shop = shoppingDateFor(settings, s.today, meal.date);
+    const value =
+      sc.score -
+      (userDecided(meal) ? 20 : 0) -
+      (max !== undefined && dish.minutes > max ? 8 : 0) -
+      (settings.shoppingWeekdays.includes(weekdayOf(shop)) ? 0 : 5) -
+      diffDays(meal.date, s.today) * 0.2;
+    if (!best || value > best.value) best = { meal, value };
+  }
+  return best?.meal;
+}
+
+/** その料理を、いちばん合う日の献立に入れる（dayForDish）。もうこれからの献立にあれば、その日を伝える。 */
+export function planDish(s: AppState, catalog: Catalog, dishId: string): void {
+  const dish = findDishIn(s.household, catalog, dishId);
+  if (!dish || dish.role !== 'main') {
+    addBotMessage(s, 'その料理が見つかりませんでした。');
+    return;
+  }
+  const planned = s.meals.find((m) => m.date >= s.today && m.status === 'planned' && !everyoneOut(s.household, m) && m.dishIds.includes(dish.id));
+  if (planned) {
+    addBotMessage(s, `${label(s, planned.date)}は、もう${dish.name}の予定です。`, { card: { kind: 'meal', date: planned.date } });
+    return;
+  }
+  const day = dayForDish(s, catalog, dish);
+  if (!day) {
+    const problem = safetyProblem(s, catalog, dish, []);
+    addBotMessage(s, problem ?? `この先の献立に、${dish.name}を入れられる日がありませんでした。来週の献立ができたら、もう一度ためしてください。`, {
+      actions: [BTN_WEEK],
+    });
+    return;
+  }
+  const { date } = day;
+  const shopBefore = s.shopping;
+  replaceMeal(
+    s,
+    rebuildMeal(s, catalog, date, [dish.id, ...sidesFor(s, catalog, date, dish, [], isCountry(dish.genre))], {
+      kind: 'normal',
+      changedBy: 'user',
+      reasons: isCountry(dish.genre) ? [countryReason(dish.genre)] : undefined,
+    }),
+  );
+  dropProposalsFor(s, [date]);
+  refreshShopping(s, catalog);
+  const ids = mealOn(s, date)?.dishIds ?? [];
+  const note = absenceDependentNote(s, catalog, date, ids);
+  const short = shortageText(shopBefore, s.shopping, s.today);
+  const lines = [`${label(s, date)}を${namesLine(s, catalog, ids)}にしました。買い物リストも直しました。`, ...(short ? [short] : []), ...(note ? [note] : [])];
+  addBotMessage(s, lines.join('\n'), { card: { kind: 'meal', date }, actions: mealActions(s, date) });
 }
 
 // ---------------------------------------------------------------------------
@@ -1456,12 +1536,12 @@ export function request(
   }
   if (!to) {
     const fits = (d: Dish) =>
-      d.id !== meal.dishIds[0] && (!cmd.protein || d.protein === cmd.protein) && (!cmd.genre || d.genre === cmd.genre);
+      d.id !== meal.dishIds[0] && (!cmd.protein || d.protein === cmd.protein) && (!cmd.genre || genreMatches(cmd.genre, d));
     const best = (pool: Dish[]) => {
       let bestScore = -Infinity;
       let pick: Dish | undefined;
       for (const d of pool) {
-        const sc = scoreMainOn(s, catalog, meal.date, d);
+        const sc = scoreMainOn(s, catalog, meal.date, d, !!cmd.genre && genreMatches(cmd.genre, d));
         if (!sc.allowed) continue;
         const score = sc.score - (sc.recent ? 10 : 0);
         if (score > bestScore) {
@@ -1723,11 +1803,22 @@ export function regenerateWeek(s: AppState, catalog: Catalog, weekStart: ISODate
   const keptText = keptDates.length > 0 ? `自分で替えた日（${keptDates.map(formatJa).join('・')}）は、そのままです。` : '';
   const rakuText = rakuRedone.length > 0 ? `${rakuRedone.map(formatJa).join('・')}は、ラク日のまま料理を替えました。` : '';
   const short = shortageText(shopBefore, s.shopping, s.today);
+  const world = opts.keepSafe ? '' : countryDaysText(s, ws, from);
   const redone = [...dates].sort();
   const head = !opts.keepSafe
     ? `${formatJa(from)}からの献立を作り直しました。${keptText}${rakuText}`
     : redone.length === 0 && rakuRedone.length === 0
       ? '家族の変更に当たる料理はないので、献立はそのままです。人数と買い物リストは直しました。'
       : `${redone.length > 0 ? `${redone.map(formatJa).join('・')}は、家族の変更に合わせて作り直しました。` : ''}${rakuText}ほかの日は、そのままです。`;
-  addWeekMessage(s, catalog, ws, { intro: [head, ...(short ? [short] : [])].join('\n') });
+  addWeekMessage(s, catalog, ws, { intro: [head, ...(world ? [world] : []), ...(short ? [short] : [])].join('\n') });
+}
+
+/** 作り直した週の、国の料理の日（「国の料理の日は、11/12(木)のタイです。」）。使っていない世帯では空文字。 */
+function countryDaysText(s: AppState, weekStart: ISODate, from: ISODate): string {
+  if (!worldOf(s.household.settings)) return '';
+  const days = s.meals.filter(
+    (m) => m.date >= from && weekStartOf(m.date) === weekStart && m.kind === 'normal' && !!m.country && !everyoneOut(s.household, m),
+  );
+  if (days.length === 0) return 'この週は、選んだ国の料理を入れられる日がありませんでした。';
+  return `国の料理の日は、${days.map((m) => `${formatJa(m.date)}の${COUNTRY_LABEL[m.country!]}`).join('、')}です。`;
 }

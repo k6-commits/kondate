@@ -1,7 +1,9 @@
-// あとから足した世帯の設定（国の料理・辛さ・食事・お昼の人数・予算・買い物のしかた）を読む関数。
+// あとから足した世帯の設定（国の料理・辛さ・食事・お昼の人数・予算・買い物のしかた・国をえらぶ）を読む関数。
 // 前からの記録・LINE の世帯には、これらの項目がない。読むときは、ここの関数で既定を当てる（記録は書き換えない）。
 import type {
+  Access,
   BreakfastStyle,
+  CountryId,
   CuisineGenre,
   CuisineLevel,
   Genre,
@@ -10,12 +12,15 @@ import type {
   MealsScope,
   SpiceLevel,
   Weekday,
+  WorldDays,
+  WorldSettings,
 } from './types';
-import { CUISINE_GENRES } from './types';
+import { COUNTRIES, CUISINE_GENRES } from './types';
 
 /**
  * 国・ジャンルの好みの既定（設定のない記録・LINE の世帯・初回設定の最初の選択）。和食・洋食・中華・韓国は「よく出す」、
- * イタリアン・エスニック・メキシカンは「出さない」（前から使っている家族の献立を変えない。初回設定と家族と設定で選べる）。
+ * イタリアン・タイ・ベトナム・インド・ほかのアジア・メキシカンは「出さない」（前から使っている家族の献立を変えない。初回設定と
+ * 家族と設定で選べる）。
  */
 export const DEFAULT_CUISINES: Readonly<Record<CuisineGenre, CuisineLevel>> = {
   wa: 'often',
@@ -23,28 +28,51 @@ export const DEFAULT_CUISINES: Readonly<Record<CuisineGenre, CuisineLevel>> = {
   chu: 'often',
   kr: 'often',
   it: 'never',
+  th: 'never',
+  vn: 'never',
+  in: 'never',
   eth: 'never',
   mx: 'never',
 };
+
+/** 前の「エスニック」（eth）から分けたジャンル。分ける前に選んだ記録には、これらの項目がない。 */
+const SPLIT_FROM_ETH: readonly Genre[] = ['th', 'vn', 'in'];
+
+/**
+ * 記録にある、そのジャンルの好み（なければ undefined）。タイ・ベトナム・インドを分ける前の記録は、「エスニック」で選んだ
+ * 好みをそのまま引き継ぐ。
+ */
+function savedLevel(settings: Pick<HouseholdSettings, 'cuisines'>, genre: CuisineGenre): CuisineLevel | undefined {
+  const c = settings.cuisines;
+  return c?.[genre] ?? (SPLIT_FROM_ETH.includes(genre) ? c?.eth : undefined);
+}
+
+/**
+ * 献立の中でジャンルの数を数えるときの、まとめ方。「エスニック」の好みを引き継いでいる間は、タイ・ベトナム・インドも
+ * 「エスニック」として一緒に数える（「ときどき」＝週に1回までが、分けたあとに週に4回まで増えないように）。
+ */
+export function cuisineKey(settings: Pick<HouseholdSettings, 'cuisines'>, genre: Genre): Genre {
+  return SPLIT_FROM_ETH.includes(genre) && settings.cuisines?.[genre as CuisineGenre] === undefined ? 'eth' : genre;
+}
 
 export const CUISINE_LEVEL_LABEL: Record<CuisineLevel, string> = { often: 'よく出す', sometimes: 'ときどき', never: '出さない' };
 
 /** ジャンルの好み。その他（other）は選ばないので、いつも「よく出す」と同じ扱い。 */
 export function cuisineLevel(settings: Pick<HouseholdSettings, 'cuisines'>, genre: Genre): CuisineLevel {
   if (genre === 'other') return 'often';
-  return settings.cuisines?.[genre] ?? DEFAULT_CUISINES[genre];
+  return savedLevel(settings, genre) ?? DEFAULT_CUISINES[genre];
 }
 
 /** 家族が「よく出す」をはっきり選んだジャンルか（既定の「よく出す」では点を足さない。前からの献立を変えないため）。 */
 export function prefersCuisine(settings: Pick<HouseholdSettings, 'cuisines'>, genre: Genre): boolean {
-  return genre !== 'other' && settings.cuisines?.[genre] === 'often';
+  return genre !== 'other' && savedLevel(settings, genre) === 'often';
 }
 
-/** すべてのジャンルの好み（既定で埋める）。 */
+/** すべてのジャンルの好み（既定で埋める。「エスニック」の好みは、タイ・ベトナム・インドに引き継ぐ）。 */
 export function cuisinesOf(settings: Pick<HouseholdSettings, 'cuisines'>): Record<CuisineGenre, CuisineLevel> {
   const out = { ...DEFAULT_CUISINES };
   for (const g of CUISINE_GENRES) {
-    const v = settings.cuisines?.[g];
+    const v = savedLevel(settings, g);
     if (v === 'often' || v === 'sometimes' || v === 'never') out[g] = v;
   }
   return out;
@@ -96,6 +124,55 @@ export function budgetOf(settings: Pick<HouseholdSettings, 'weeklyBudget'>): num
 
 /** 予算の選び方（円・1週間）。画面では、これと「目安なし」から選ぶ（細かい額は数字で入れられる）。 */
 export const BUDGET_STEPS: readonly number[] = [5000, 7000, 10000, 13000, 16000, 20000, 25000];
+
+// ---------------------------------------------------------------------------
+// 国をえらぶ（世界の料理の日）
+// ---------------------------------------------------------------------------
+
+/** 国の料理の日を、どのくらい入れるか。 */
+export const WORLD_DAYS: readonly { days: WorldDays; label: string; note: string }[] = [
+  { days: 1, label: '週に1日', note: '1週間のうち1日が、国の料理の日' },
+  { days: 2, label: '週に2日', note: '1週間のうち2日が、国の料理の日' },
+  { days: 7, label: '1週間ぜんぶ', note: 'ラクする日のほかは、ぜんぶ国の料理の日' },
+];
+
+/** 「国をえらぶ」のはじめの設定（おまかせ・週に1日・近所のスーパーで買える料理だけ）。 */
+export const DEFAULT_WORLD: Readonly<WorldSettings> = { countries: [], days: 1, access: 'near' };
+
+/**
+ * 「国をえらぶ」の設定。使っていない世帯（設定のない記録・LINE）は null（献立は前と同じ決め方のまま）。
+ * 国は決まった順に並べ、知らない国は除く。1つも選んでいなければ、おまかせ（7か国のすべて）。
+ */
+export function worldOf(settings: Pick<HouseholdSettings, 'world'>): WorldSettings | null {
+  const w = settings.world;
+  if (!w || typeof w !== 'object') return null;
+  const countries = Array.isArray(w.countries) ? COUNTRIES.filter((c) => w.countries.includes(c)) : [];
+  return { countries, days: w.days === 2 || w.days === 7 ? w.days : 1, access: w.access === 'large' ? 'large' : 'near' };
+}
+
+/** 選んだ国（おまかせなら、7か国のすべて）。 */
+export function worldCountries(world: WorldSettings): readonly CountryId[] {
+  return world.countries.length > 0 ? world.countries : COUNTRIES;
+}
+
+/** そのジャンルが、「国をえらぶ」の国か。 */
+export function isCountry(genre: Genre): genre is CountryId {
+  return (COUNTRIES as readonly Genre[]).includes(genre);
+}
+
+const ACCESS_RANK: Record<Access, number> = { near: 0, large: 1, online: 2 };
+
+/** いちばん手に入りにくいもの。 */
+export function hardestAccess(xs: Iterable<Access | undefined>): Access {
+  let out: Access = 'near';
+  for (const x of xs) if (x && ACCESS_RANK[x] > ACCESS_RANK[out]) out = x;
+  return out;
+}
+
+/** その買いやすさのものを、きめとくが選んでよいか。「国をえらぶ」を使っていない世帯は、前と同じ（分けない）。 */
+export function withinAccess(world: WorldSettings | null, access: Access): boolean {
+  return !world || ACCESS_RANK[access] <= ACCESS_RANK[world.access];
+}
 
 // ---------------------------------------------------------------------------
 // 買い物のしかた（何日分まとめて買うか）
@@ -179,6 +256,19 @@ export function checkSettingsExtras(st: Record<string, unknown>): string | null 
   }
   if (st.weeklyBudget !== undefined && st.weeklyBudget !== null && (typeof st.weeklyBudget !== 'number' || !Number.isFinite(st.weeklyBudget))) {
     return '予算の設定が正しくありません';
+  }
+  if (st.world !== undefined) {
+    const w = st.world as Record<string, unknown> | null;
+    if (
+      typeof w !== 'object' ||
+      w === null ||
+      !Array.isArray(w.countries) ||
+      !w.countries.every((c) => (COUNTRIES as readonly unknown[]).includes(c)) ||
+      (w.days !== 1 && w.days !== 2 && w.days !== 7) ||
+      (w.access !== 'near' && w.access !== 'large')
+    ) {
+      return '世界の料理の設定が正しくありません';
+    }
   }
   return null;
 }

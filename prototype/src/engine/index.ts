@@ -58,11 +58,13 @@ export {
   BUDGET_STEPS,
   CUISINE_LEVEL_LABEL,
   DEFAULT_CUISINES,
+  DEFAULT_WORLD,
   LUNCH_COUNT_MAX,
   LUNCH_LABEL,
   MEALS_LABEL,
   SHOPPING_PACES,
   SPICE_LABEL,
+  WORLD_DAYS,
   breakfastStyleOf,
   budgetOf,
   cuisineLevel,
@@ -74,8 +76,36 @@ export {
   paceOf,
   paceWeekdays,
   spiceOf,
+  withinAccess,
+  worldOf,
 } from './settings';
 export type { ShoppingPace } from './settings';
+/**
+ * 国をえらぶ・料理パスポート。
+ * countryDishes(state, catalog, country, opts?): Dish[] — その国の主菜のうち、今の家族に出せるもの（合う順）。
+ * passportOf(state, catalog): Passport — 作った国のスタンプ（作った記録から毎回数える。別に保存しない）。
+ * nextStamp(state, catalog): NextStamp | null — 次にスタンプがたまる日の献立、または、すすめる料理。
+ * planDishDate(state, catalog, dishId): ISODate | null — その料理を献立に入れるなら、どの日か（［11/12(木)の献立に入れる］）。
+ * dishWarnings(state, catalog, dishId): string[] — 献立に入れる前に見せる、その料理の注意（要確認・はちみつ・辛さ）。
+ * dishAccess(household, catalog, dish): Access — 料理の材料の買いやすさ（近所のスーパー・大きめの店・通販）。
+ * 献立に「国の料理の日」を入れるのは planner.ts（settings.world がある世帯だけ）。選んだ料理を献立に入れるのは applyAction の plan_dish。
+ */
+export { countryDishes, dishWarnings, nextStamp, planDishDate } from './world';
+export type { NextStamp } from './world';
+export { passportOf } from './passport';
+export type { Passport, PassportStamp } from './passport';
+export { dishAccess } from './context';
+/**
+ * 作り方（料理モード）。手順の文は Catalog.recipes（data/recipes）、量は食べる人数分。
+ * recipesOfMeal(state, catalog, meal): CookingRecipe[] — その日の献立の料理の作り方（主菜・副菜・汁物の順）。みんな外で食べる日は []。
+ * recipeOfDish(state, catalog, dishId): CookingRecipe | null — 献立に入れる前に見る作り方（家族みんなで食べる量）。
+ * recipeFor(household, catalog, dish, servings, kidServings): CookingRecipe — 上の2つのもと。kidServings は、servings のうち子どもの分
+ *   （辛みは、子どもの分を取り分けてから入れるので、残りの大人の分だけの量にする）。steps が空なら、作り方がない
+ *   （自由入力の定番・材料を変えた定番。材料は出す）。
+ * amountText(ingredient, amount): string — 量の書き方（「大さじ1と1/2」「260g（約1/4玉）」「3切れ」）。
+ */
+export { amountText, recipeFor, recipeOfDish, recipesOfMeal } from './recipe';
+export type { CookingRecipe, CookingStep, RecipeAmount } from './recipe';
 /** 夕食のほかの食事（朝ごはん・お弁当・お昼）。 */
 export { EXTRA_SLOT_LABEL, extraSlotsOf, extrasOn } from './extras';
 export type { ExtraMeal, ExtraSlot } from './extras';

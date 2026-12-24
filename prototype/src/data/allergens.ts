@@ -1,7 +1,7 @@
 import type { AllergenInfo } from '../engine/types';
 
 // 食物アレルギーの表示対象（消費者庁の特定原材料等）。
-// 特定原材料（表示義務）9品目と、特定原材料に準ずるもの（表示推奨）。
+// 特定原材料（表示義務）9品目と、特定原材料に準ずるもの（表示推奨）20品目。
 // 表示が推奨にとどまる品目は、商品に書かれていないことがある（要確認の扱いは食材マスタの uncertain で行う）。
 export const ALLERGENS: AllergenInfo[] = [
   // 特定原材料（表示義務）
@@ -34,6 +34,7 @@ export const ALLERGENS: AllergenInfo[] = [
   { id: 'soy', name: '大豆', mandatory: false },
   { id: 'chicken', name: '鶏肉', mandatory: false },
   { id: 'banana', name: 'バナナ', mandatory: false },
+  { id: 'pistachio', name: 'ピスタチオ', mandatory: false, note: '2026年4月に、表示がすすめられる品目に加わった' },
   { id: 'pork', name: '豚肉', mandatory: false },
   { id: 'macadamia', name: 'マカダミアナッツ', mandatory: false },
   { id: 'peach', name: 'もも', mandatory: false },

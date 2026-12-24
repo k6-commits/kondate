@@ -47,7 +47,7 @@ describe('世界の料理と、国の料理の好み', () => {
 
   it('和洋中を「出さない」にして、ほかを「よく出す」にした世帯は、世界の料理で組む', () => {
     const dishes = dishesOverWeeks(
-      withCuisines({ wa: 'never', yo: 'never', chu: 'never', kr: 'often', it: 'often', eth: 'often', mx: 'often' }),
+      withCuisines({ wa: 'never', yo: 'never', chu: 'never', kr: 'often', it: 'often', th: 'often', vn: 'often', in: 'often', eth: 'often', mx: 'often' }),
       2,
     );
     const mains = dishes.filter((d) => d.role === 'main');
@@ -61,7 +61,7 @@ describe('世界の料理と、国の料理の好み', () => {
 
   it('「出さない」にした国の料理は出さない（選んだ世帯でも）', () => {
     const dishes = dishesOverWeeks(
-      withCuisines({ wa: 'often', yo: 'often', chu: 'often', kr: 'often', it: 'never', eth: 'often', mx: 'never' }),
+      withCuisines({ wa: 'often', yo: 'often', chu: 'often', kr: 'often', it: 'never', th: 'often', vn: 'often', in: 'often', eth: 'often', mx: 'never' }),
       3,
     );
     expect(dishes.filter((d) => d.genre === 'it' || d.genre === 'mx').map((d) => d.name)).toEqual([]);

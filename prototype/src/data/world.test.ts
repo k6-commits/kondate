@@ -1,11 +1,12 @@
 import type { AllergenId, Dish, Ingredient, Protein } from '../engine/types';
-import { AISLE_ORDER, UNIT_LABEL } from '../engine/types';
+import { AISLE_ORDER, COUNTRIES, UNIT_LABEL } from '../engine/types';
+import { hardestAccess } from '../engine/settings';
 import { normalizeJa } from '../engine/util';
 import { ALLERGENS, DISHES, EXTRA_DISHES, INGREDIENTS, WORLD_DISHES, WORLD_INGREDIENTS } from './index';
 
 // 世界の料理（world.ts）の検査。標準のマスタ（data.test.ts）と同じ決まりを、標準と世界の料理を合わせたマスタで確かめる。
 
-const WORLD_GENRES = ['kr', 'it', 'eth', 'mx'] as const;
+const WORLD_GENRES = ['kr', 'it', 'th', 'vn', 'in', 'eth', 'mx'] as const;
 const DINNER_ROLES: Dish['role'][] = ['main', 'side', 'soup', 'raku'];
 
 /** 標準の食材と世界の料理の食材（料理の材料は、このどちらかにあること）。 */
@@ -140,9 +141,9 @@ describe('WORLD_INGREDIENTS', () => {
 });
 
 describe('WORLD_DISHES', () => {
-  it('has about 40 dishes with unique ids and names (standard and world together)', () => {
-    expect(WORLD_DISHES.length).toBeGreaterThanOrEqual(35);
-    expect(WORLD_DISHES.length).toBeLessThanOrEqual(50);
+  it('has about 60 dishes with unique ids and names (standard and world together)', () => {
+    expect(WORLD_DISHES.length).toBeGreaterThanOrEqual(55);
+    expect(WORLD_DISHES.length).toBeLessThanOrEqual(75);
     for (const d of WORLD_DISHES) expect(d.id).toMatch(/^[a-z][a-z0-9_]*$/);
     expect(duplicates(ALL_DISHES.map((d) => d.id))).toEqual([]);
     expect(duplicates(ALL_DISHES.map((d) => d.name))).toEqual([]);
@@ -167,15 +168,24 @@ describe('WORLD_DISHES', () => {
     expect(count('main')).toBeGreaterThan(count('side') + count('soup'));
   });
 
-  it('has mains and a side or soup of the same genre in every world genre', () => {
-    for (const g of WORLD_GENRES) {
-      const mains = ALL_DISHES.filter((d) => d.genre === g && d.role === 'main');
+  it('covers a whole week in every country: 7 or more mains made only with ingredients of a nearby supermarket, and a side', () => {
+    const access = (d: Dish) => hardestAccess(d.ingredients.map((x) => ing(x.ingredientId).access));
+    for (const g of COUNTRIES) {
+      const mains = ALL_DISHES.filter((d) => d.genre === g && d.role === 'main' && access(d) === 'near');
       const sides = ALL_DISHES.filter((d) => d.genre === g && (d.role === 'side' || d.role === 'soup'));
-      expect(mains.length, g).toBeGreaterThanOrEqual(4);
+      expect(mains.length, g).toBeGreaterThanOrEqual(7);
+      // 毎日ちがう主材料にできるよう、たんぱく源は5種類以上。辛くない主菜も5品以上（辛いものが苦手な家族でも組める）。
+      expect(new Set(mains.map((d) => d.protein)).size, g).toBeGreaterThanOrEqual(5);
+      expect(mains.filter((d) => !d.spicy).length, g).toBeGreaterThanOrEqual(5);
       expect(sides.length, g).toBeGreaterThanOrEqual(2);
-      // 汁気の多い主菜（soupy）にも合わせられるよう、副菜も1つはある。
-      expect(sides.some((d) => d.role === 'side'), g).toBe(true);
+      // 汁気の多い主菜（soupy）にも合わせられるよう、近所のスーパーで作れる副菜も1つはある。
+      expect(sides.some((d) => d.role === 'side' && access(d) === 'near'), g).toBe(true);
     }
+  });
+
+  it('marks the ingredients that an ordinary supermarket often does not have', () => {
+    const large = ALL_INGREDIENTS.filter((i) => (i.access ?? 'near') !== 'near').map((i) => i.id).sort();
+    expect(large).toEqual(['coconut_milk', 'green_curry_paste', 'rice_paper', 'tom_yum_paste', 'tortilla']);
   });
 
   it('uses only known ingredients with positive amounts', () => {
@@ -235,7 +245,10 @@ describe('WORLD_DISHES', () => {
   it('marks the hot dishes as spicy (not for kids) and keeps the mild ones for kids', () => {
     const hot = ['dakgalbi', 'sundubu_jjigae', 'cabbage_bacon_peperoncino', 'gapao_rice', 'green_curry', 'tom_yum_kung', 'chili_con_carne'];
     for (const id of hot) expect(worldDish(id), id).toMatchObject({ spicy: true, kidFriendly: false });
-    const mild = ['bibimbap', 'japchae', 'carbonara', 'butter_chicken_curry', 'tandoori_chicken', 'pad_thai', 'tacos', 'chicken_quesadilla'];
+    const mild = [
+      'bibimbap', 'japchae', 'carbonara', 'butter_chicken_curry', 'tandoori_chicken', 'pad_thai', 'tacos', 'chicken_quesadilla',
+      'moo_gratiem', 'kaeng_jued', 'thit_kho_trung', 'com_ga', 'sag_tofu', 'egg_masala', 'chicken_tinga', 'pork_salsa',
+    ];
     for (const id of mild) expect(worldDish(id), id).toMatchObject({ spicy: false, kidFriendly: true });
     // 唐辛子・タイカレーやトムヤムクンのペーストが味の中心の料理は、辛い料理にする。
     const HOT_INGREDIENTS = ['red_chili', 'green_curry_paste', 'tom_yum_paste'];
@@ -254,6 +267,14 @@ describe('WORLD_DISHES', () => {
       ['caprese', ['milk']],
       ['kaisen_chijimi', ['shrimp', 'squid', 'wheat', 'egg']],
       ['butter_chicken_curry', ['milk', 'chicken']],
+      ['yam_woon_sen', ['shrimp']],
+      ['banh_xeo', ['shrimp', 'pork', 'wheat', 'egg']],
+      ['cha_gio', ['wheat', 'pork']],
+      ['thit_kho_trung', ['egg', 'pork', 'wheat', 'soy']],
+      ['sag_tofu', ['soy', 'milk']],
+      ['salmon_tikka', ['salmon', 'milk']],
+      ['huevos_rancheros', ['egg', 'milk', 'soy']],
+      ['cod_veracruz', ['wheat']],
     ];
     for (const [id, expected] of cases) expect([...dishAllergens(worldDish(id))], id).toEqual(expect.arrayContaining(expected));
   });

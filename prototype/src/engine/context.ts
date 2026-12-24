@@ -1,5 +1,6 @@
 // 世帯・料理・食材を引くための内部の道具。
 import type {
+  Access,
   AllergenId,
   AppState,
   Catalog,
@@ -16,6 +17,7 @@ import type {
 } from './types';
 import { SERVING_WEIGHT } from './types';
 import { addDays, weekdayOf } from './dates';
+import { hardestAccess } from './settings';
 import { normalizeJa } from './util';
 
 /** 料理を引く（マスタ → 世帯の自由入力の定番）。 */
@@ -32,6 +34,11 @@ export function ingredientsOf(household: Household, dish: Dish): DishIngredient[
   const fav = household.favorites.find((f) => f.dishId === dish.id);
   if (fav?.overrides && fav.overrides.length > 0) return fav.overrides;
   return dish.ingredients;
+}
+
+/** 料理の買いやすさ：材料のうち、いちばん手に入りにくいもの（材料のわからない料理は、近所のスーパーで買えるとする）。 */
+export function dishAccess(household: Household, catalog: Catalog, dish: Dish): Access {
+  return hardestAccess(ingredientsOf(household, dish).map((di) => catalog.ingredientById.get(di.ingredientId)?.access));
 }
 
 /** その日に食べるメンバー（欠席者と乳児を除く）。 */
@@ -87,6 +94,7 @@ const ALLERGEN_WORDS: Record<AllergenId, string[]> = {
   soy: ['大豆', 'だいず'],
   chicken: ['鶏肉', 'とりにく', 'とり肉', '鳥肉', '鶏', '鳥', 'チキン'],
   banana: ['バナナ'],
+  pistachio: ['ピスタチオ'],
   pork: ['豚肉', 'ぶたにく', 'ぶた肉', '豚', 'ポーク'],
   macadamia: ['マカダミアナッツ', 'マカデミアナッツ', 'マカダミア', 'マカデミア'],
   peach: ['もも', '桃'],
@@ -103,8 +111,8 @@ const ALLERGEN_GROUPS: [string, AllergenId[]][] = [
   ['甲殻類', ['shrimp', 'crab']],
   ['甲殻', ['shrimp', 'crab']],
   ['えびかに', ['shrimp', 'crab']],
-  ['ナッツ', ['walnut', 'cashew', 'almond', 'macadamia', 'peanut']],
-  ['木の実', ['walnut', 'cashew', 'almond', 'macadamia']],
+  ['ナッツ', ['walnut', 'cashew', 'almond', 'macadamia', 'pistachio', 'peanut']],
+  ['木の実', ['walnut', 'cashew', 'almond', 'macadamia', 'pistachio']],
   ['魚卵', ['salmon_roe']],
   ['肉', ['chicken', 'pork', 'beef']],
   ['お肉', ['chicken', 'pork', 'beef']],
@@ -322,7 +330,7 @@ const ALLERGEN_NAME: Record<AllergenId, string> = {
   shrimp: 'えび', crab: 'かに', walnut: 'くるみ', wheat: '小麦', buckwheat: 'そば', egg: '卵', milk: '乳',
   peanut: '落花生', cashew: 'カシューナッツ', almond: 'アーモンド', abalone: 'あわび', squid: 'いか',
   salmon_roe: 'いくら', orange: 'オレンジ', kiwi: 'キウイフルーツ', beef: '牛肉', sesame: 'ごま', salmon: 'さけ',
-  mackerel: 'さば', soy: '大豆', chicken: '鶏肉', banana: 'バナナ', pork: '豚肉', macadamia: 'マカダミアナッツ',
+  mackerel: 'さば', soy: '大豆', chicken: '鶏肉', banana: 'バナナ', pistachio: 'ピスタチオ', pork: '豚肉', macadamia: 'マカダミアナッツ',
   peach: 'もも', yam: 'やまいも', apple: 'りんご', gelatin: 'ゼラチン',
 };
 

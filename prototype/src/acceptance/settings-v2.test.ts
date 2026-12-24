@@ -4,6 +4,7 @@
 // 夕食にも朝ごはん・お弁当・お昼にも効くこと、予算を決めると材料費の目安が下がることを見る。
 import type { AppState, CuisineGenre, CuisineLevel, HouseholdSettings, OnboardingInput, Weekday } from '../engine/index';
 import {
+  DEFAULT_CUISINES,
   advanceDay,
   createInitialState,
   extrasOn,
@@ -12,12 +13,15 @@ import {
   weekCost,
   weekStartOf,
 } from '../engine/index';
+import { constraintsForDate, makeEnv, makeSlot, passes } from '../engine/planner';
 import { DEMO_ONBOARDING, defaultCatalog as catalog } from '../data/index';
 import { dailyViolations } from './invariants';
 
 const MON = '2026-11-09';
 
-const ALL_OFTEN: Record<CuisineGenre, CuisineLevel> = { wa: 'often', yo: 'often', chu: 'often', kr: 'often', it: 'often', eth: 'often', mx: 'often' };
+const ALL_OFTEN: Record<CuisineGenre, CuisineLevel> = {
+  wa: 'often', yo: 'often', chu: 'often', kr: 'often', it: 'often', th: 'often', vn: 'often', in: 'often', eth: 'often', mx: 'often',
+};
 
 type Extras = NonNullable<OnboardingInput['extras']>;
 
@@ -41,13 +45,13 @@ function run(inp: OnboardingInput, days: number): { state: AppState; states: App
 const CASES: { name: string; extras: Extras; shop?: Weekday[] }[] = [
   { name: '世界の料理をよく出す・朝昼夕・お昼は家・週1回まとめて', extras: { cuisines: ALL_OFTEN, meals: 'three', lunchStyle: 'home', lunchCount: 2 }, shop: [0] },
   {
-    name: '韓国とエスニックはときどき・辛いのも好き・夕食＋お弁当3人分・毎日',
-    extras: { cuisines: { ...ALL_OFTEN, kr: 'sometimes', eth: 'sometimes' }, spice: 'hot', meals: 'dinner_bento', lunchCount: 3 },
+    name: '韓国とタイはときどき・辛いのも好き・夕食＋お弁当3人分・毎日',
+    extras: { cuisines: { ...ALL_OFTEN, kr: 'sometimes', th: 'sometimes' }, spice: 'hot', meals: 'dinner_bento', lunchCount: 3 },
     shop: [1, 2, 3, 4, 5],
   },
   {
     name: '和食だけ・辛くないものだけ・朝はパン・予算7,000円',
-    extras: { cuisines: { wa: 'often', yo: 'never', chu: 'never', kr: 'never', it: 'never', eth: 'never', mx: 'never' }, spice: 'mild', meals: 'three', breakfastStyle: 'bread', weeklyBudget: 7000 },
+    extras: { cuisines: { ...DEFAULT_CUISINES, yo: 'never', chu: 'never', kr: 'never' }, spice: 'mild', meals: 'three', breakfastStyle: 'bread', weeklyBudget: 7000 },
   },
   { name: '予算1万円・朝昼夕・日替わり', extras: { cuisines: ALL_OFTEN, meals: 'three', breakfastStyle: 'mix', weeklyBudget: 10000 }, shop: [0, 3] },
 ];
@@ -109,16 +113,33 @@ describe('好み', () => {
   });
 
   it('「ときどき」の国の料理は、1週間に1回まで', () => {
-    const extras: Extras = { cuisines: { ...ALL_OFTEN, it: 'sometimes', eth: 'sometimes', mx: 'sometimes' } };
+    const some: CuisineGenre[] = ['it', 'th', 'vn', 'in', 'eth', 'mx'];
+    const extras: Extras = { cuisines: { ...ALL_OFTEN, ...Object.fromEntries(some.map((g) => [g, 'sometimes'])) } };
     const { state } = run(input(extras), 28);
     const perWeek = new Map<string, number>();
     for (const m of state.meals) {
       const head = findDish(state, catalog, m.dishIds[0]);
-      if (!head || !['it', 'eth', 'mx'].includes(head.genre) || head.role !== 'main') continue;
+      if (!head || !(some as string[]).includes(head.genre) || head.role !== 'main') continue;
       const key = `${weekStartOf(m.date)}|${head.genre}`;
       perWeek.set(key, (perWeek.get(key) ?? 0) + 1);
     }
     for (const [key, n] of perWeek) expect(n, key).toBeLessThanOrEqual(1);
+  });
+
+  it('「エスニック」を分ける前の記録で「ときどき」なら、タイ・ベトナム・インドを合わせて、1週間に1回まで', () => {
+    // 火曜にめかじきのナンプラー焼き（タイ）を入れた週の木曜に、厚揚げのトマト煮（ベトナム）を入れてよいか
+    const tofuAfterSwordfish = (cuisines: Extras['cuisines']): boolean => {
+      const s = createInitialState(input({ cuisines }), catalog, MON);
+      const meals = s.meals.filter((m) => m.date === '2026-11-10').map((m) => ({ ...m, kind: 'normal' as const, dishIds: ['swordfish_nampla'] }));
+      const env = makeEnv({ ...s, meals }, catalog, new Set(['2026-11-12']), 1);
+      const cons = constraintsForDate(env, '2026-11-12');
+      return passes(env, makeSlot(env, '2026-11-12'), catalog.dishById.get('dau_sot_ca')!, 1, cons);
+    };
+    const old: Partial<Record<CuisineGenre, CuisineLevel>> = { wa: 'often', yo: 'often', chu: 'often', kr: 'often', it: 'often', eth: 'sometimes', mx: 'often' };
+    expect(tofuAfterSwordfish(old)).toBe(false);
+    expect(tofuAfterSwordfish({ ...old, eth: 'often' })).toBe(true);
+    // 分けたあとに1つずつ選んだ記録では、国ごとに数える
+    expect(tofuAfterSwordfish({ ...old, th: 'sometimes', vn: 'sometimes', in: 'sometimes' })).toBe(true);
   });
 });
 

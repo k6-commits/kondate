@@ -18,6 +18,7 @@ const samples: { [K in Action['type']]: Extract<Action, { type: K }> } = {
   check_item: { type: 'check_item', shoppingDate: '2026-11-09', ingredientId: 'egg', checked: true },
   regenerate_week: { type: 'regenerate_week', weekStart: '2026-11-16' },
   weekly_checkin: { type: 'weekly_checkin', weekStart: '2026-11-16', thoughtDays: 2 },
+  plan_dish: { type: 'plan_dish', dishId: 'swordfish_nampla' },
 };
 
 describe('parseAction（postback の data）', () => {

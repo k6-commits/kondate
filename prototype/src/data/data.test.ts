@@ -6,7 +6,7 @@ import { ALLERGENS, ALL_DISHES, ALL_INGREDIENTS, DISHES, EXTRA_DISHES, EXTRA_ING
 const ALL_ALLERGEN_IDS = Object.keys({
   shrimp: 1, crab: 1, walnut: 1, wheat: 1, buckwheat: 1, egg: 1, milk: 1, peanut: 1, cashew: 1,
   almond: 1, abalone: 1, squid: 1, salmon_roe: 1, orange: 1, kiwi: 1, beef: 1, sesame: 1, salmon: 1,
-  mackerel: 1, soy: 1, chicken: 1, banana: 1, pork: 1, macadamia: 1, peach: 1, yam: 1, apple: 1, gelatin: 1,
+  mackerel: 1, soy: 1, chicken: 1, banana: 1, pistachio: 1, pork: 1, macadamia: 1, peach: 1, yam: 1, apple: 1, gelatin: 1,
 } satisfies Record<AllergenId, 1>) as AllergenId[];
 
 const MANDATORY: AllergenId[] = ['shrimp', 'crab', 'walnut', 'wheat', 'buckwheat', 'egg', 'milk', 'peanut', 'cashew'];
@@ -45,6 +45,9 @@ describe('ALLERGENS', () => {
   it('marks the 9 specified ingredients as mandatory and the rest as recommended', () => {
     expect(ALLERGENS.filter((a) => a.mandatory).map((a) => a.id).sort()).toEqual([...MANDATORY].sort());
     expect(ALLERGENS.filter((a) => !a.mandatory)).toHaveLength(ALL_ALLERGEN_IDS.length - MANDATORY.length);
+    // 2026年4月から、義務9品目・推奨20品目（ピスタチオが推奨に加わった）。
+    expect(ALLERGENS.filter((a) => a.mandatory)).toHaveLength(9);
+    expect(ALLERGENS.filter((a) => !a.mandatory)).toHaveLength(20);
   });
 
   it('notes the transition period for cashew', () => {

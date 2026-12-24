@@ -27,6 +27,13 @@ const MEAL_WORDS = re([
   'ごはん', 'ご飯', '夕飯', '夕食', '晩ごはん', '夜ごはん', '夜ご飯', '晩飯', '夜飯', '献立', 'メニュー', '何作る', 'なに作る', 'なんだっけ',
 ]);
 const WHAT = /なに|何|なん/;
+/** 作り方を知りたい（「今日の作り方」「麻婆豆腐のレシピ」「どうやって作るの？」）。その日・その料理の献立を見せる（画面のカードに［作り方を見る］がある）。 */
+const RECIPE = re([
+  '作り方', '作りかた', 'つくり方', 'つくりかた', 'レシピ', 'どうやって作', 'どうやってつく', 'どう作', '料理モード', '材料',
+]);
+/** 「世界の料理」と料理パスポートの話（「スタンプ見せて」「国をえらびたい」）。命令にはせず、会話の側で答える（conversation.ts）。 */
+export const WORLD_TALK =
+  /世界の(料理|ごはん|ご飯)|世界一周|国を(選|えら)|(いろいろな|色々な|いろんな|色んな|外|ほかの|他の|違う|ちがう)国の料理|料理の日を?(もっと)?(増や|ふや|減ら|へら|やめ|なくし)|ぱすぽーと|すたんぷ/;
 const SHOW_WEEK = re(['今週の献立', '来週の献立', '献立', 'こんだて', '今週', '来週', '一週間', 'メニュー']);
 const SALE = re([
   '安い', 'やすい', '安かった', 'やすかった', '特売', 'とくばい', 'セール', 'お買い得', 'おかいどく', '割引', 'わりびき',
@@ -74,7 +81,7 @@ const IMPOSSIBLE = re(
     '体調', '気力', 'できない', '作りたくない', 'つくりたくない', '帰りが遅', 'かえりがおそ', '元気ない', '元気がない',
     'げんきない', '休みたい', 'やすみたい',
   ],
-  '|ぱす(?!た)',
+  '|ぱす(?!た|ぽ)', // 「パスタ」「パスポート」は、無理の「パス」ではない
 );
 /** キーワードのすぐ後ろの否定（「無理じゃない」「疲れてない」「外食じゃなくて」「体調はいい」）。「無理しない」は否定にしない。 */
 const NEG_AFTER =
@@ -130,13 +137,38 @@ const PROTEIN_WORDS: [Protein, string[]][] = [
 const GENRE_WORDS: [Genre, string[]][] = [
   ['wa', ['和食', '和風', 'わしょく']],
   ['yo', ['洋食', '洋風', 'ようしょく']],
-  ['chu', ['中華', 'ちゅうか']],
+  ['chu', ['中華', 'ちゅうか', '中国料理']],
   // 「韓国のり」などの食材と取り違えないよう、国の名前だけでなく「料理」「風」まで付けた語にする。
   ['kr', ['韓国料理', '韓国風', '韓国系', 'かんこく料理']],
   ['it', ['イタリアン', 'イタリア料理', 'イタリア風']],
-  ['eth', ['エスニック', 'タイ料理', 'ベトナム料理', 'インド料理', 'アジア料理']],
+  ['th', ['タイ料理', 'タイの料理', 'タイ風']], // カタカナで書いたときだけ（genreWords）
+  ['vn', ['ベトナム料理', 'ベトナム風']],
+  ['in', ['インド料理', 'インド風']],
+  // 「エスニックがいい」は、タイ・ベトナム・インドもふくめて探す（replan.ts の genreMatches）。
+  ['eth', ['エスニック', 'アジア料理', 'アジアン']],
   ['mx', ['メキシカン', 'メキシコ料理', 'メキシコ風']],
 ];
+/**
+ * その文で使うジャンルの語。照合はひらがなにそろえて行うので、「食べたい料理」「冷たい料理」の「たい料理」がタイ料理に見える。
+ * タイの語は、もとの文にカタカナの「タイ料理」「タイ風」があるときだけ使う。
+ */
+function genreWords(raw: string): [Genre, string[]][] {
+  return /タイ(?:の?料理|風)/.test(raw.normalize('NFKC')) ? GENRE_WORDS : GENRE_WORDS.filter(([g]) => g !== 'th');
+}
+/**
+ * 国の名前だけの頼み（「明日は韓国がいい」「中国の料理が食べたい」）。その語だけのときに使う（「韓国のり」は国の料理ではない）。
+ * 「タイがいい」は、魚の鯛とも読めるので入れない。
+ */
+const COUNTRY_WORDS: [Genre, string[]][] = (
+  [
+    ['chu', ['中国']],
+    ['kr', ['韓国']],
+    ['it', ['イタリア']],
+    ['vn', ['ベトナム']],
+    ['in', ['インド']],
+    ['mx', ['メキシコ']],
+  ] as [Genre, string[]][]
+).map(([g, words]) => [g, words.map(n)]);
 /** 「肉がいい」：肉の主菜の候補から選んでもらう。 */
 const MEAT_WORDS = ['肉', 'お肉', 'にく', 'おにく'].map(n);
 /** ジャンル・たんぱく源の語のあとに付いてよい語（「中華料理」「魚系」「和風」）。 */
@@ -500,8 +532,8 @@ function findProtein(t: string): Protein | undefined {
   return undefined;
 }
 
-function findGenre(t: string): Genre | undefined {
-  for (const [g, words] of GENRE_WORDS) if (words.some((w) => t.includes(n(w)))) return g;
+function findGenre(t: string, table: [Genre, string[]][]): Genre | undefined {
+  for (const [g, words] of table) if (words.some((w) => t.includes(n(w)))) return g;
   return undefined;
 }
 
@@ -706,7 +738,7 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
   const withDate = <T extends ParsedCommand>(c: T): T => (firstDate ? { ...c, date: firstDate } : c);
   const lookAt = (d?: ISODate): ParsedCommand => (d && d !== today ? { type: 'show_week' } : { type: 'show_today' });
 
-  const preferDish = REQUEST.test(t) || CHANGE.test(t);
+  const preferDish = REQUEST.test(t) || CHANGE.test(t) || RECIPE.test(t);
   const spans = findSpans(t, preferDish ? vocab.dishFirst : vocab.ingFirst);
   const dishSpans = spans.filter((s) => s.kind === 'dish');
   const ingSpans = spans.filter((s) => s.kind === 'ing');
@@ -863,6 +895,17 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
   const change = CHANGE.test(rest);
   const wants = REQUEST.test(rest);
   const dishSpan = dishSpans[0];
+  // 作り方を知りたい：その料理の日の献立。料理を書かなければ、その日（なければ今日）の献立。「明日のカレーの作り方」を、明日のリクエストにしない。
+  if (RECIPE.test(rest) && !wants && !change) {
+    // 「カレーの作り方」は、カレーライスのほかに、名前に「カレー」のある料理（キーマカレー）も探す。
+    const noun = nounBefore(findMemberRefs(findDates(t.split(RECIPE)[0], today).masked, ctx.members).masked).replace(/の$/, '');
+    const loose = noun.length >= 2 ? looseDishes(noun, ctx.catalog).map((d) => d.id) : [];
+    if (dishSpan || loose.length > 0) {
+      return [{ type: 'show_today', ...(dishSpan ? { dishId: dishSpan.id } : {}), ...(loose.length > 0 ? { dishIds: loose } : {}) }];
+    }
+    if (dates.length > 1) return [{ type: 'show_week' }];
+    return [firstDate && firstDate !== today ? { type: 'show_today', date: firstDate } : { type: 'show_today' }];
+  }
   if (dishSpan) {
     // 「キーマカレー飽きた」「さばの味噌煮じゃないのがいい」は、その料理の日の別の案。
     if (CHANGE_AFTER.test(t.slice(dishSpan.end))) return [withDate({ type: 'want_alternatives', dishId: dishSpan.id })];
@@ -878,7 +921,7 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
     const masked = findMemberRefs(findDates(before, today).masked, ctx.members).masked;
     const noun = nounBefore(masked);
     if (noun) {
-      const genre = onlyWord(noun, GENRE_WORDS);
+      const genre = onlyWord(noun, genreWords(raw)) ?? onlyWord(noun, COUNTRY_WORDS);
       if (genre) return [withDate({ type: 'request', genre })];
       const protein = onlyWord(noun, PROTEIN_WORDS);
       if (protein) return [withDate({ type: 'request', protein })];
@@ -905,7 +948,7 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
     const ing = span ? ctx.catalog.ingredientById.get(span.id) : undefined;
     const fromIng = ing && proteinOfKind(ing.kind) !== 'none' ? proteinOfKind(ing.kind) : undefined;
     const protein = findProtein(rest) ?? fromIng;
-    const genre = findGenre(rest);
+    const genre = findGenre(rest, genreWords(raw));
     if (protein || genre) {
       return [
         withDate({
@@ -921,6 +964,7 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
   const shown = mask(t, spans.filter((sp) => !MEAL_WORDS.test(t.slice(sp.start, sp.end))));
   // 「明日の夕飯いらない」（人を書かない）：誰の分かを聞き返す（献立を見せる、より先に）。
   if (askWho) return askWho.map((d) => ({ type: 'absence' as const, date: d, memberRef: '' }));
+  if (WORLD_TALK.test(rest)) return []; // 「今週は世界の料理で」を、今週の献立を見る命令にしない（会話の側で答える）
   // 「明日のごはんは？」「明日なに？」のように今日以外の日を聞かれたら、その日の献立（2日以上なら週の献立）を見せる。
   if (firstDate && firstDate !== today && (MEAL_WORDS.test(shown) || WHAT.test(shown))) {
     return [dates.length === 1 ? { type: 'show_today', date: firstDate } : { type: 'show_week' }];

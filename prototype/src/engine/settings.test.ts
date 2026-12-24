@@ -1,20 +1,27 @@
 // あとから足した設定：国の料理・辛さ・予算・夕食のほかの食事（朝ごはん・お弁当・お昼）・買い物のしかた・金額の目安。
-import type { AppState, Dish, HouseholdSettings, Ingredient, Price } from './types';
+import type { AppState, Dish, HouseholdSettings, Ingredient, Price, WorldSettings } from './types';
+import { COUNTRIES } from './types';
 import { createInitialState, parseMessage, weekStartOf } from './index';
 import { DISHES, INGREDIENTS, MONDAY, catalog as baseCatalog, demoInput, makeCatalog } from './__fixtures__/catalog';
 import {
   DEFAULT_CUISINES,
   budgetOf,
   checkSettingsExtras,
+  cuisineKey,
   cuisineLevel,
   cuisinesOf,
   daysPerTrip,
+  hardestAccess,
   lunchCountOf,
   lunchStyleOf,
   mealsOf,
   paceOf,
   paceWeekdays,
+  prefersCuisine,
   spiceOf,
+  withinAccess,
+  worldCountries,
+  worldOf,
 } from './settings';
 import { extraSlotsOf, extrasOn } from './extras';
 import { dinnerBudgetPerServing, dishCost, listCost, weekCost, yenText } from './cost';
@@ -40,7 +47,7 @@ function mk(id: string, name: string, role: Dish['role'], protein: Dish['protein
 const WORLD: Dish[] = [
   mk('bibimbap', 'ビビンバ', 'main', 'beef', 'kr', [['beef_koma', 80], ['spinach', 30], ['bean_sprouts', 30]]),
   mk('carbonara', 'カルボナーラ', 'main', 'pork', 'it', [['pork_belly', 50], ['milk', 30]]),
-  mk('gapao', 'ガパオライス', 'main', 'chicken', 'eth', [['chicken_thigh', 100]], true),
+  mk('gapao', 'ガパオライス', 'main', 'chicken', 'th', [['chicken_thigh', 100]], true),
   mk('tacos', 'タコス', 'main', 'ground', 'mx', [['ground_mix', 80], ['tomato', 0.5]]),
 ];
 
@@ -87,7 +94,7 @@ const TUE = '2026-11-10';
 const SAT = '2026-11-14';
 
 describe('設定を読む関数（ない項目は既定）', () => {
-  it('国・ジャンル：既定は和食・洋食・中華・韓国が「よく出す」、イタリアン・エスニック・メキシカンが「出さない」。その他はいつも「よく出す」', () => {
+  it('国・ジャンル：既定は和食・洋食・中華・韓国が「よく出す」、ほかの国が「出さない」。その他はいつも「よく出す」', () => {
     expect(cuisinesOf({})).toEqual(DEFAULT_CUISINES);
     expect(cuisineLevel({}, 'wa')).toBe('often');
     expect(cuisineLevel({}, 'kr')).toBe('often');
@@ -95,6 +102,44 @@ describe('設定を読む関数（ない項目は既定）', () => {
     expect(cuisineLevel({}, 'other')).toBe('often');
     expect(cuisineLevel({ cuisines: { it: 'sometimes' } }, 'it')).toBe('sometimes');
     expect(cuisinesOf({ cuisines: { eth: 'often', wa: 'never' } })).toMatchObject({ eth: 'often', wa: 'never', yo: 'often' });
+  });
+
+  it('「エスニック」を分ける前の記録：タイ・ベトナム・インドは、「エスニック」の好みを引き継ぐ（自分で選んだ国は、その好み）', () => {
+    const old = { cuisines: { eth: 'sometimes' } } as const;
+    for (const g of ['th', 'vn', 'in'] as const) {
+      expect(cuisineLevel(old, g), g).toBe('sometimes');
+      expect(cuisineLevel({ cuisines: { eth: 'often' } }, g), g).toBe('often');
+      expect(prefersCuisine({ cuisines: { eth: 'often' } }, g), g).toBe(true);
+      expect(prefersCuisine(old, g), g).toBe(false);
+      // 引き継いでいる間は、「エスニック」として一緒に数える
+      expect(cuisineKey(old, g), g).toBe('eth');
+      expect(cuisineKey({ cuisines: { eth: 'sometimes', [g]: 'often' } }, g), g).toBe(g);
+    }
+    expect(cuisinesOf(old)).toMatchObject({ th: 'sometimes', vn: 'sometimes', in: 'sometimes', eth: 'sometimes', it: 'never' });
+    expect(cuisinesOf({ cuisines: { eth: 'often', th: 'never' } })).toMatchObject({ th: 'never', vn: 'often', in: 'often' });
+    // 選んでいない世帯は、どれも「出さない」のまま
+    expect(cuisineLevel({}, 'th')).toBe('never');
+    expect(cuisineKey({}, 'it')).toBe('it');
+    expect(cuisineKey({}, 'chu')).toBe('chu');
+  });
+
+  it('国をえらぶ：使っていない世帯は null。知らない国は除き、決まった順に並べる。選んでいなければ、おまかせ（7か国すべて）', () => {
+    expect(worldOf({})).toBeNull();
+    const w = worldOf({ world: { countries: ['vn', 'chu'], days: 2, access: 'near' } })!;
+    expect(w).toEqual({ countries: ['chu', 'vn'], days: 2, access: 'near' });
+    expect(worldCountries(w)).toEqual(['chu', 'vn']);
+    const any = worldOf({ world: { countries: [], days: 7, access: 'large' } })!;
+    expect(worldCountries(any)).toEqual(COUNTRIES);
+    const broken = { countries: ['fr', 'it'], days: 3, access: 'moon' } as unknown as WorldSettings;
+    expect(worldOf({ world: broken })).toEqual({ countries: ['it'], days: 1, access: 'near' });
+    // 買いやすさ：使っていない世帯は、分けない（前と同じ）
+    expect(withinAccess(null, 'online')).toBe(true);
+    expect(withinAccess(w, 'near')).toBe(true);
+    expect(withinAccess(w, 'large')).toBe(false);
+    expect(withinAccess(any, 'large')).toBe(true);
+    expect(withinAccess(any, 'online')).toBe(false);
+    expect(hardestAccess(['near', undefined, 'large'])).toBe('large');
+    expect(hardestAccess([])).toBe('near');
   });
 
   it('辛さ・食事・昼・人数・予算の既定と範囲', () => {
@@ -134,6 +179,11 @@ describe('設定を読む関数（ない項目は既定）', () => {
     expect(checkSettingsExtras({ meals: 'four' })).not.toBeNull();
     expect(checkSettingsExtras({ weeklyBudget: '1万円' })).not.toBeNull();
     expect(checkSettingsExtras({ lunchCount: Number.NaN })).not.toBeNull();
+    expect(checkSettingsExtras({ world: { countries: ['th', 'it'], days: 7, access: 'near' } })).toBeNull();
+    expect(checkSettingsExtras({ world: { countries: [], days: 1, access: 'large' } })).toBeNull();
+    for (const world of [null, {}, { countries: ['wa'], days: 1, access: 'near' }, { countries: [], days: 3, access: 'near' }, { countries: [], days: 1, access: 'online' }]) {
+      expect(checkSettingsExtras({ world }), JSON.stringify(world)).not.toBeNull();
+    }
   });
 
   it('初回設定で選んだ項目は、世帯の設定に入る（選ばなかった項目は書かない）', () => {
@@ -151,7 +201,7 @@ describe('設定を読む関数（ない項目は既定）', () => {
 });
 
 describe('国の料理と辛さ（献立の条件）', () => {
-  it('既定では、イタリアン・エスニック・メキシカンの料理は出さない（前からの家族の献立を変えない）。韓国は出す', () => {
+  it('既定では、イタリアン・タイ・メキシカンの料理は出さない（前からの家族の献立を変えない）。韓国は出す', () => {
     const env = makeEnv(stateWith({}), full, new Set(), 1);
     expect(fitsTaste(env, WORLD[0])).toBe(true); // ビビンバ（韓国）
     expect(fitsTaste(env, WORLD[1])).toBe(false); // カルボナーラ
@@ -207,7 +257,7 @@ describe('国の料理と辛さ（献立の条件）', () => {
   });
 
   it('1週間の献立：出さない国の料理は入らない', () => {
-    const s = createInitialState(demoInput({ extras: { cuisines: { kr: 'never', it: 'never', eth: 'never', mx: 'never' } } }), full, MONDAY);
+    const s = createInitialState(demoInput({ extras: { cuisines: { kr: 'never', it: 'never', th: 'never', mx: 'never' } } }), full, MONDAY);
     for (const m of s.meals) for (const id of m.dishIds) expect(['bibimbap', 'carbonara', 'gapao', 'tacos']).not.toContain(id);
   });
 
@@ -216,6 +266,9 @@ describe('国の料理と辛さ（献立の条件）', () => {
     expect(parseMessage('金曜はイタリアンがいい', ctx)).toEqual([{ type: 'request', date: '2026-11-13', genre: 'it' }]);
     expect(parseMessage('明日はエスニックがいい', ctx)).toEqual([{ type: 'request', date: TUE, genre: 'eth' }]);
     expect(parseMessage('明日は韓国料理がいい', ctx)).toEqual([{ type: 'request', date: TUE, genre: 'kr' }]);
+    expect(parseMessage('明日はタイ料理がいい', ctx)).toEqual([{ type: 'request', date: TUE, genre: 'th' }]);
+    expect(parseMessage('明日はベトナム料理がいい', ctx)).toEqual([{ type: 'request', date: TUE, genre: 'vn' }]);
+    expect(parseMessage('明日はインド料理が食べたい', ctx)).toEqual([{ type: 'request', date: TUE, genre: 'in' }]);
     const nori = parseMessage('韓国のりがほしい', ctx);
     expect(nori.some((c) => c.type === 'request' && 'genre' in c && c.genre === 'kr')).toBe(false);
   });

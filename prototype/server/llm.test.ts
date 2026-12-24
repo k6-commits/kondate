@@ -228,6 +228,9 @@ describe('出力 → ParsedCommand', () => {
     expect(toParsedCommand(cmd({ type: 'show_today', date: '2026-11-10' }))).toEqual({ type: 'show_today', date: '2026-11-10' });
     expect(toParsedCommand(cmd({ type: 'show_shopping', date: '2026-11-10' }))).toEqual({ type: 'show_shopping', date: '2026-11-10' });
     expect(toParsedCommand(cmd({ type: 'show_today' }))).toEqual({ type: 'show_today' });
+    // 「麻婆豆腐の作り方」：料理で聞かれたら、その料理の日。買い物には料理を渡さない
+    expect(toParsedCommand(cmd({ type: 'show_today', dishId: 'mabo_tofu' }))).toEqual({ type: 'show_today', dishId: 'mabo_tofu' });
+    expect(toParsedCommand(cmd({ type: 'show_shopping', dishId: 'mabo_tofu' }))).toEqual({ type: 'show_shopping' });
     expect(toParsedCommand(cmd({ type: 'show_week', date: '2026-11-10' }))).toEqual({ type: 'show_week' });
   });
 

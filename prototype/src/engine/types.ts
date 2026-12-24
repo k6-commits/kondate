@@ -15,7 +15,7 @@ export type AllergenId =
   | 'shrimp' | 'crab' | 'walnut' | 'wheat' | 'buckwheat' | 'egg' | 'milk' | 'peanut' | 'cashew'
   // 特定原材料に準ずるもの（表示推奨）
   | 'almond' | 'abalone' | 'squid' | 'salmon_roe' | 'orange' | 'kiwi' | 'beef' | 'sesame' | 'salmon'
-  | 'mackerel' | 'soy' | 'chicken' | 'banana' | 'pork' | 'macadamia' | 'peach' | 'yam' | 'apple' | 'gelatin';
+  | 'mackerel' | 'soy' | 'chicken' | 'banana' | 'pistachio' | 'pork' | 'macadamia' | 'peach' | 'yam' | 'apple' | 'gelatin';
 
 export interface AllergenInfo {
   id: AllergenId;
@@ -54,6 +54,10 @@ export const UNIT_LABEL: Record<Unit, string> = {
   g: 'g', ml: 'ml', piece: '個', sheet: '枚', pack: 'パック', bag: '袋', block: '丁', tbsp: '大さじ', tsp: '小さじ',
 };
 
+/** 買いやすさ：near＝近所のスーパー、large＝大きめの店（品ぞろえのよいスーパー・輸入食品の店）、online＝通販。 */
+export type Access = 'near' | 'large' | 'online';
+export const ACCESS_LABEL: Record<Access, string> = { near: '近所のスーパー', large: '大きめの店', online: '通販' };
+
 export type IngredientKind =
   | 'chicken' | 'pork' | 'beef' | 'ground' | 'fish' | 'seafood' | 'egg' | 'tofu'
   | 'vegetable' | 'mushroom' | 'seaweed' | 'dairy' | 'grain' | 'noodle' | 'seasoning'
@@ -91,6 +95,20 @@ export interface Ingredient {
    * 冷凍した物の戻し方。'fridge'（既定）：前日の夜に冷蔵室へ移して解凍。'from_frozen'：凍ったまま加熱する（貝・冷凍野菜・きのこ・惣菜など）。
    */
   thaw?: 'fridge' | 'from_frozen';
+  /** 買いやすさ（ないものは near＝近所のスーパーで買える）。 */
+  access?: Access;
+  /** 数え方（「切れ」「本」「玉」など）。作り方の量に使う。なければ unit の表示（個・枚・丁）。 */
+  counter?: string;
+  /** 半分や1/4に分けずに使うもの（魚の切り身・卵・皮など）。作り方の量を整数で書く。 */
+  whole?: boolean;
+  /** 数え方1つ分の重さ（g・ml。g や ml で量る食材だけ）。作り方の量に「約1/4玉」と添える。 */
+  per?: number;
+  /** 大さじ1の重さ（さじで量る食材だけ）。作り方で大さじ5以上になるとき、「約100ml」「約100g」と添える。 */
+  spoon?: { size: number; unit: 'g' | 'ml' };
+  /** 小さじでこれより少なければ「少々」と書く（既定 1/6。こしょうは、少しの量を量らないので 1/2）。 */
+  pinch?: number;
+  /** 辛みのもと。作り方では、子どもの分を取り分けてから入れるので、量は大人の分だけにする。 */
+  hot?: true;
 }
 
 /**
@@ -100,15 +118,27 @@ export interface Ingredient {
  */
 export type DishRole = 'main' | 'side' | 'soup' | 'raku' | 'breakfast' | 'bento' | 'lunch';
 export type Protein = 'chicken' | 'pork' | 'beef' | 'ground' | 'fish' | 'seafood' | 'egg' | 'tofu' | 'none';
-/** 和・洋・中・韓国・イタリアン・エスニック（タイ・ベトナム・インドなど）・メキシカン・その他。 */
-export type Genre = 'wa' | 'yo' | 'chu' | 'kr' | 'it' | 'eth' | 'mx' | 'other';
+/**
+ * 和・洋・中・韓国・イタリアン・タイ・ベトナム・インド・ほかのアジア（インドネシア・フィリピンなど）・メキシカン・その他。
+ * 前の版の「エスニック」（eth）は、タイ（th）・ベトナム（vn）・インド（in）と、ほかのアジア（eth）に分けた。家族が前に選んだ
+ * eth の好みは、th・vn・in を選び直すまで引き継ぐ（engine/settings.ts の cuisineLevel）。
+ */
+export type Genre = 'wa' | 'yo' | 'chu' | 'kr' | 'it' | 'th' | 'vn' | 'in' | 'eth' | 'mx' | 'other';
 /** 家族が好みを選べる国・ジャンル（その他は選ばない。いつも出してよい）。 */
 export type CuisineGenre = Exclude<Genre, 'other'>;
-export const CUISINE_GENRES: readonly CuisineGenre[] = ['wa', 'yo', 'chu', 'kr', 'it', 'eth', 'mx'];
+export const CUISINE_GENRES: readonly CuisineGenre[] = ['wa', 'yo', 'chu', 'kr', 'it', 'th', 'vn', 'in', 'eth', 'mx'];
 /** 画面に出すジャンルの名前。 */
 export const CUISINE_LABEL: Record<CuisineGenre, string> = {
-  wa: '和食', yo: '洋食', chu: '中華', kr: '韓国', it: 'イタリアン', eth: 'エスニック', mx: 'メキシカン',
+  wa: '和食', yo: '洋食', chu: '中華', kr: '韓国', it: 'イタリアン', th: 'タイ', vn: 'ベトナム', in: 'インド', eth: 'ほかのアジア', mx: 'メキシカン',
 };
+/** 「国をえらぶ」で選べる国。id は料理の genre と同じ（中国＝chu）。並びは画面の並び。 */
+export type CountryId = Extract<CuisineGenre, 'chu' | 'kr' | 'it' | 'th' | 'mx' | 'in' | 'vn'>;
+export const COUNTRIES: readonly CountryId[] = ['chu', 'kr', 'it', 'th', 'mx', 'in', 'vn'];
+export const COUNTRY_LABEL: Record<CountryId, string> = {
+  chu: '中国', kr: '韓国', it: 'イタリア', th: 'タイ', mx: 'メキシコ', in: 'インド', vn: 'ベトナム',
+};
+/** 国の日の数：週に1日・週に2日・1週間ぜんぶ（7）。 */
+export type WorldDays = 1 | 2 | 7;
 /** よく出す（週に何回も）・ときどき（週に1回まで）・出さない。 */
 export type CuisineLevel = 'often' | 'sometimes' | 'never';
 /** 辛さ：mild＝辛い料理は出さない／normal＝子どもがいれば控えめ（既定）／hot＝辛いのも好き。 */
@@ -129,7 +159,7 @@ export const PROTEIN_LABEL: Record<Protein, string> = {
   chicken: '鶏肉', pork: '豚肉', beef: '牛肉', ground: 'ひき肉', fish: '魚', seafood: '魚介', egg: '卵', tofu: '豆腐・大豆', none: 'なし',
 };
 export const GENRE_LABEL: Record<Genre, string> = {
-  wa: '和', yo: '洋', chu: '中', kr: '韓国', it: 'イタリアン', eth: 'エスニック', mx: 'メキシカン', other: 'その他',
+  wa: '和', yo: '洋', chu: '中', kr: '韓国', it: 'イタリアン', th: 'タイ', vn: 'ベトナム', in: 'インド', eth: 'エスニック', mx: 'メキシカン', other: 'その他',
 };
 
 export interface DishIngredient {
@@ -158,6 +188,24 @@ export interface Dish {
   world?: boolean;
 }
 
+/** 作り方の1手順（data/recipes）。 */
+export interface RecipeStep {
+  /** すること（「〜する」の形で、短く）。使う材料は、名前をはっきり書く。 */
+  text: string;
+  /** この手順で使う材料。share はその料理で使う量のうちの割合（分けて使うとき。既定1）。 */
+  use: { ingredientId: string; share: number }[];
+  /** 火にかける・待つ時間（分）。あれば、料理モードでタイマーを出す。 */
+  minutes?: number;
+  /** 使う水の量（大人1人分の ml）。 */
+  water?: number;
+  /** 子どもの分のための手順（辛みを入れる前に取り分ける・ナッツをのせない、など）。子どもが食べる日だけ出す。 */
+  kids?: boolean;
+  /** 手順に添えるひとこと（火の通りの確かめ方・代わりの物など）。 */
+  tip?: string;
+  /** 子どもが食べる日だけ添えるひとこと（骨を取る・卵にしっかり火を通す、など）。 */
+  kidTip?: string;
+}
+
 export interface Catalog {
   dishes: Dish[];
   ingredients: Ingredient[];
@@ -167,6 +215,8 @@ export interface Catalog {
   /** 夕食のほかの食事（role が breakfast・bento・lunch）。夕食の献立・読み取りには使わない。 */
   extras: Dish[];
   extraById: Map<string, Dish>;
+  /** 作り方（料理の id → 手順）。家族が自由に書いた定番など、ない料理もある。 */
+  recipes: ReadonlyMap<string, RecipeStep[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +253,16 @@ export interface FavoriteDish {
   overrides?: DishIngredient[]; // うちの材料メモ（設定があれば dish.ingredients の代わりに使う）
 }
 
+/** 国の日（「国をえらぶ」で決める）。その日の主菜は、選んだ国の料理にする。 */
+export interface WorldSettings {
+  /** 食べたい国。空なら「おまかせ」（きめとくが、まだ作っていない国から順に選ぶ）。 */
+  countries: CountryId[];
+  /** 国の日の数（1週間に）。 */
+  days: WorldDays;
+  /** 材料を買うお店：near＝近所のスーパーで買える料理だけ（はじめの設定）、large＝大きめの店の材料を使う料理も。 */
+  access: 'near' | 'large';
+}
+
 export interface HouseholdSettings {
   plan: 'free' | 'paid'; // 有料版：担当者への配信（プロトタイプでは配信メッセージの表示で再現）
   dinnerWeekdays: Weekday[]; // 献立を作る曜日（既定は月〜金）
@@ -227,6 +287,8 @@ export interface HouseholdSettings {
   lunchCount?: number;
   /** 1週間の食費の目安（円）。ない・null は目安なし。 */
   weeklyBudget?: number | null;
+  /** 国の日（世界の料理）。ないときは、国の日を作らない（前からの家族の献立を変えない）。 */
+  world?: WorldSettings;
 }
 
 export interface Household {
@@ -256,6 +318,8 @@ export interface PlannedMeal {
   status: MealStatus;
   newDishIds: string[]; // この世帯にとって新しい料理
   changedBy?: 'user' | 'replan' | 'sale' | 'absence';
+  /** 国の日（世界の料理）なら、その国。主菜がその国の料理でなくなったら外す。 */
+  country?: CountryId;
   /**
    * その日が終わったとき（advanceDay で日付を進めたとき）の除外の確認：そのときの献立（dishIds）と、その日に食べる家族の
    * 除外に当たる料理の数（excluded）。試用の記録（trialReport）の「除外の違反」は、過ぎた日をこれで数える（あとから家族や
@@ -330,7 +394,9 @@ export type Action =
    */
   | { type: 'regenerate_week'; weekStart: ISODate; keepSafe?: boolean }
   /** 週末の質問（その週の夕食で、自分で献立を考えた日は何日か）への答え。state.checkins に記録する。 */
-  | { type: 'weekly_checkin'; weekStart: ISODate; thoughtDays: number };
+  | { type: 'weekly_checkin'; weekStart: ISODate; thoughtDays: number }
+  /** この料理を、これからの献立の合う日に入れる（料理パスポートの［献立に入れる］）。 */
+  | { type: 'plan_dish'; dishId: string };
 
 export interface ActionButton {
   label: string;
@@ -377,8 +443,11 @@ export interface Proposal {
  */
 export type ParsedCommand =
   | { type: 'show_week' }
-  /** date：今日以外の日の献立を聞かれた（「明日の夕飯なに？」）。 */
-  | { type: 'show_today'; date?: ISODate }
+  /**
+   * date：今日以外の日の献立を聞かれた（「明日の夕飯なに？」）。
+   * dishId：料理で聞かれた（「麻婆豆腐の作り方」）。その料理の日の献立を見せる。dishIds：名前の近い料理（「カレーの作り方」→ キーマカレー）。
+   */
+  | { type: 'show_today'; date?: ISODate; dishId?: string; dishIds?: string[] }
   /** date：その日の買い物を聞かれた（「明日何買えばいい？」）。 */
   | { type: 'show_shopping'; date?: ISODate }
   | { type: 'today_impossible' }

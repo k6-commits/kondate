@@ -3,6 +3,7 @@
 import type {
   AppState,
   Catalog,
+  CountryId,
   Dish,
   DishIngredient,
   DishRole,
@@ -17,12 +18,14 @@ import type {
   Reaction,
   SafetyResult,
   Unit,
+  WorldSettings,
 } from './types';
 import { addDays, diffDays, formatJa, monthOf, weekStartOf, weekdayOf } from './dates';
 import { createRng, seedFrom } from './rng';
 import {
   allDishes,
   dinnerDatesOfWeek,
+  dishAccess,
   eatingMembers,
   everyoneOut,
   findDishIn,
@@ -37,7 +40,8 @@ import {
 } from './context';
 import { NOTICE_FOOD_SAFETY, checkDishSafetyFor, isAllowed, uncertainWarning, usesHoney } from './safety';
 import { normalizeJa, uniq } from './util';
-import { cuisineLevel, prefersCuisine, spiceOf } from './settings';
+import { cuisineKey, cuisineLevel, isCountry, prefersCuisine, spiceOf, withinAccess, worldCountries, worldOf } from './settings';
+import { countryReason, lastCountryDates } from './passport';
 import { dinnerBudgetPerServing, dishCost } from './cost';
 
 export interface Factor {
@@ -56,6 +60,11 @@ export interface Slot {
   absent: string[];
   eaters: Member[];
   kids: boolean;
+  /**
+   * このジャンルの料理を出すと決めた日（国の料理の日、「タイ料理がいい」と頼まれた日）。このジャンルの料理には、好みの「出さない」と、
+   * 新しい料理・同じジャンルの数の上限を当てない（安全・旬・7日以内の重複・辛さ・買いやすさは当てる）。
+   */
+  genre?: Genre;
 }
 
 export interface PlanEnv {
@@ -76,10 +85,13 @@ export interface PlanEnv {
   rakus: Dish[];
   /** 予算に合わせた献立のための、夕食1回・大人1人分の目安（円）。予算がなければ null。 */
   budgetPerServing: number | null;
+  /** 「国をえらぶ」の設定（使っていなければ null）。 */
+  world: WorldSettings | null;
 }
 
 export interface Constraints {
   newQuotaLeft: number;
+  /** その週に入っているジャンルの数（まとめ方は cuisineKey）。 */
   genreCount: Map<Genre, number>;
   /** その週に同じジャンルを入れてよい数（家庭の定番のジャンルの割合に合わせる）。 */
   genreCap: (g: Genre) => number;
@@ -98,7 +110,7 @@ export function genreCapFor(household: Household, catalog: Catalog, normalDays: 
   return (g) => {
     // 「ときどき」にした国・ジャンルは、週に1回まで。
     if (cuisineLevel(household.settings, g) === 'sometimes') return 1;
-    const share = favs.length > 0 ? favs.filter((d) => d.genre === g).length / favs.length : 0;
+    const share = favs.length > 0 ? favs.filter((d) => cuisineKey(household.settings, d.genre) === g).length / favs.length : 0;
     return Math.max(2, Math.ceil(normalDays * Math.max(0.6, share)));
   };
 }
@@ -145,6 +157,7 @@ export function makeEnv(state: AppState, catalog: Catalog, exclude: Set<ISODate>
     sides: all.filter((d) => d.role === 'side' || d.role === 'soup'),
     rakus: all.filter((d) => d.role === 'raku'),
     budgetPerServing: dinnerBudgetPerServing(household, catalog),
+    world: worldOf(household.settings),
   };
   for (const r of state.history) {
     if (r.status !== 'cooked' || exclude.has(r.date)) continue;
@@ -161,9 +174,9 @@ export function makeEnv(state: AppState, catalog: Catalog, exclude: Set<ISODate>
   return env;
 }
 
-export function makeSlot(env: PlanEnv, date: ISODate, absent: string[] = []): Slot {
+export function makeSlot(env: PlanEnv, date: ISODate, absent: string[] = [], genre?: Genre): Slot {
   const eaters = eatingMembers(env.household, absent);
-  return { date, absent: [...absent], eaters, kids: hasKids(eaters) };
+  return { date, absent: [...absent], eaters, kids: hasKids(eaters), ...(genre ? { genre } : {}) };
 }
 
 export function safetyFor(env: PlanEnv, dish: Dish, eaters: Member[]): SafetyResult {
@@ -180,20 +193,34 @@ export function inSeason(dish: Dish, date: ISODate): boolean {
   return !dish.seasonMonths || dish.seasonMonths.length === 0 || dish.seasonMonths.includes(monthOf(date));
 }
 
-/** 安全と旬と家族の好み（ゆるめない条件）。 */
+/** 安全と旬と家族の好みと買いやすさ（ゆるめない条件）。 */
 export function allowedOn(env: PlanEnv, dish: Dish, slot: Slot): boolean {
-  return inSeason(dish, slot.date) && fitsTaste(env, dish) && isAllowed(safetyFor(env, dish, slot.eaters), env.household);
+  return (
+    inSeason(dish, slot.date) &&
+    fitsTaste(env, dish, slot.genre) &&
+    fitsAccess(env, dish) &&
+    isAllowed(safetyFor(env, dish, slot.eaters), env.household)
+  );
+}
+
+/** 「国をえらぶ」を使っている世帯が選んだ買いやすさ（「近所のスーパー」なら、大きめの店の材料がいる料理は出さない。定番は別）。 */
+export function fitsAccess(env: PlanEnv, dish: Dish): boolean {
+  if (!env.world || isFavorite(env.household, dish.id)) return true;
+  return withinAccess(env.world, dishAccess(env.household, env.catalog, dish));
 }
 
 /**
  * 家族の好み：「出さない」にした国・ジャンルの料理と、「辛くないものだけ」のときの辛い料理は出さない。
  * 国の料理をまだ選んでいない世帯（前からの記録・LINE）には、あとから足した世界の料理（Dish.world）も出さない。
  * 家族が定番に選んだ料理は、好みより優先する（自分で選んだので）。
+ * genre：その日に出すと決めたジャンル（Slot.genre）。このジャンルの料理は、「出さない」にしていても出す。
  */
-export function fitsTaste(env: Pick<PlanEnv, 'household' | 'settings'>, dish: Dish): boolean {
+export function fitsTaste(env: Pick<PlanEnv, 'household' | 'settings'>, dish: Dish, genre?: Genre): boolean {
   if (isFavorite(env.household, dish.id)) return true;
-  if (dish.world && env.settings.cuisines === undefined) return false;
-  if (cuisineLevel(env.settings, dish.genre) === 'never') return false;
+  if (dish.genre !== genre) {
+    if (dish.world && env.settings.cuisines === undefined) return false;
+    if (cuisineLevel(env.settings, dish.genre) === 'never') return false;
+  }
   if (dish.spicy && spiceOf(env.settings) === 'mild') return false;
   return true;
 }
@@ -447,10 +474,14 @@ export function scoreRaku(env: PlanEnv, slot: Slot, dish: Dish): Scored {
   return { dish, score, factors };
 }
 
+/** 味つけが近く、同じ食卓に並べやすいジャンル（タイ・ベトナム・ほかのアジア）。 */
+const NEAR_GENRES: readonly Genre[] = ['th', 'vn', 'eth'];
+
 function scoreSide(env: PlanEnv, slot: Slot, side: Dish, main: Dish, mainIngIds: Set<string>): Scored {
   const factors: Factor[] = [];
   let score = 0;
   if (side.genre === main.genre) score += 2;
+  else if (NEAR_GENRES.includes(side.genre) && NEAR_GENRES.includes(main.genre)) score += 1.5;
   else if (side.genre === 'other' || main.genre === 'other') score += 0.5;
   const ings = ingredientObjs(env, side).filter((i) => !i.pantry);
   // 主菜の主な材料を、副菜・汁物の主な材料にもう一度使う組み合わせ（肉じゃが＋じゃがいもの味噌汁、かに玉＋たまごスープ）は避ける。
@@ -484,6 +515,8 @@ function scoreSide(env: PlanEnv, slot: Slot, side: Dish, main: Dish, mainIngIds:
   }
   const gap = nearestGap(env, side.id, slot.date);
   if (gap !== null) score -= gap <= 2 ? 3 : gap <= 6 ? 1.5 : 0;
+  // 国の料理の日は、その国の副菜・汁物を合わせる（同じ週に続けて同じ副菜にはしない）。
+  if (slot.genre && side.genre === slot.genre && (gap === null || gap > 6)) score += 3;
   if (isFavorite(env.household, side.id)) score += 1.5;
   if (slot.kids) {
     if (side.spicy && spiceOf(env.settings) !== 'hot') score -= 2;
@@ -502,13 +535,19 @@ function scoreSide(env: PlanEnv, slot: Slot, side: Dish, main: Dish, mainIngIds:
 // 候補の絞り込みと順位
 // ---------------------------------------------------------------------------
 
-/** level 0：すべての条件／1：新しい料理の数をゆるめる／2：ジャンルの重複もゆるめる／3：前日と同じたんぱく源もゆるめる。 */
+/**
+ * level 0：すべての条件／1：新しい料理の数をゆるめる／2：ジャンルの重複もゆるめる／3：前日と同じたんぱく源もゆるめる。
+ * その日に出すと決めたジャンル（Slot.genre）の料理には、新しい料理の数とジャンルの重複は当てない。
+ */
 export function passes(env: PlanEnv, slot: Slot, dish: Dish, level: number, cons: Constraints): boolean {
   if (!allowedOn(env, dish, slot)) return false;
   const gap = nearestGap(env, dish.id, slot.date);
   if (gap !== null && gap <= 7) return false;
-  if (level < 1 && cons.newQuotaLeft <= 0 && cons.isNew(dish)) return false;
-  if (level < 2 && (cons.genreCount.get(dish.genre) ?? 0) >= cons.genreCap(dish.genre)) return false;
+  if (dish.genre !== slot.genre) {
+    if (level < 1 && cons.newQuotaLeft <= 0 && cons.isNew(dish)) return false;
+    const key = cuisineKey(env.settings, dish.genre);
+    if (level < 2 && (cons.genreCount.get(key) ?? 0) >= cons.genreCap(key)) return false;
+  }
   if (level < 3 && dish.protein !== 'none') {
     const prev = headOn(env, addDays(slot.date, -1));
     const next = headOn(env, addDays(slot.date, 1));
@@ -584,15 +623,26 @@ export function pickSides(
   return { sides, factors };
 }
 
+function bumpGenre(count: Map<Genre, number>, settings: HouseholdSettings, genre: Genre): void {
+  const key = cuisineKey(settings, genre);
+  count.set(key, (count.get(key) ?? 0) + 1);
+}
+
+/** ふつうの日の主菜のジャンルを数える。 */
+function countGenres(household: Household, catalog: Catalog, meals: PlannedMeal[]): Map<Genre, number> {
+  const out = new Map<Genre, number>();
+  for (const m of meals) {
+    const d = m.kind === 'normal' ? findDishIn(household, catalog, m.dishIds[0] ?? '') : undefined;
+    if (d) bumpGenre(out, household.settings, d.genre);
+  }
+  return out;
+}
+
 /** その日の前後の献立から、制約（新しい料理の残り、ジャンルの数）を作る。 */
 export function constraintsForDate(env: PlanEnv, date: ISODate): Constraints {
   const ws = weekStartOf(date);
   const weekMeals = env.state.meals.filter((m) => weekStartOf(m.date) === ws && m.date !== date && m.status !== 'skipped');
-  const genreCount = new Map<Genre, number>();
-  for (const m of weekMeals) {
-    const d = m.kind === 'normal' ? findDishIn(env.household, env.catalog, m.dishIds[0] ?? '') : undefined;
-    if (d) genreCount.set(d.genre, (genreCount.get(d.genre) ?? 0) + 1);
-  }
+  const genreCount = countGenres(env.household, env.catalog, weekMeals);
   const normalCount = weekMeals.filter((m) => m.kind === 'normal').length + 1;
   const used = weekMeals.reduce((a, m) => a + m.newDishIds.length, 0);
   return {
@@ -675,7 +725,7 @@ export function composeMeal(
   kind: 'normal' | 'raku',
   dishes: Dish[],
   factors: Factor[],
-  extra: { reasons?: string[]; warnings?: string[]; changedBy?: PlannedMeal['changedBy'] } = {},
+  extra: { reasons?: string[]; warnings?: string[]; changedBy?: PlannedMeal['changedBy']; country?: CountryId } = {},
 ): PlannedMeal {
   const ex = mealExtras(env, slot.date, dishes, slot.eaters);
   const meal: PlannedMeal = {
@@ -691,7 +741,19 @@ export function composeMeal(
     newDishIds: dishes.filter((d) => isNewDish(env.state, d)).map((d) => d.id),
   };
   if (extra.changedBy) meal.changedBy = extra.changedBy;
+  if (extra.country) meal.country = extra.country;
   return meal;
+}
+
+/**
+ * 作り直した献立が、国の料理の日か。もとが国の料理の日で、新しい主菜も同じ国なら、そのまま。「国をえらぶ」を使っている
+ * 世帯が、自分で選んだ国の料理に替えた日も、国の料理の日にする（週に1日・2日の数に入れる）。
+ */
+function countryAfterChange(env: PlanEnv, head: Dish | undefined, from: CountryId | undefined, byUser: boolean): CountryId | undefined {
+  if (!env.world || !head || head.role !== 'main' || !isCountry(head.genre) || !worldCountries(env.world).includes(head.genre)) return undefined;
+  if (head.genre === from) return from;
+  // おまかせの世帯では、あとから足した世界の料理だけ（いつもの中華に替えただけの日を、国の料理の日にしない）。
+  return byUser && (head.world || env.world.countries.length > 0) ? head.genre : undefined;
 }
 
 function fishFactor(env: PlanEnv, date: ISODate): Factor {
@@ -710,7 +772,15 @@ export function rebuildMeal(
   catalog: Catalog,
   date: ISODate,
   dishIds: string[],
-  opts: { kind?: 'normal' | 'raku'; changedBy?: PlannedMeal['changedBy']; reasons?: string[]; warnings?: string[]; absent?: string[] } = {},
+  opts: {
+    kind?: 'normal' | 'raku';
+    changedBy?: PlannedMeal['changedBy'];
+    reasons?: string[];
+    warnings?: string[];
+    absent?: string[];
+    /** もとの日の国（料理をほかの日へ移すとき）。なければ、その日の今の献立の国。 */
+    country?: CountryId;
+  } = {},
 ): PlannedMeal {
   const env = makeEnv(state, catalog, new Set([date]), seedFrom(`${state.household.id}${date}rebuild`));
   const prev = mealOn(state, date);
@@ -726,8 +796,9 @@ export function rebuildMeal(
       if (f.priority >= 4) factors.push(f);
     }
   }
-  const forced = opts.reasons ?? (kind === 'raku' && head ? [rakuReason(head)] : []);
-  return composeMeal(env, slot, kind, dishes, factors, { reasons: forced, warnings: opts.warnings, changedBy: opts.changedBy });
+  const country = kind === 'normal' ? countryAfterChange(env, head, opts.country ?? prev?.country, opts.changedBy === 'user') : undefined;
+  const forced = opts.reasons ?? (kind === 'raku' && head ? [rakuReason(head)] : country ? [countryReason(country)] : []);
+  return composeMeal(env, slot, kind, dishes, factors, { reasons: forced, warnings: opts.warnings, changedBy: opts.changedBy, country });
 }
 
 // ---------------------------------------------------------------------------
@@ -789,6 +860,58 @@ function chooseNewDate(env: PlanEnv, slots: Slot[], fishDate: ISODate | null, co
 }
 
 /**
+ * 国の料理の日を選ぶ。1週間ぜんぶなら、ラク日のほかのすべての日。1日・2日なら、作る時間があり、買い物の日に近い日
+ * （材料をそろえやすい）から選び、続けない。kept は、もう決まっている国の料理の日（自分で替えた日など。数に入れる）。
+ */
+function chooseCountryDates(env: PlanEnv, slots: Slot[], days: WorldSettings['days'], kept: ISODate[]): ISODate[] {
+  if (days === 7) return slots.map((s) => s.date);
+  const first = slots[0]?.date;
+  const ranked = slots
+    .map((s) => {
+      const max = env.settings.maxMinutes[weekdayOf(s.date)];
+      const gap = diffDays(s.date, shoppingDateFor(env.settings, env.today, s.date));
+      const p =
+        (max === undefined || max >= 30 ? 3 : max >= 20 ? 1.5 : 0) +
+        (gap <= 1 ? 1 : gap <= 2 ? 0.5 : 0) +
+        (s.date === first && slots.length >= 3 ? -2 : 0) +
+        env.rng() * 0.5;
+      return { date: s.date, p };
+    })
+    .sort((a, b) => b.p - a.p);
+  const picked: ISODate[] = [];
+  const need = Math.max(0, days - kept.length);
+  const next = (d: ISODate) => [...kept, ...picked].some((x) => Math.abs(diffDays(x, d)) === 1);
+  for (const r of ranked) if (picked.length < need && !next(r.date)) picked.push(r.date);
+  for (const r of ranked) if (picked.length < need && !picked.includes(r.date)) picked.push(r.date);
+  return picked.sort();
+}
+
+/** 週の番号（月曜ごとに1ずつ増える。選んだ国を、週ごとに順番に回すため）。 */
+function weekIndex(weekStart: ISODate): number {
+  return Math.floor(diffDays(weekStart, '2024-01-01') / 7);
+}
+
+/**
+ * どの国から試すか。どちらも、この週にまだ入れていない国が先。
+ * - 国を選んだとき：選んだ国を、週ごとに順番に回す（ふつうの日に中華が多い家族でも、中国の番が来る）。turn は、この週の何日目の国か。
+ * - おまかせ：作ったこと（予定）がない国、長く作っていない国の順。同じなら、ふだんの献立に出さない国を先に（いつもの中華より、
+ *   はじめての国を先に）、あとは週ごとに変わる順。
+ */
+function countryOrder(env: PlanEnv, world: WorldSettings, weekStart: ISODate, turn: number, last: Map<CountryId, ISODate>, used: Map<CountryId, number>): CountryId[] {
+  const all = worldCountries(world);
+  const usedOf = (c: CountryId) => used.get(c) ?? 0;
+  if (world.countries.length > 0) {
+    const start = weekIndex(weekStart) * (world.days === 2 ? 2 : 1) + turn;
+    const n = all.length;
+    return all.map((_, i) => all[(((start + i) % n) + n) % n]).sort((a, b) => usedOf(a) - usedOf(b));
+  }
+  return all
+    .map((c) => ({ c, last: last.get(c) ?? '', usual: cuisineLevel(env.settings, c) === 'never' ? 0 : 1, k: env.rng() }))
+    .sort((a, b) => usedOf(a.c) - usedOf(b.c) || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0) || a.usual - b.usual || a.k - b.k)
+    .map((x) => x.c);
+}
+
+/**
  * weekStart の週の献立を作る（fromDate より前の日は作らない）。salt は「作り直す」で別の結果にしたいときに使う。
  */
 export function planWeek(
@@ -825,11 +948,7 @@ export function planWeek(
   const rakuDates = chooseRakuDates(env, slots, rakuCount);
   const normalSlots = slots.filter((s) => !rakuDates.has(s.date));
 
-  const genreCount = new Map<Genre, number>();
-  for (const m of existing) {
-    const d = m.kind === 'normal' ? findDishIn(state.household, catalog, m.dishIds[0] ?? '') : undefined;
-    if (d) genreCount.set(d.genre, (genreCount.get(d.genre) ?? 0) + 1);
-  }
+  const genreCount = countGenres(state.household, catalog, existing);
   const totalNormal = normalSlots.length + existing.filter((m) => m.kind === 'normal').length;
   const cons: Constraints = {
     newQuotaLeft: newQuota,
@@ -837,19 +956,6 @@ export function planWeek(
     genreCap: genreCapFor(state.household, catalog, totalNormal),
     isNew: (d) => isNewDish(state, d),
   };
-
-  const weekHasFish = existing.some((m) => {
-    const d = findDishIn(state.household, catalog, m.dishIds[0] ?? '');
-    return m.kind === 'normal' && d?.protein === 'fish';
-  });
-  const fishDate = weekHasFish ? null : chooseFishDate(env, normalSlots, cons);
-  const newDate = cons.newQuotaLeft > 0 ? chooseNewDate(env, normalSlots, fishDate, cons) : null;
-
-  const order = [...normalSlots].sort((a, b) => {
-    const pa = a.date === fishDate ? 0 : a.date === newDate ? 1 : 2;
-    const pb = b.date === fishDate ? 0 : b.date === newDate ? 1 : 2;
-    return pa - pb || (a.date < b.date ? -1 : 1);
-  });
 
   const chosenMain = new Map<ISODate, Dish>();
   const fallback = new Set<ISODate>();
@@ -864,6 +970,53 @@ export function planWeek(
     env.byDate.set(date, { kind, dishes: [dish] });
     addEaten(env, dish.id, date);
   };
+
+  // 国の料理の日（「国をえらぶ」を使っている世帯だけ）を、先に決める。合う料理のない国は次の国にし、どの国もなければふつうの日にする。
+  const countryOn = new Map<ISODate, CountryId>();
+  const world = env.world;
+  if (world) {
+    const keptCountry = existing.filter((m) => m.kind === 'normal' && m.country).map((m) => ({ date: m.date, country: m.country! }));
+    const last = lastCountryDates(state, catalog, new Set([...dateSet, ...keptCountry.map((k) => k.date)]));
+    const used = new Map<CountryId, number>();
+    const use = (c: CountryId, date: ISODate) => {
+      used.set(c, (used.get(c) ?? 0) + 1);
+      if ((last.get(c) ?? '') < date) last.set(c, date);
+    };
+    for (const k of keptCountry) use(k.country, k.date);
+    let turn = keptCountry.length;
+    for (const date of chooseCountryDates(env, normalSlots, world.days, keptCountry.map((k) => k.date))) {
+      const slot = normalSlots.find((x) => x.date === date)!;
+      for (const country of countryOrder(env, world, weekStart, turn, last, used)) {
+        const pick = rankMains(env, { ...slot, genre: country }, cons, (d) => d.genre === country).ranked[0];
+        if (!pick) continue;
+        assign(date, pick.dish, 'normal');
+        chosenMain.set(date, pick.dish);
+        countNew(date, pick.dish);
+        bumpGenre(cons.genreCount, settings, country);
+        use(country, date);
+        countryOn.set(date, country);
+        turn += 1;
+        break;
+      }
+    }
+  }
+  const openSlots = normalSlots.filter((x) => !countryOn.has(x.date));
+
+  const weekHasFish =
+    [...chosenMain.values()].some((d) => d.protein === 'fish') ||
+    existing.some((m) => {
+      const d = findDishIn(state.household, catalog, m.dishIds[0] ?? '');
+      return m.kind === 'normal' && d?.protein === 'fish';
+    });
+  const fishDate = weekHasFish ? null : chooseFishDate(env, openSlots, cons);
+  const newDate = cons.newQuotaLeft > 0 ? chooseNewDate(env, openSlots, fishDate, cons) : null;
+
+  const order = [...openSlots].sort((a, b) => {
+    const pa = a.date === fishDate ? 0 : a.date === newDate ? 1 : 2;
+    const pb = b.date === fishDate ? 0 : b.date === newDate ? 1 : 2;
+    return pa - pb || (a.date < b.date ? -1 : 1);
+  });
+
   for (const slot of order) {
     let pick: Scored | undefined;
     if (slot.date === fishDate) pick = rankMains(env, slot, cons, (d) => d.protein === 'fish', 1, 0).ranked[0];
@@ -876,7 +1029,7 @@ export function planWeek(
     assign(slot.date, pick.dish, 'normal');
     chosenMain.set(slot.date, pick.dish);
     countNew(slot.date, pick.dish);
-    cons.genreCount.set(pick.dish.genre, (cons.genreCount.get(pick.dish.genre) ?? 0) + 1);
+    bumpGenre(cons.genreCount, settings, pick.dish.genre);
   }
 
   const chosenRaku = new Map<ISODate, Dish>();
@@ -905,19 +1058,20 @@ export function planWeek(
   for (const slot of slots) {
     const main = chosenMain.get(slot.date);
     if (main) {
-      const { sides, factors } = pickSides(env, slot, main, false);
+      const country = countryOn.get(slot.date);
+      const { sides, factors } = pickSides(env, country ? { ...slot, genre: country } : slot, main, false);
       for (const sd of sides) addEaten(env, sd.id, slot.date);
       env.byDate.set(slot.date, { kind: 'normal', dishes: [main, ...sides] });
       const all = [...scoreMain(env, slot, main).factors, ...factors];
       if (slot.date === fishDate && main.protein === 'fish') all.push(fishFactor(env, slot.date));
-      if (cons.isNew(main)) {
+      if (cons.isNew(main) && !country) {
         if (countedNew.has(slot.date)) all.push({ text: NEW_DISH_REASON, priority: 4 });
         else if (!extraNewNoted) {
           all.push({ text: EXTRA_NEW_DISH_REASON, priority: 5 });
           extraNewNoted = true;
         }
       }
-      meals.push(composeMeal(env, slot, 'normal', [main, ...sides], all));
+      meals.push(composeMeal(env, slot, 'normal', [main, ...sides], all, country ? { reasons: [countryReason(country)], country } : {}));
       continue;
     }
     const raku = chosenRaku.get(slot.date);
@@ -949,7 +1103,10 @@ export function generateWeekMeals(state: AppState, catalog: Catalog, weekStart: 
   return planWeek(state, catalog, weekStart, fromDate);
 }
 
-/** 公開API：その日の差し替え候補（既定2つ）。主菜のたんぱく源が重ならないようにする。みんな外で食べる日は候補なし。 */
+/**
+ * 公開API：その日の差し替え候補（既定2つ）。主菜のたんぱく源が重ならないようにする。みんな外で食べる日は候補なし。
+ * 国の料理の日は、同じ国の料理を先に出す（足りなければ、ふつうの料理）。
+ */
 export function alternativesFor(state: AppState, catalog: Catalog, date: ISODate, count = 2): string[][] {
   const meal = mealOn(state, date);
   if (!meal || count <= 0 || everyoneOut(state.household, meal)) return [];
@@ -961,15 +1118,22 @@ export function alternativesFor(state: AppState, catalog: Catalog, date: ISODate
     return ranked.slice(0, count).map((r) => [r.dish.id, ...pickSides(env, slot, r.dish, true).sides.map((d) => d.id)]);
   }
   const cons = constraintsForDate(env, date);
-  const { ranked } = rankMains(env, slot, cons, (d) => d.id !== current, count);
-  const rest = ranked.map((r) => r.dish);
   const picks: Dish[] = [];
-  while (picks.length < count && rest.length > 0) {
-    const used = new Set(picks.map((p) => p.protein));
-    const idx = rest.findIndex((d) => !used.has(d.protein));
-    picks.push(rest.splice(idx >= 0 ? idx : 0, 1)[0]);
+  const take = (rest: Dish[]) => {
+    while (picks.length < count && rest.length > 0) {
+      const used = new Set(picks.map((p) => p.protein));
+      const idx = rest.findIndex((d) => !used.has(d.protein));
+      picks.push(rest.splice(idx >= 0 ? idx : 0, 1)[0]);
+    }
+  };
+  const country = meal.country;
+  const countrySlot: Slot = country ? { ...slot, genre: country } : slot;
+  if (country) take(rankMains(env, countrySlot, cons, (d) => d.genre === country && d.id !== current, count).ranked.map((r) => r.dish));
+  if (picks.length < count) {
+    const found = picks.map((p) => p.id);
+    take(rankMains(env, slot, cons, (d) => d.id !== current && !found.includes(d.id), count - picks.length).ranked.map((r) => r.dish));
   }
-  return picks.map((d) => [d.id, ...pickSides(env, slot, d, false).sides.map((s) => s.id)]);
+  return picks.map((d) => [d.id, ...pickSides(env, d.genre === country ? countrySlot : slot, d, false).sides.map((s) => s.id)]);
 }
 
 /** 今日を含む週の中で、ラク日用の料理を選ぶ（「今日は無理」で使う）。 */
@@ -983,25 +1147,32 @@ export function isSafeOn(state: AppState, catalog: Catalog, dish: Dish, absent: 
   return checkDishSafetyFor(dish, eatingMembers(state.household, absent), state.household, catalog);
 }
 
-/** 1つの料理の主菜としての点数（特売やリクエストの提案で使う）。 */
+/**
+ * 1つの料理の主菜としての点数（特売やリクエストの提案で使う）。
+ * asked：その料理のジャンルを頼まれた（「タイ料理がいい」）。好みの「出さない」にしていても出す（頼んだのは家族なので）。
+ */
 export function scoreMainOn(
   state: AppState,
   catalog: Catalog,
   date: ISODate,
   dish: Dish,
+  asked = false,
 ): { score: number; allowed: boolean; recent: boolean; factors: Factor[] } {
   const meal = mealOn(state, date);
   const env = makeEnv(state, catalog, new Set([date]), seedFrom(`${state.household.id}${date}one`));
-  const slot = makeSlot(env, date, meal?.absentMemberIds ?? []);
+  const slot = makeSlot(env, date, meal?.absentMemberIds ?? [], asked ? dish.genre : meal?.country);
   const s = scoreMain(env, slot, dish);
   const gap = nearestGap(env, dish.id, date);
   return { score: s.score, allowed: allowedOn(env, dish, slot), recent: gap !== null && gap <= 7, factors: s.factors };
 }
 
-/** 主菜に合う副菜・汁物を選ぶ（提案で使う）。 */
-export function sidesFor(state: AppState, catalog: Catalog, date: ISODate, main: Dish, exclude: string[] = []): string[] {
+/**
+ * 主菜に合う副菜・汁物を選ぶ（提案で使う）。世界の料理には、その国の副菜・汁物を合わせてよい。
+ * countryDay：その国の料理として選んだ日（料理パスポートから）。いつもの中華・韓国・イタリアの料理でも、その国の副菜・汁物を合わせる。
+ */
+export function sidesFor(state: AppState, catalog: Catalog, date: ISODate, main: Dish, exclude: string[] = [], countryDay = false): string[] {
   const meal = mealOn(state, date);
   const env = makeEnv(state, catalog, new Set([date]), seedFrom(`${state.household.id}${date}sides`));
-  const slot = makeSlot(env, date, meal?.absentMemberIds ?? []);
+  const slot = makeSlot(env, date, meal?.absentMemberIds ?? [], countryDay || main.world || main.genre === meal?.country ? main.genre : undefined);
   return pickSides(env, slot, main, main.role === 'raku', exclude).sides.map((d) => d.id);
 }

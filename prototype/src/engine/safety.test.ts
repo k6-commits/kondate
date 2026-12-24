@@ -167,6 +167,7 @@ describe('自由入力の除外（text）の書き方', () => {
     ['soy', ['大豆', 'だいず', 'ダイズ']],
     ['chicken', ['鶏肉', 'とりにく', 'とり肉', 'チキン', '鳥肉']],
     ['banana', ['バナナ', 'ばなな']],
+    ['pistachio', ['ピスタチオ', 'ぴすたちお']],
     ['pork', ['豚肉', 'ぶたにく', 'ぶた肉', 'ポーク']],
     ['macadamia', ['マカダミアナッツ', 'マカデミアナッツ']],
     ['peach', ['もも', 'モモ', '桃']],
@@ -184,7 +185,7 @@ describe('自由入力の除外（text）の書き方', () => {
     for (const f of ['甲殻類', '甲殻類アレルギー', '甲殻類のアレルギー', 'えび・かに', 'えび、かにアレルギー']) {
       expect(allergensOfText(f), f).toEqual(['shrimp', 'crab']);
     }
-    expect(allergensOfText('ナッツ類アレルギー')).toEqual(expect.arrayContaining(['walnut', 'cashew', 'almond', 'macadamia', 'peanut']));
+    expect(allergensOfText('ナッツ類アレルギー')).toEqual(expect.arrayContaining(['walnut', 'cashew', 'almond', 'macadamia', 'pistachio', 'peanut']));
     expect(allergensOfText('肉')).toEqual(['chicken', 'pork', 'beef']);
     expect(allergensOfText('魚')).toEqual(expect.arrayContaining(['salmon', 'mackerel']));
     expect(allergensOfText('卵、ピーマン')).toEqual(['egg']);

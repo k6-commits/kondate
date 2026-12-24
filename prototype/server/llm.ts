@@ -239,7 +239,7 @@ export function buildSystemPrompt(catalog: Catalog): string {
 
 ## 命令の種類（type）
 - show_week：今週や来週の献立を見たい。例「今週の献立は？」「来週なに？」
-- show_today：今日（またはある1日）の献立を知りたい。今日以外の日なら date に入れます。例「今日のごはん何？」。「明日の夕飯なに？」→ date＝明日
+- show_today：今日（またはある1日）の献立を知りたい。今日以外の日なら date に入れます。例「今日のごはん何？」。「明日の夕飯なに？」→ date＝明日。作り方・レシピ・材料を知りたいときもこれです。料理で聞かれたら dishId に入れます。例「今日の作り方は？」。「麻婆豆腐の作り方」→ dishId＝"mabo_tofu"
 - show_shopping：買い物リストを見たい。ある日の買い物なら date に入れます。例「買い物リスト」「何を買えばいい？」。「明日何買えばいい？」→ date＝明日
 - today_impossible：今日は作れない・作りたくない。例「今日は無理」「疲れた」「今日は帰りが遅い」。人を書かない「今日はいらない」（だれかが食べないだけかもしれない）は、today_impossible にしません
 - want_alternatives：その日の料理を別のものに変えたい。日付の指定があれば date に入れます。今日以外の日の「無理」もこれです。料理で指したら dishId に入れます。例「明日のは別のにして」→ date＝明日。「木曜は無理」→ date＝木曜。「キーマカレー飽きた」→ dishId＝"keema_curry"
@@ -348,9 +348,13 @@ function isGenre(v: string | undefined): v is Genre {
 export function toParsedCommand(c: LlmCommand): ParsedCommand | null {
   const date = present(c.date);
   switch (c.type) {
-    case 'show_today':
+    case 'show_today': {
+      // 日付があれば、その日の献立（「明日の夕飯なに？」）。料理で聞かれたら、その料理の日（「麻婆豆腐の作り方」）。
+      // 日付と料理の検証は validateCommands で行う。
+      const dishId = present(c.dishId);
+      return { type: c.type, ...(date ? { date } : {}), ...(dishId ? { dishId } : {}) };
+    }
     case 'show_shopping':
-      // 日付があれば、その日の献立・買い物（「明日の夕飯なに？」）。日付の検証は validateCommands で行う。
       return date ? { type: c.type, date } : { type: c.type };
     case 'show_week':
     case 'today_impossible':

@@ -215,6 +215,49 @@ describe('parseMessage：日付・否定・質問・頼む形', () => {
   });
 });
 
+describe('parseMessage：作り方・世界の料理', () => {
+  const p = (t: string) => parseMessage(t, ctx);
+
+  it('作り方・レシピ・材料を聞かれたら、その日（なければ今日）の献立を見せる', () => {
+    for (const t of ['作り方', '今日の作り方を教えて', 'レシピ見せて', 'どうやって作るの？', '料理モード', '材料は？', '作り方がわからない']) {
+      expect(p(t), t).toEqual([{ type: 'show_today' }]);
+    }
+    expect(p('明日の作り方')).toEqual([{ type: 'show_today', date: '2026-11-10' }]);
+    expect(p('水曜のレシピは？')).toEqual([{ type: 'show_today', date: '2026-11-11' }]);
+    expect(p('明日と水曜の作り方')).toEqual([{ type: 'show_week' }]);
+  });
+
+  it('料理で聞かれたら、その料理（と、名前の近い料理）。日付が付いていても、その日のリクエストにしない', () => {
+    expect(p('さばの味噌煮の作り方')).toEqual([{ type: 'show_today', dishId: 'saba_miso', dishIds: ['saba_miso'] }]);
+    for (const t of ['カレーの作り方', '明日のカレーの作り方']) {
+      expect(p(t), t).toEqual([{ type: 'show_today', dishId: 'curry', dishIds: expect.arrayContaining(['curry']) }]);
+    }
+  });
+
+  it('ほかの用件（別のに・無理・リクエスト）と一緒なら、そちらを先に読む', () => {
+    expect(p('作り方が難しいから別のにして')).toEqual([{ type: 'want_alternatives' }]);
+    expect(p('作り方がわからなくて今日は無理')).toEqual([{ type: 'today_impossible' }]);
+    expect(p('作り方が簡単なさばの味噌煮がいい')).toEqual([{ type: 'request', dishId: 'saba_miso' }]);
+  });
+
+  it('「料理パスポート」を、今日は「パス」と取り違えない。世界の料理の話は命令にしない（会話の側で答える）', () => {
+    for (const t of ['料理パスポート', 'パスポート見せて', 'スタンプは？', '世界の料理', '今週は世界の料理で', '国をえらびたい', '韓国料理の日を増やして']) {
+      expect(p(t), t).toEqual([{ type: 'unknown', text: t }]);
+    }
+    for (const t of ['今日はパス', '今日パスで', 'パスしたい']) expect(p(t), t).toEqual([{ type: 'today_impossible' }]);
+  });
+
+  it('国の名前だけでも頼める。国の名前の付いた食材や、魚の「タイ」とは取り違えない', () => {
+    expect(p('明日は韓国がいい')).toEqual([{ type: 'request', date: '2026-11-10', genre: 'kr' }]);
+    expect(p('中国の料理が食べたい')).toEqual([{ type: 'request', genre: 'chu' }]);
+    expect(p('インドの料理がいい')).toEqual([{ type: 'request', genre: 'in' }]);
+    expect(p('タイの料理が食べたい')).toEqual([{ type: 'request', genre: 'th' }]);
+    for (const t of ['韓国のりが食べたい', 'タイが食べたい', '食べたい料理がある']) {
+      expect(p(t).some((c) => c.type === 'request' && !!c.genre), t).toBe(false);
+    }
+  });
+});
+
 describe('parseMessage：みんな外で食べる日を戻す言い方', () => {
   const p = (t: string) => parseMessage(t, ctx);
   const FRI = '2026-11-13';

@@ -52,6 +52,7 @@ export const ActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('check_item'), shoppingDate: isoDate, ingredientId: ref, checked: z.boolean() }),
   z.object({ type: z.literal('regenerate_week'), weekStart: isoDate, keepSafe: z.boolean().optional() }),
   z.object({ type: z.literal('weekly_checkin'), weekStart: isoDate, thoughtDays: z.number().int().min(0).max(7) }),
+  z.object({ type: z.literal('plan_dish'), dishId: ref }),
 ]);
 
 /** postback の data を Action にする。JSON でない・形が違う・長すぎるものは null（無視する）。 */

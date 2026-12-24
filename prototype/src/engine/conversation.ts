@@ -1,9 +1,11 @@
 // 会話（DESIGN.md 3-9）。書き込みとボタンを処理し、返事（カードとボタンつき）を chat に追加する。
 import type { Action, ActionButton, AppState, Catalog, ChatMessage, ISODate, ParsedCommand, Proposal, Reaction, StepResult } from './types';
+import { COUNTRY_LABEL, GENRE_LABEL } from './types';
 import { addDays, formatJa, isISODate, weekStartOf, weekdayOf } from './dates';
 import { eatingMembers, everyoneOut, findDishIn, ingredientsOf, mealOn } from './context';
 import {
   SELF_WORDS,
+  WORLD_TALK,
   dateAnswer,
   dishBefore,
   findDates,
@@ -24,6 +26,7 @@ import {
   isAskWho,
   newTurn,
   outOfStock,
+  planDish,
   proposalProblem,
   regenerateWeek,
   rejectProposal,
@@ -35,6 +38,7 @@ import {
   todayImpossible,
   type Turn,
 } from './replan';
+import { passportOf } from './passport';
 import { BOUGHT_NOTE, FREEZE_NOTE, buildShoppingLists, capacityOf } from './shopping';
 import { lowerStockForMeal, setStock } from './state';
 import {
@@ -52,7 +56,7 @@ import { addBotMessage, addUserMessage, chatIds, clone, newBotMessages, normaliz
 import { answerCheckin, checkinFor, checkinQuestionWeek, checkinTotal, isCheckinReply, parseDayCount } from './checkin';
 
 const PROTEINS = ['chicken', 'pork', 'beef', 'ground', 'fish', 'seafood', 'egg', 'tofu', 'none'];
-const GENRES = ['wa', 'yo', 'chu', 'kr', 'it', 'eth', 'mx', 'other'];
+const GENRES = Object.keys(GENRE_LABEL);
 
 /** LLM に見せた member の id（member_2）。LLM が書き方を変えたもの（member-2・member 2・メンバー2）も同じ id とみなす（NFKC のあと）。 */
 const MEMBER_ID = /(?:member|メンバー)[\s_\-‐－ー・]*(\d+)/giu;
@@ -69,10 +73,13 @@ export function validateCommands(s: AppState, catalog: Catalog, parsed: ParsedCo
     if (!c || typeof c !== 'object') continue;
     switch (c.type) {
       case 'show_today':
-      case 'show_shopping':
+      case 'show_shopping': {
         // 日付があれば、その日の献立・買い物（「明日の夕飯なに？」）。読めない日付は捨てて、今日の分にする。
-        out.push(okDate(c.date) && c.date !== s.today ? { type: c.type, date: c.date } : { type: c.type });
+        const date = okDate(c.date) && c.date !== s.today ? { date: c.date } : {};
+        // 料理で聞かれたら（「麻婆豆腐の作り方」）、その料理の日。知らない料理の id は捨てる。
+        out.push(c.type === 'show_today' ? { type: c.type, ...date, ...(okDish(c.dishId) ? { dishId: c.dishId } : {}) } : { type: c.type, ...date });
         break;
+      }
       case 'show_week':
       case 'today_impossible':
       case 'help':
@@ -163,6 +170,23 @@ function showWeek(s: AppState, catalog: Catalog): void {
       addBotMessage(s, '献立はまだありません。来週の献立は、買い物日の前日に作ります。', { actions: [BTN_TODAY] });
     }
   }
+}
+
+/**
+ * 「麻婆豆腐の作り方」「カレーのレシピ」：その料理の日（今日以降）の献立を見せる。書いた名前の料理がなければ、名前の近い料理（dishIds）の日。
+ * どちらも献立になければ、そう答えて、入れ方を案内する。
+ */
+function showDish(s: AppState, catalog: Catalog, dishId: string | undefined, dishIds: string[] = []): void {
+  const dayWith = (ids: string[]) => s.meals.find((m) => m.date >= s.today && ids.some((id) => m.dishIds.includes(id)));
+  const day = (dishId ? dayWith([dishId]) : undefined) ?? dayWith(dishIds);
+  if (day) return showToday(s, catalog, day.date);
+  const only = dishId ?? (dishIds.length === 1 ? dishIds[0] : undefined);
+  if (only) {
+    const name = dishName(s, catalog, only);
+    addBotMessage(s, `${name}は、この先の献立には入っていません。作るなら「${name}が食べたい」と送ってください。`, { actions: [BTN_WEEK] });
+    return;
+  }
+  addBotMessage(s, 'その料理は、この先の献立には入っていません。作るなら「〇〇が食べたい」と、料理の名前を送ってください。', { actions: [BTN_WEEK] });
 }
 
 function showToday(s: AppState, catalog: Catalog, date?: ISODate): void {
@@ -313,7 +337,20 @@ function bodyOf(text: string): string {
  */
 export const UNREADABLE_REPLY = 'すみません、うまく読み取れませんでした。';
 
-function showUnknown(s: AppState, text = ''): void {
+/** 「料理パスポート」「スタンプ見せて」「世界の料理」：作った国を答えて、国を選ぶ所を案内する。 */
+function showWorldTalk(s: AppState, catalog: Catalog): void {
+  const { stamps, missing } = passportOf(s, catalog);
+  const made = stamps.map((x) => COUNTRY_LABEL[x.country]).join('・');
+  const lines = [
+    stamps.length === 0
+      ? '料理パスポートのスタンプは、まだありません。国の料理を作ると、1つずつ増えます。'
+      : `料理パスポートのスタンプは、${made}の${stamps.length}か国です。${missing.length > 0 ? `あと${missing.length}か国で、世界一周です。` : '世界一周しました。'}`,
+    '作る国と回数は、「家族と設定」で選べます。',
+  ];
+  addBotMessage(s, lines.join('\n'), { actions: [BTN_WEEK] });
+}
+
+function showUnknown(s: AppState, catalog: Catalog, text = ''): void {
   // あいさつ・お礼には、短く返す（毎回「読み取れませんでした」と言わない）。
   const t = bodyOf(text);
   if (ALLERGY.test(t)) {
@@ -330,6 +367,10 @@ function showUnknown(s: AppState, text = ''): void {
   }
   if (OKAY.test(t) || HELLO.test(t) || ANY.test(t)) {
     reshowOpen(s, 'はい。献立はこのまま進めます。', 'はい。献立はこのまま進めます。変えたいときは、いつでも送ってください。', [BTN_TODAY, BTN_WEEK]);
+    return;
+  }
+  if (WORLD_TALK.test(t)) {
+    showWorldTalk(s, catalog);
     return;
   }
   if (QUICK.test(t)) {
@@ -727,12 +768,16 @@ function guardTentative(s: AppState, catalog: Catalog, text: string, commands: P
 /**
  * LLM の show_today・show_shopping に日付がないとき、ルール（rules）が同じ種類の命令を1つだけ、日付つきで読めていれば、
  * その日付を足す。ルールが日付を決めかねた書き込み（「明日と明後日の夕飯は？」は週の献立）や、今日の分には足さない。
+ * 料理で聞かれた書き込み（「麻婆豆腐の作り方」）の料理も、同じように足す。
  */
 function withRuleViewDates(commands: ParsedCommand[], rules: ParsedCommand[]): ParsedCommand[] {
   return commands.map((c) => {
     if ((c.type !== 'show_today' && c.type !== 'show_shopping') || c.date) return c;
     const same = rules.filter((r) => r.type === c.type);
     const r = same.length === 1 ? same[0] : undefined;
+    // 「カレーの作り方」：LLM が読んだ料理（カレーライス）はそのままに、名前の近い料理（dishIds）を足す。
+    if (c.type === 'show_today' && r?.type === 'show_today' && (r.dishId || r.dishIds)) return { ...r, ...c };
+    if (c.type === 'show_today' && c.dishId) return c;
     return r && (r.type === 'show_today' || r.type === 'show_shopping') && r.date ? { ...c, date: r.date } : c;
   });
 }
@@ -958,7 +1003,8 @@ function cookedReport(s: AppState, catalog: Catalog, text: string): { date: ISOD
 
 /** 日付のない「今日の献立を見る」だけの命令か（「夕飯作った」は「夕飯」で、これにも読める）。 */
 function viewsTodayOnly(commands: ParsedCommand[]): boolean {
-  return commands.length === 1 && commands[0].type === 'show_today' && !commands[0].date;
+  const [c] = commands;
+  return commands.length === 1 && c.type === 'show_today' && !c.date && !c.dishId && !c.dishIds;
 }
 
 /** 日付の指定がない「別のに」の対象：今日の献立があれば今日、なければ次の献立の日（みんな外で食べる日は除く）。 */
@@ -973,6 +1019,7 @@ function runCommand(s: AppState, catalog: Catalog, cmd: ParsedCommand, turn: Tur
     case 'show_week':
       return showWeek(s, catalog);
     case 'show_today':
+      if (cmd.dishId || cmd.dishIds?.length) return showDish(s, catalog, cmd.dishId, cmd.dishIds);
       return showToday(s, catalog, cmd.date);
     case 'show_shopping':
       return showShopping(s, cmd.date);
@@ -1004,7 +1051,7 @@ function runCommand(s: AppState, catalog: Catalog, cmd: ParsedCommand, turn: Tur
     case 'help':
       return showHelp(s);
     case 'unknown':
-      return showUnknown(s, cmd.text);
+      return showUnknown(s, catalog, cmd.text);
   }
 }
 
@@ -1468,6 +1515,10 @@ export function applyAction(state: AppState, catalog: Catalog, action: Action): 
       // 週末の質問の［2日］：記録する（答え直しは置き換え。まだ終わっていない週・範囲の外は、記録せずに短く返す）。
       echo(s, tappedLabel(s, action, `${action.thoughtDays}日`));
       answerCheckin(s, action.weekStart, action.thoughtDays);
+      break;
+    case 'plan_dish':
+      echo(s, '献立に入れる');
+      planDish(s, catalog, action.dishId);
       break;
   }
   return { state: s, replies: newBotMessages(s, before) };

@@ -4,7 +4,7 @@ import type { Dish, DishRole, Genre, Protein } from '../engine/types';
 // - 材料と量は大人1人分。単位は食材マスタの unit（調味料は大さじ・小さじ、だし汁は ml）。
 // - アレルゲンの判定に使うので、主菜には調味料も入れる。
 // - seasonMonths を付けた料理は、その月だけ提案される（旬の料理・季節の麺など）。
-// - 作り方は持たない（出典の URL も付けない）。
+// - 作り方は recipes/ に、同じ id で書く（自分たちで書いた文だけ。ほかのサイトや本から写さない）。材料を変えたら、作り方も直す（recipes.test.ts）。
 // - tags の 'complete'：それだけで1食になる（汁物も入っている）ので、副菜・汁物を足さない（納豆ごはんと味噌汁）。
 // - tags の 'soupy'：汁気が多い（シチュー・ポトフ・鍋・汁のある麺）ので、汁物は足さない（副菜は足してよい）。
 
@@ -431,7 +431,7 @@ const RAKU: Dish[] = [
   raku('frozen_gyoza_yaki', '冷凍ぎょうざ', 'ground', 'chu', 10,
     [['frozen_gyoza', 6], ['salad_oil', 0.25], ['soy_sauce', 0.25], ['vinegar', 0.25]], ['冷凍食品', '焼くだけ']),
   raku('tamago_udon', '卵とじうどん（冷凍うどん）', 'egg', 'wa', 10,
-    [['frozen_udon', 1], ['egg', 1], ['green_onion', 10], ['mentsuyu', 2], ['katakuriko', 0.25]], ['冷凍食品', '10分', 'soupy']),
+    [['frozen_udon', 1], ['egg', 1], ['green_onion', 10], ['mentsuyu', 2], ['katakuriko', 0.5]], ['冷凍食品', '10分', 'soupy']),
   raku('deli_karaage_plate', '惣菜の唐揚げ', 'chicken', 'wa', 5,
     [['deli_karaage', 100], ['cabbage', 40]], ['惣菜', '買うだけ']),
   raku('retort_curry_rice', 'レトルトカレー', 'none', 'yo', 5,
@@ -450,9 +450,9 @@ const RAKU: Dish[] = [
     ['粉もの', 'ホットプレート']),
   raku('retort_pasta', 'パスタ（レトルトソース）', 'none', 'yo', 15,
     [['pasta', 100], ['pasta_sauce', 1]], ['レトルト', '麺']),
-  raku('pork_moyashi_range', '豚こまともやしのレンジ蒸し', 'pork', 'chu', 10,
+  raku('pork_moyashi_range', '豚こまともやしのレンジ蒸し', 'pork', 'chu', 15,
     [['pork_komagire', 80], ['bean_sprouts', 100], ['scallion', 3], ['sake', 0.5], ['salt', 0.2], ['pepper', 0.05], ['sesame_oil', 0.5]],
-    ['電子レンジ', '10分']),
+    ['電子レンジ', '火を使わない']),
   raku('sabakan_cabbage_miso', 'さば缶とキャベツの味噌煮', 'fish', 'wa', 10,
     [['mackerel_can', 0.5], ['cabbage', 80], ['miso', 0.5], ['sugar', 0.2], ['ginger', 0.2]], ['缶詰', '10分']),
   raku('shirasu_don', 'しらす丼', 'fish', 'wa', 5,

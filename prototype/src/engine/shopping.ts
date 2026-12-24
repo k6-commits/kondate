@@ -1,6 +1,6 @@
 // 買い物リスト（DESIGN.md 3-6）。集約・換算・丸め・在庫の差し引きはすべてコードで行う。
 import type { AppState, Catalog, ISODate, Ingredient, ShoppingItem, ShoppingList, StockLevel, Unit } from './types';
-import { AISLE_ORDER, UNIT_LABEL } from './types';
+import { ACCESS_LABEL, AISLE_ORDER, UNIT_LABEL } from './types';
 import { diffDays, formatJa, weekdayOf } from './dates';
 import { everyoneOut, findDishIn, hasAllergenExclusion, ingredientsOf, shoppingDateFor } from './context';
 import { compareJa } from './util';
@@ -57,6 +57,9 @@ export function quantityText(ing: Ingredient, amount: number, packs: number | nu
 
 /** 買ったあとで要る量が増えた行の、買った分のメモの語尾（「1パック（2切れ）は買ってあります」）。 */
 export const BOUGHT_NOTE = 'は買ってあります';
+
+/** 近所のスーパーにはないことがある物に付けるメモ（「大きめの店で」）。 */
+const storeNotes = (ing: Ingredient): string[] => (ing.access && ing.access !== 'near' ? [`${ACCESS_LABEL[ing.access]}で`] : []);
 
 /** その行の量で買える量（unit）。パックがあれば、パックの数×1パックの量。 */
 export function capacityOf(item: Pick<ShoppingItem, 'amount' | 'packs'>, ing: Ingredient | undefined): number {
@@ -237,6 +240,7 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
           notes.push(`日持ちに注意（${late.map(formatJa).join('・')}に使う）`);
         }
       }
+      notes.push(...storeNotes(ing));
       const item: ShoppingItem = {
         ingredientId: ing.id,
         name: ing.name,
@@ -269,7 +273,7 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
       label: `${ing.name} 買い足し`,
       forDates: [...r.dates].sort(),
       checked: prevChecked.has(`${r.shopDate}|${ing.id}`),
-      notes: [],
+      notes: storeNotes(ing),
       uncertain: ing.uncertain && markUncertain,
     };
     itemsByDate.set(r.shopDate, [...(itemsByDate.get(r.shopDate) ?? []), item]);

@@ -37,7 +37,10 @@ export const CUISINE_ART: Readonly<Record<CuisineGenre, string>> = {
   chu: 'gyoza',
   kr: 'kimchi',
   it: 'pasta',
-  eth: 'coconut',
+  th: 'coconut',
+  vn: 'cilantro',
+  in: 'spice',
+  eth: 'vinegar',
   mx: 'avocado',
 };
 
