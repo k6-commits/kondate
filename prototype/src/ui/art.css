@@ -150,10 +150,6 @@
   border-radius: 0 0 16px 16px;
 }
 
-.strip-meal + .strip-shop {
-  border-top: 1px dashed var(--rule);
-}
-
 /* 見出しの行（うちの献立）もある版（claude.ai のデモ）は、上に帯がいくつも重なるので、画面が低いときは、見出しの行を
    見えなくし（読み上げには残す）、帯を2行に詰めて、トークを広く見せる。 */
 @media (max-height: 800px) {

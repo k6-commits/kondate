@@ -1,4 +1,4 @@
-// 料理の名前の切れ目（nameParts）。本物のマスタの全品と、家族が自由に書く名前で確かめる。
+// 料理と食材の名前の切れ目（nameParts）。本物のマスタの全品と、家族が自由に書く名前で確かめる。
 import { defaultCatalog } from '../data';
 import { nameParts } from './nameParts';
 
@@ -20,6 +20,11 @@ describe('nameParts', () => {
     expect(split('豚肉のアドボ（フィリピン風煮込み）')).toBe('豚肉の|アドボ|（フィリピン風|煮込み）');
     expect(split('ベトナム風なます')).toBe('ベトナム風|なます');
     expect(split('豚バラと白菜のミルフィーユ鍋')).toBe('豚バラと|白菜の|ミルフィーユ|鍋');
+    // ひらがなで始まる食材の前（じゃがいもと｜ひき肉の）、閉じかっこの前では分けない
+    expect(split('じゃがいもとひき肉のカレー（アルーキーマ）')).toBe('じゃがいもと|ひき肉の|カレー|（アルーキーマ）');
+    expect(split('豚肉とじゃがいものトマト煮')).toBe('豚肉と|じゃがいもの|トマト煮');
+    expect(split('ひき肉入り卵焼き（カイジアオ）')).toBe('ひき肉入り|卵焼き|（カイジアオ）');
+    expect(split('ほうれん草と豆腐のカレー（サグパニール風）')).toBe('ほうれん草と|豆腐の|カレー|（サグパニール風）');
   });
 
   it('短い語と、語の中の「の」「と」では分けない', () => {
@@ -41,8 +46,23 @@ describe('nameParts', () => {
   });
 
   it('主菜は、ひと切れが7文字まで（週の一覧の1行にほぼ入る長さ。長いカタカナの途中で折れない）', () => {
-    const long = defaultCatalog.dishes.filter((d) => d.role === 'main').flatMap((d) => nameParts(d.name)).filter((p) => p.replace(/[（）]/g, '').length > 7);
+    const long = defaultCatalog.dishes.filter((d) => d.role === 'main').flatMap((d) => nameParts(d.name)).filter((p) => p.replace(/[（）・]/g, '').length > 7);
     expect(long).toEqual([]);
+  });
+
+  it('食材の名前（買い物リスト・料理モード）も、語の途中で分けない', () => {
+    expect(split('プレーンヨーグルト')).toBe('プレーン|ヨーグルト');
+    expect(split('ピザ用チーズ')).toBe('ピザ用|チーズ');
+    expect(split('グリーンカレーペースト')).toBe('グリーン|カレー|ペースト');
+    expect(split('豚バラ薄切り肉')).toBe('豚バラ|薄切り肉');
+    expect(split('鶏ガラスープの素')).toBe('鶏ガラ|スープの素');
+    for (const i of defaultCatalog.ingredients) {
+      const parts = nameParts(i.name);
+      expect(parts.join(''), i.name).toBe(i.name);
+      expect(parts.length > 1 && parts.some((p) => p.length < 2), i.name).toBe(false);
+      // 料理モードの2列の札（1行に8字）に入る
+      expect(parts.filter((p) => p.replace(/[（）・]/g, '').length > 9), i.name).toEqual([]);
+    }
   });
 
   it('自由に書いた名前・空の名前・記号だけの名前でも、こわれない', () => {

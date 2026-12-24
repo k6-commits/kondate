@@ -1,20 +1,13 @@
 // トークの上に留めておく帯：今日の夕食（なければ、次の夕食）と、買い物の日なら今日の買い物。
-// 押すと、今週の献立のその日・買い物リストが開く。中身は、いつも今の献立から描く。
+// 押すと、今週の献立のその日・買い物リストが開く。右の［作り方］は、その日の料理モードを開く。中身は、いつも今の献立から描く。
 import type { AppState, Catalog, ISODate, PlannedMeal } from '../../engine';
 import { addDays, findDish, formatJa } from '../../engine';
 import { mealArt } from '../art';
-import { NO_DINNER_TEXT, leftCount, mealMinutes, nobodyEats } from '../lib';
+import { NO_DINNER_TEXT, cls, hasRecipe, leftCount, mealMinutes, nobodyEats, stripMeal } from '../lib';
 import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
 import { RakuBadge, StatusBadge, statusBadgeShown } from './MealDetails';
 import { NameText } from './NameText';
-
-/** 帯に出す献立：今日の夕食。今日の献立がなければ、次の夕食（どちらもなければ null）。 */
-export function stripMeal(state: AppState): PlannedMeal | null {
-  let next: PlannedMeal | null = null;
-  for (const m of state.meals) if (m.date >= state.today && (!next || m.date < next.date)) next = m;
-  return next;
-}
 
 /** 帯の見出し：「今日の夕食」「明日の夕食」、それより先は「次の夕食 12/21(月)」。 */
 export function stripLabel(today: ISODate, date: ISODate): string {
@@ -27,11 +20,13 @@ export function TodayStrip({
   catalog,
   onOpenDay,
   onOpenShopping,
+  onCook,
 }: {
   state: AppState;
   catalog: Catalog;
   onOpenDay: (date: ISODate) => void;
   onOpenShopping: (date: ISODate) => void;
+  onCook: (date: ISODate) => void;
 }) {
   const meal = stripMeal(state);
   const list = state.shopping.find((l) => l.date === state.today);
@@ -39,7 +34,9 @@ export function TodayStrip({
   if (!meal && left === 0) return null;
   return (
     <div className="today-strip">
-      {meal ? <MealStrip state={state} catalog={catalog} meal={meal} onOpen={() => onOpenDay(meal.date)} /> : null}
+      {meal ? (
+        <MealStrip state={state} catalog={catalog} meal={meal} onOpen={() => onOpenDay(meal.date)} onCook={() => onCook(meal.date)} />
+      ) : null}
       {left > 0 ? (
         <button type="button" className="strip-row strip-shop" onClick={() => onOpenShopping(state.today)}>
           <Art name="basket" size={28} />
@@ -52,11 +49,25 @@ export function TodayStrip({
   );
 }
 
-function MealStrip({ state, catalog, meal, onOpen }: { state: AppState; catalog: Catalog; meal: PlannedMeal; onOpen: () => void }) {
+function MealStrip({
+  state,
+  catalog,
+  meal,
+  onOpen,
+  onCook,
+}: {
+  state: AppState;
+  catalog: Catalog;
+  meal: PlannedMeal;
+  onOpen: () => void;
+  onCook: () => void;
+}) {
   const none = nobodyEats(state, meal);
+  // 作った・作らなかった日は、もう作らないので出さない。
+  const canCook = (meal.status === 'planned' || meal.status === 'unconfirmed') && hasRecipe(state, catalog, meal);
   const names = none ? [] : meal.dishIds.map((id) => findDish(state, catalog, id)?.name ?? id);
   const minutes = none ? 0 : mealMinutes(state, catalog, meal);
-  return (
+  const row = (
     <button type="button" className="strip-row strip-meal" onClick={onOpen}>
       <ArtCluster names={mealArt(state, catalog, meal)} size={58} />
       <span className="strip-text">
@@ -71,5 +82,16 @@ function MealStrip({ state, catalog, meal, onOpen }: { state: AppState; catalog:
       </span>
       <Icon name="open" size={18} />
     </button>
+  );
+  return (
+    <div className={cls('strip-line', canCook && 'has-cook')}>
+      {row}
+      {canCook ? (
+        <button type="button" className="strip-cook" onClick={onCook}>
+          <Art name="pot" size={30} />
+          作り方
+        </button>
+      ) : null}
+    </div>
   );
 }

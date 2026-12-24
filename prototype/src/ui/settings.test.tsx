@@ -204,11 +204,14 @@ describe('設定の画面の小さな関数', () => {
     expect(shoppingSummary([0, 3], [1, 2, 3, 4, 5])).toBe('週2回（日・水）。1回の買い物で、だいたい3日分');
     expect(shoppingSummary([1, 3, 5], [1, 2, 3, 4, 5])).toBe('月・水・金。1回の買い物で、だいたい2日分');
     expect(shoppingSummary([], [1, 2, 3, 4, 5])).toBe('なし（献立の日に買う）');
-    expect(cuisineSummary(DEFAULT_CUISINES)).toEqual(['よく出す：和食・洋食・中華・韓国', '出さない：イタリアン・エスニック・メキシカン']);
+    expect(cuisineSummary(DEFAULT_CUISINES)).toEqual([
+      'よく出す：和食・洋食・中華・韓国',
+      '出さない：イタリアン・タイ・ベトナム・インド・ほかのアジア・メキシカン',
+    ]);
     expect(cuisineSummary({ ...DEFAULT_CUISINES, it: 'sometimes' })).toEqual([
       'よく出す：和食・洋食・中華・韓国',
       'ときどき：イタリアン',
-      '出さない：エスニック・メキシカン',
+      '出さない：タイ・ベトナム・インド・ほかのアジア・メキシカン',
     ]);
   });
 
@@ -274,7 +277,7 @@ describe('初回設定：食事と買い物・好みと定番・予算とプラ�
     // ⑤ 確認
     expect(confirmRow('食事')).toBe('朝・昼・夕（朝ごはん：パン、お昼：家で食べる 3人分）');
     expect(confirmRow('買い物')).toBe('週1回まとめて（日）。1回の買い物で、だいたい5日分');
-    expect(confirmRow('国の料理')).toBe('よく出す：和食・洋食・韓国ときどき：イタリアン出さない：中華・エスニック・メキシカン');
+    expect(confirmRow('国の料理')).toBe('よく出す：和食・洋食・韓国ときどき：イタリアン出さない：中華・タイ・ベトナム・インド・ほかのアジア・メキシカン');
     expect(confirmRow('辛さ')).toBe('辛くないものだけ');
     expect(confirmRow('予算')).toBe('1週間 1万円');
     fireEvent.click(screen.getByRole('button', { name: 'この内容で始める' }));
@@ -292,7 +295,7 @@ describe('初回設定：食事と買い物・好みと定番・予算とプラ�
     expect(st.cuisines).toEqual({ ...DEFAULT_CUISINES, it: 'sometimes', chu: 'never' });
   });
 
-  it('何も選ばずに進めると、国の料理（7つとも）・辛さ・食事は既定のまま書き、予算と人数は書かない', () => {
+  it('何も選ばずに進めると、国の料理（すべて）・辛さ・食事は既定のまま書き、予算と人数は書かない', () => {
     startOnboarding();
     for (let i = 0; i < 3; i++) next();
     expect(confirmRow('食事')).toBe('夕食だけ');
@@ -484,7 +487,7 @@ describe('家族と設定：食事・買い物のしかた・好み・1週間の
     expect(mealsKey(saved())).toBe(mealsKey(before));
   });
 
-  it('国の料理を変えると、7つの国をすべて書いて献立を作り直す（出さない国の料理は、もう出ない）', () => {
+  it('国の料理を変えると、すべての国を書いて献立を作り直す（出さない国の料理は、もう出ない）', () => {
     store(stateWith({}));
     render(<App catalog={cat} todayFn={() => MONDAY} />);
     const sheet = openSettings();
@@ -561,6 +564,7 @@ describe('家族と設定：食事・買い物のしかた・好み・1週間の
       onImport: noop,
       onReset: noop,
       onStartOver: noop,
+      onOpenWorld: noop,
       onBack: noop,
       onToast: noop,
     };
@@ -618,7 +622,16 @@ describe('家族と設定：食事・買い物のしかた・好み・1週間の
 // ---------------------------------------------------------------------------
 
 describe('今週の献立：夕食のほかの食事と、食費の目安', () => {
-  const props = { catalog: cat, weekStart: MONDAY, onWeekChange: noop, onAction: noop, onBack: noop };
+  const props = {
+    catalog: cat,
+    weekStart: MONDAY,
+    onWeekChange: noop,
+    onAction: noop,
+    onCook: noop,
+    onOpenWorld: noop,
+    onOpenPassport: noop,
+    onBack: noop,
+  };
 
   it('夕食＋お弁当：日ごとに、夕食の下に「お弁当：…（2人分）」を出す', () => {
     const s = stateWith({ meals: 'dinner_bento', lunchCount: 2 });

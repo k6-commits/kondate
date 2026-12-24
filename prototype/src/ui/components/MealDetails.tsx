@@ -2,7 +2,19 @@
 import type { AppState, Catalog, PlannedMeal } from '../../engine';
 import { findDish } from '../../engine';
 import { dishArt, mealArt } from '../art';
-import { NO_DINNER_TEXT, STATUS_LABEL, absentNames, cls, dishNames, dishRoleLabel, eatersOf, mealMinutes, nobodyEats, servingsLabel } from '../lib';
+import {
+  NO_DINNER_TEXT,
+  STATUS_LABEL,
+  absentNames,
+  cls,
+  dishNames,
+  dishRoleLabel,
+  eatersOf,
+  hasRecipe,
+  mealMinutes,
+  nobodyEats,
+  servingsLabel,
+} from '../lib';
 import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
 import { NameText } from './NameText';
@@ -42,7 +54,18 @@ export function Warnings({ lines }: { lines: string[] }) {
   );
 }
 
-export function MealDetails({ state, catalog, meal }: { state: AppState; catalog: Catalog; meal: PlannedMeal }) {
+export function MealDetails({
+  state,
+  catalog,
+  meal,
+  onCook,
+}: {
+  state: AppState;
+  catalog: Catalog;
+  meal: PlannedMeal;
+  /** ［作り方を見る］（作り方のない日と、作らなかった日には出さない）。 */
+  onCook?: () => void;
+}) {
   if (nobodyEats(state, meal)) {
     // みんな外で食べる日：量・作り方・理由・注意は出さない。だれかが食べることになったら戻る献立を、小さく添える。
     return (
@@ -64,11 +87,6 @@ export function MealDetails({ state, catalog, meal }: { state: AppState; catalog
   }
   const minutes = mealMinutes(state, catalog, meal);
   const absent = absentNames(state, meal);
-  // 新しい料理（はじめて作る料理）には、作り方の手がかりを添える（アプリは作り方の本文を持たない）。
-  const newNames =
-    meal.status === 'planned'
-      ? meal.dishIds.filter((id) => meal.newDishIds.includes(id)).map((id) => findDish(state, catalog, id)?.name ?? id)
-      : [];
   return (
     <div className="meal">
       <div className="meal-top">
@@ -100,19 +118,18 @@ export function MealDetails({ state, catalog, meal }: { state: AppState; catalog
           </p>
         </div>
       </div>
+      {onCook && meal.status !== 'skipped' && hasRecipe(state, catalog, meal) ? (
+        <button type="button" className="cook-open" onClick={onCook}>
+          <Art name="pot" size={34} />
+          作り方を見る
+          <Icon name="open" size={18} />
+        </button>
+      ) : null}
       <Warnings lines={meal.warnings} />
       {meal.reasons.length > 0 ? (
         <p className="meal-line">
           <span className="meal-key">理由</span>
           <span>{meal.reasons.join('／')}</span>
-        </p>
-      ) : null}
-      {newNames.length > 0 ? (
-        <p className="meal-line">
-          <span className="meal-key">作り方</span>
-          <span>
-            {newNames.map((n) => `「${n}」`).join('')}ははじめての料理です。作り方は、料理名でレシピを探してください。
-          </span>
         </p>
       ) : null}
       {meal.notes.length > 0 ? (

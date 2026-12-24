@@ -15,6 +15,7 @@ import { SummaryBody } from './components/ChatCard';
 import { MealDetails, statusBadgeShown } from './components/MealDetails';
 import { actionLabels, displayTimes, visibleActions } from './components/Talk';
 import { WeekSheet } from './components/WeekSheet';
+import { shortDishName } from './world';
 
 const MONDAY = '2026-11-09';
 const todayFn = () => MONDAY;
@@ -225,7 +226,17 @@ describe('UI-4：古い週のカードの［献立を開く］', () => {
   it('週の献立の画面は、先週の献立が残っていなければ今週を出す', () => {
     const s = storeDemoAdvanced(14);
     render(
-      <WeekSheet state={s} catalog={defaultCatalog} weekStart={MONDAY} onWeekChange={() => {}} onAction={() => {}} onBack={() => {}} />,
+      <WeekSheet
+        state={s}
+        catalog={defaultCatalog}
+        weekStart={MONDAY}
+        onWeekChange={() => {}}
+        onAction={() => {}}
+        onCook={() => {}}
+        onOpenWorld={() => {}}
+        onOpenPassport={() => {}}
+        onBack={() => {}}
+      />,
     );
     expect(sheetTitle()).toBe('今週の献立');
     expect(sheetRange()).toBe('11/23(月)〜11/29(日)');
@@ -595,8 +606,8 @@ describe('PRD-10：量は人数を主に出し、大人換算は添えて説明�
   });
 });
 
-describe('PRD-12：新しい料理に、作り方の手がかりを添える', () => {
-  it('新しい料理の日に「はじめての料理です。作り方は、料理名でレシピを探してください。」と出す（ほかの日には出さない）', () => {
+describe('PRD-12：新しい料理の作り方に、画面から進める', () => {
+  it('新しい料理の日は、「新しい料理」の札と［作り方を見る］で、その料理の材料と手順を開ける', () => {
     const s = createInitialState(DEMO_ONBOARDING, defaultCatalog, MONDAY);
     const newMeal = s.meals.find((m) => m.newDishIds.length > 0)!;
     expect(newMeal).toBeTruthy();
@@ -606,23 +617,26 @@ describe('PRD-12：新しい料理に、作り方の手がかりを添える', (
     const sheet = document.querySelector('[data-sheet="week"]') as HTMLElement;
     const day = sheet.querySelector(`[data-date="${newMeal.date}"]`) as HTMLElement;
     const name = defaultCatalog.dishById.get(newMeal.newDishIds[0])!.name;
-    expect(day.textContent).toContain(`「${name}」ははじめての料理です。作り方は、料理名でレシピを探してください。`);
-    const others = [...sheet.querySelectorAll('.day')].filter((d) => d !== day);
-    for (const d of others) expect(d.textContent).not.toContain('はじめての料理です');
+    expect(within(day).getByText('新しい料理')).toBeTruthy();
+    // 作り方はアプリの中にあるので、「料理名でレシピを探してください」とは言わない。
+    expect(sheet.textContent).not.toContain('レシピを探してください');
+    fireEvent.click(within(day).getByRole('button', { name: '作り方を見る' }));
+    expect(document.querySelector('#cook-title')?.textContent).toBe(shortDishName(name));
+    expect(screen.getByText('材料をそろえましょう')).toBeTruthy();
   });
 
-  it('エンジンのカードの文（LINE に送る文）の「作り方」と同じ文になる', () => {
+  it('LINE に送る文には、画面がないので「作り方：」の手がかりを添える（画面のカードには出さない）', () => {
     const s = createInitialState(DEMO_ONBOARDING, defaultCatalog, MONDAY);
     const newMeal = s.meals.find((m) => m.newDishIds.length > 0)!;
     const line = renderCardText(s, defaultCatalog, { kind: 'meal', date: newMeal.date })
       .split('\n')
       .find((l) => l.startsWith('作り方：'));
-    expect(line).toBeTruthy();
+    expect(line).toContain('料理名でレシピを探してください');
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     render(<App todayFn={todayFn} />);
     openMenu('今週の献立');
     const day = document.querySelector(`[data-sheet="week"] [data-date="${newMeal.date}"]`) as HTMLElement;
-    expect(day.textContent).toContain(line!.replace(/^作り方：/, ''));
+    expect(day.textContent).not.toContain(line!.replace(/^作り方：/, ''));
   });
 
   it('作ったあとの日には出さない', () => {
@@ -875,7 +889,16 @@ describe('U1：みんな外で食べる日は「夕食なし」と出し、量�
     let s = createInitialState(DEMO_ONBOARDING, defaultCatalog, MONDAY);
     s = applyAction(s, defaultCatalog, { type: 'cooked', date: MONDAY }).state;
     s = advanceDay(s, defaultCatalog).state;
-    const props = { catalog: defaultCatalog, weekStart: null, onWeekChange: () => {}, onAction: () => {}, onBack: () => {} };
+    const props = {
+      catalog: defaultCatalog,
+      weekStart: null,
+      onWeekChange: () => {},
+      onAction: () => {},
+      onCook: () => {},
+      onOpenWorld: () => {},
+      onOpenPassport: () => {},
+      onBack: () => {},
+    };
     // 家で食べた日（作った）には、今までどおり印と反応を出す
     const first = render(<WeekSheet state={s} {...props} />);
     const before = first.container.querySelector(`[data-date="${MONDAY}"]`) as HTMLElement;

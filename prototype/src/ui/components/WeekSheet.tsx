@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react';
 import type { Action, AppState, Catalog, ExtraMeal, ISODate, PlannedMeal } from '../../engine';
 import {
+  COUNTRIES,
+  COUNTRY_LABEL,
   EXTRA_SLOT_LABEL,
   WEEKDAY_JA,
   addDays,
@@ -13,6 +15,7 @@ import {
   findDish,
   formatJa,
   mealsOf,
+  passportOf,
   weekCost,
   weekStartOf,
   weekdayOf,
@@ -20,6 +23,7 @@ import {
 } from '../../engine';
 import { dishArt, mealArt } from '../art';
 import { REACTIONS, SERVINGS_NOTE, cls, hasPartialServings, nobodyEats } from '../lib';
+import { worldText } from '../world';
 import { Art, ArtCluster } from './Art';
 import { SummaryBody } from './ChatCard';
 import { Icon } from './Icon';
@@ -52,6 +56,9 @@ export function WeekSheet({
   day = null,
   onWeekChange,
   onAction,
+  onCook,
+  onOpenWorld,
+  onOpenPassport,
   onBack,
 }: {
   state: AppState;
@@ -61,6 +68,10 @@ export function WeekSheet({
   day?: ISODate | null;
   onWeekChange: (weekStart: ISODate) => void;
   onAction: (action: Action) => void;
+  /** その日の作り方（料理モード）を開く。 */
+  onCook: (date: ISODate) => void;
+  onOpenWorld: () => void;
+  onOpenPassport: () => void;
   onBack: () => void;
 }) {
   const thisWeek = weekStartOf(state.today);
@@ -116,18 +127,22 @@ export function WeekSheet({
       </div>
       {!hasNext && shown !== lastWeek ? <p className="hint">来週の献立は、来週の最初の買い物日の前日にできます。</p> : null}
 
-      {meals.length === 0 ? (
-        <p className="empty">この週の献立はまだありません。</p>
-      ) : (
-        <>
-          <WeekStrip state={state} catalog={catalog} meals={meals} />
-          <ol className="days">
-            {meals.map((m) => (
-              <DayCard key={`${m.date}|${m.dishIds.join(',')}|${m.status}`} state={state} catalog={catalog} meal={m} onAction={onAction} />
-            ))}
-          </ol>
-        </>
-      )}
+      {meals.length === 0 ? <p className="empty">この週の献立はまだありません。</p> : <WeekStrip state={state} catalog={catalog} meals={meals} />}
+      <WorldLinks state={state} catalog={catalog} onOpenWorld={onOpenWorld} onOpenPassport={onOpenPassport} />
+      {meals.length > 0 ? (
+        <ol className="days">
+          {meals.map((m) => (
+            <DayCard
+              key={`${m.date}|${m.dishIds.join(',')}|${m.status}`}
+              state={state}
+              catalog={catalog}
+              meal={m}
+              onAction={onAction}
+              onCook={() => onCook(m.date)}
+            />
+          ))}
+        </ol>
+      ) : null}
 
       {thisWeekSummary ? (
         <section className="panel" aria-label="今週の振り返り">
@@ -197,6 +212,45 @@ function WeekStrip({ state, catalog, meals }: { state: AppState; catalog: Catalo
   );
 }
 
+/** 世界の料理と料理パスポートへの入口。今の選び方と、めぐった国の数を添える。 */
+function WorldLinks({
+  state,
+  catalog,
+  onOpenWorld,
+  onOpenPassport,
+}: {
+  state: AppState;
+  catalog: Catalog;
+  onOpenWorld: () => void;
+  onOpenPassport: () => void;
+}) {
+  const { stamps } = passportOf(state, catalog);
+  return (
+    <div className="world-links">
+      <button type="button" className="world-link" onClick={onOpenWorld}>
+        <Art name="tortilla" size={36} />
+        <span className="link-text">
+          <span className="link-name">世界の料理</span>
+          <span className="link-note">{worldText(state.household.settings) ?? '国をえらぶ'}</span>
+        </span>
+      </button>
+      <button type="button" className="world-link" onClick={onOpenPassport}>
+        <Art name="notebook" size={36} />
+        <span className="link-text">
+          <span className="link-name">
+            料理
+            <wbr />
+            パスポート
+          </span>
+          <span className="link-note num">
+            {stamps.length}/{COUNTRIES.length}か国
+          </span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 /**
  * その週の食費の目安（夕食と、夕食のほかの食事の材料費）。予算があれば、予算と比べる棒も出す。値段の目安がわかる材料が
  * まだなく、予算もなければ出さない（「約0円」と言わない）。
@@ -235,7 +289,19 @@ function ExtraLines({ state, catalog, date }: { state: AppState; catalog: Catalo
   );
 }
 
-function DayCard({ state, catalog, meal, onAction }: { state: AppState; catalog: Catalog; meal: PlannedMeal; onAction: (a: Action) => void }) {
+function DayCard({
+  state,
+  catalog,
+  meal,
+  onAction,
+  onCook,
+}: {
+  state: AppState;
+  catalog: Catalog;
+  meal: PlannedMeal;
+  onAction: (a: Action) => void;
+  onCook: () => void;
+}) {
   const [alts, setAlts] = useState<string[][] | null>(null);
   const today = state.today;
   const date = meal.date;
@@ -255,9 +321,10 @@ function DayCard({ state, catalog, meal, onAction }: { state: AppState; catalog:
         <span className="day-date num">{formatJa(date)}</span>
         {isToday ? <span className="badge badge--today">今日</span> : null}
         {meal.kind === 'raku' && !none ? <RakuBadge /> : null}
+        {meal.country && !none ? <span className="badge badge--land">{COUNTRY_LABEL[meal.country]}の日</span> : null}
         {statusBadgeShown(state, meal) ? <StatusBadge meal={meal} /> : null}
       </header>
-      <MealDetails state={state} catalog={catalog} meal={meal} />
+      <MealDetails state={state} catalog={catalog} meal={meal} onCook={onCook} />
       <ExtraLines state={state} catalog={catalog} date={date} />
       {canCook || canSkip || canImpossible || editable ? (
         <div className="day-actions">

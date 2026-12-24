@@ -1,0 +1,1293 @@
+/*
+ * 世界の料理・料理パスポート・料理モードの見た目（shell.css のあとに読む）。
+ * 色は styles.css の :root と暗いテーマのトークンだけを使う（ここでは新しい色を作らない）。
+ */
+
+/* ------------------------------------------------------------------ 共通の部品 */
+
+/* いつも下に出しておく、いちばん大事なボタン。 */
+.sheet-foot {
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.btn--big {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 14px;
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+/* 下にボタンがある画面では、知らせがボタンに重ならないようにする。 */
+.app:has(.sheet-foot) .toast-region {
+  bottom: calc(var(--menu-height) + 84px);
+}
+
+/* 横向きのスマホでは、いつも出しておくボタンを低くして、中身を広く見せる。 */
+@media (max-height: 480px) {
+  .sheet-foot {
+    padding-block: 5px 6px;
+  }
+  .btn--big {
+    min-height: 44px;
+  }
+}
+
+/* 画面の中の見出し（問いかけ）。 */
+.ask {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.ask--small {
+  font-size: 15.5px;
+}
+
+/* ほかの画面へ行く行（絵・名前・ひとこと）。 */
+.link-row,
+.world-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 7px 10px 7px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-row {
+  width: 100%;
+}
+
+.link-row:hover,
+.world-link:hover {
+  border-color: var(--kaki);
+}
+
+.link-row > .icon {
+  margin-left: auto;
+  color: var(--ink-faint);
+}
+
+.link-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.link-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.link-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  word-break: auto-phrase;
+}
+
+/* 今週の献立の、世界の料理と料理パスポートへの入口（2つ並べる）。 */
+.world-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.badge--land {
+  background: var(--kaki-wash);
+  color: var(--kaki-strong);
+}
+
+/* 献立のカードの［作り方を見る］。 */
+.cook-open {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 3px 10px 3px 7px;
+  border: 1px solid var(--kaki);
+  border-radius: 12px;
+  background: var(--paper-raised);
+  color: var(--kaki-strong);
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cook-open:hover {
+  background: var(--kaki-wash);
+}
+
+/* トークの上の帯の、右の［作り方］。左の行（その日の献立を開く）とは、点線で分ける。 */
+.strip-line {
+  display: flex;
+  align-items: stretch;
+}
+
+.strip-line > .strip-meal {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.strip-line.has-cook > .strip-meal > .icon {
+  display: none;
+}
+
+.strip-cook {
+  flex: none;
+  width: 68px;
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 4px;
+  border: 0;
+  border-left: 1px dashed var(--rule-strong);
+  background: none;
+  color: var(--kaki-strong);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.strip-cook .art {
+  transition: transform 0.15s;
+}
+
+.strip-cook:hover .art {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.strip-line + .strip-shop {
+  border-top: 1px dashed var(--rule);
+}
+
+/* ------------------------------------------------------------------ 世界の料理（国をえらぶ） */
+
+.lands {
+  list-style: none;
+  margin: 11px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.land {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+  text-align: left;
+  cursor: pointer;
+}
+
+.land:hover:not(:disabled) {
+  border-color: var(--kaki);
+}
+
+/* 選んだ国：色・枠・右上のしるしの3つで示す（色だけにしない）。枠の太さで、中身は動かさない。 */
+.land.is-on {
+  border-color: var(--kaki);
+  background: var(--today-wash);
+  box-shadow: 0 0 0 1px var(--kaki);
+}
+
+.land:disabled {
+  cursor: not-allowed;
+  background: var(--paper);
+  color: var(--ink-faint);
+}
+
+.land:disabled .art-cluster {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.land-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.land-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.land-note {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.land:disabled .land-note {
+  color: var(--ink-faint);
+}
+
+.land-solo {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+}
+
+.tick {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--kaki);
+  color: var(--on-kaki);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.world-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* 今の選び方と、［世界の料理をやめる］。 */
+.world-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
+  padding: 4px 4px 4px 12px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: 14px;
+  font-size: 13.5px;
+}
+
+.world-now p {
+  margin: 0;
+}
+
+/* 次の行に回ったとき、文の左端をそろえる（.text-btn の左の余白のぶん）。 */
+.world-now .text-btn {
+  margin-left: -10px;
+}
+
+.world-now-key {
+  margin-right: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ 料理パスポート */
+
+.pass-sum {
+  padding: 9px 14px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+}
+
+.pass-count {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.pass-count strong {
+  margin-right: 2px;
+  font-size: 30px;
+  line-height: 1.2;
+  color: var(--shu);
+}
+
+.pass-bar {
+  display: block;
+  height: 9px;
+  margin: 5px 0;
+  border-radius: 5px;
+  background: var(--paper-sunk);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  overflow: hidden;
+}
+
+.pass-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--matsu);
+}
+
+.pass-rest {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.stamps {
+  list-style: none;
+  width: 100%;
+  max-width: 420px;
+  margin: 2px auto;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px 8px;
+}
+
+/* 上の行に4つ、下の行に3つ（幅が狭くても、広くても）。 */
+.stamp {
+  flex: 0 0 calc((100% - 24px) / 4);
+  min-width: 0;
+  max-width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.stamp-ring {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--rule-strong);
+  border-radius: 50%;
+}
+
+.stamp:not(.is-done) .art-cluster {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+
+.stamp.is-done .stamp-ring {
+  border: 3px solid var(--shu);
+  box-shadow:
+    inset 0 0 0 2px var(--paper),
+    inset 0 0 0 3px var(--shu);
+  transform: rotate(var(--tilt, 0deg));
+}
+
+.stamp-date {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--shu);
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.stamp-name {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.stamp.is-done .stamp-name {
+  color: var(--ink);
+}
+
+/* たった今のスタンプ：判子を押すように、上から降りてくる（動きを減らす設定では、styles.css が止める）。 */
+.stamp.is-fresh .stamp-ring {
+  animation: stamp-press 0.55s 0.25s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+
+@keyframes stamp-press {
+  from {
+    transform: rotate(calc(var(--tilt, 0deg) - 14deg)) scale(2);
+    opacity: 0;
+  }
+  55% {
+    transform: rotate(var(--tilt, 0deg)) scale(0.92);
+    opacity: 1;
+  }
+  to {
+    transform: rotate(var(--tilt, 0deg)) scale(1);
+  }
+}
+
+/* すすめる国と料理。 */
+.next-land {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 14px;
+  background: var(--today-wash);
+}
+
+.next-land-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.next-land-title strong {
+  font-size: 17px;
+  color: var(--kaki-strong);
+}
+
+.next-dish {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+
+.next-dish-text {
+  min-width: 0;
+}
+
+.next-dish-text p {
+  margin: 0;
+}
+
+.next-dish-name {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.next-dish-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.next-dish-hard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.next-land .text-btn {
+  margin-left: -10px;
+}
+
+/* 作った国の料理の一覧。 */
+.pass-log {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+}
+
+.pass-log li {
+  display: grid;
+  grid-template-columns: 5.2em minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 9px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pass-log li + li {
+  border-top: 1px dashed var(--rule);
+}
+
+.pass-log-country {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.pass-log-dishes {
+  word-break: auto-phrase;
+}
+
+.pass-log-count {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ 動いているタイマーの札 */
+
+.timers {
+  list-style: none;
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.timers::-webkit-scrollbar {
+  display: none;
+}
+
+/* 料理モードの外では、下のメニューのすぐ上に出す。知らせは、その分だけ上に出す。 */
+.timers--bar {
+  position: relative;
+  z-index: 6;
+  background: var(--paper-raised);
+  border-top: 1px solid var(--rule);
+}
+
+.app[data-timers="on"] {
+  --menu-height: calc(125px + env(safe-area-inset-bottom, 0px));
+}
+
+.timer-pill {
+  flex: 1 0 auto;
+  max-width: 100%;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--rule-strong);
+  border-radius: 14px;
+  background: var(--yama-wash);
+}
+
+.timer-open,
+.timer-stop {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.timer-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 8px;
+  text-align: left;
+}
+
+.timer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.timer-left {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.timer-stop {
+  flex: none;
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 時間が来たタイマー：色だけでなく「時間です」の字と、［止める］のボタンで示す。 */
+.timer-pill.is-over {
+  border-color: var(--shu);
+  background: var(--shu-wash);
+}
+
+.timer-pill.is-over .timer-left {
+  font-size: 16px;
+  color: var(--shu-ink);
+}
+
+.timer-pill.is-over .timer-stop {
+  margin: 4px;
+  min-height: 38px;
+  border-radius: 10px;
+  background: var(--shu);
+  color: var(--paper);
+}
+
+/* ------------------------------------------------------------------ 料理モード */
+
+/* アプリの枠いっぱいに重ねる（下のメニューも隠す）。ぬれた手で触っても、ほかの所を押さないように。 */
+.cook {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+
+.cook-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 12px 2px 8px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--door);
+}
+
+/* ホーム画面に置く版は、画面のいちばん上から使う（端末の時計などの帯の下から、字を出す）。 */
+@media (max-width: 899.98px) {
+  .shell--pwa .cook-head {
+    padding-top: calc(2px + env(safe-area-inset-top, 0px));
+  }
+}
+
+.cook-title {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.cook-title:focus {
+  outline: none;
+}
+
+/* 主菜・副菜・汁物の札。 */
+.cook-tabs {
+  list-style: none;
+  flex: none;
+  margin: 0;
+  padding: 8px 12px 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.cook-tab {
+  width: 100%;
+  height: 100%;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px 3px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cook-tab[aria-current="true"] {
+  border-color: var(--kaki);
+  background: var(--kaki-wash);
+  box-shadow: inset 0 0 0 1px var(--kaki);
+  color: var(--ink);
+}
+
+.cook-tab-name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* 3品の日は、札が細いので、字を小さくして3行まで出す。 */
+.cook-tabs:has(> li:nth-child(3)) .cook-tab {
+  gap: 4px;
+  padding: 3px 4px;
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.cook-tabs:has(> li:nth-child(3)) .cook-tab-name {
+  -webkit-line-clamp: 3;
+}
+
+.cook-tab-done {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--matsu);
+  color: var(--paper);
+}
+
+/* どこまで進んだか（4 / 6 と、区切りの棒）。 */
+.cook-prog {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 0;
+}
+
+.cook-count {
+  flex: none;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.cook-count strong {
+  font-size: 26px;
+  color: var(--kaki-strong);
+}
+
+.cook-segs {
+  flex: 1 1 auto;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
+.cook-segs > span {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--paper-sunk);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+
+.cook-segs > .is-done {
+  background: var(--matsu);
+  box-shadow: none;
+}
+
+.cook-segs > .is-now {
+  background: var(--kaki);
+  box-shadow: none;
+}
+
+.cook-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 8px;
+}
+
+.cook-body > * {
+  flex-shrink: 0;
+}
+
+.cook-body p {
+  margin: 0;
+}
+
+/* 作り方の文は、言葉の途中では折り返さない（区切りは phrases.ts が決め、<wbr> で入れる）。 */
+.cook-text,
+.cook-tip,
+.cook-next {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 手順の本文：絵・大きな字・この手順で使うもの。手順を進めても字の場所が動かないように、上から並べる
+   （タイマーと「つぎ」は、いつも下のボタンのすぐ上）。 */
+.cook-main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 皿と字の大きさは、本文の広さに合わせて変える（cqw・cqh＝本文の幅と高さの1%。タブレットでは大きく出る）。
+   皿の大きさは部品が style で決めているので（ArtCluster の size）、ここで上書きする。 */
+.cook-main > .cook-art {
+  width: clamp(76px, 25cqh, 200px) !important;
+  height: clamp(76px, 25cqh, 200px) !important;
+}
+
+.cook-main.is-long > .cook-art {
+  width: clamp(70px, 20cqh, 132px) !important;
+  height: clamp(70px, 20cqh, 132px) !important;
+}
+
+/* 大きな字の手順。 */
+.cook-text {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: clamp(22px, min(6.5cqw, 3.4cqh + 5px), 34px);
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.cook-text.is-long {
+  font-size: clamp(20px, min(5.8cqw, 3cqh + 5px), 30px);
+}
+
+.cook-text.is-short {
+  font-size: clamp(25px, min(7.4cqw, 3.9cqh + 6px), 40px);
+}
+
+.badge--kids {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--matsu-wash);
+  color: var(--matsu);
+  font-size: 13.5px;
+}
+
+.cook-uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 7px;
+}
+
+.cook-uses > li {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 13px 3px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--paper-raised);
+  font-size: clamp(14px, 2.4cqh, 18px);
+  line-height: 1.35;
+}
+
+.cook-uses > .is-water,
+.cook-uses > li:not(:has(.art)) {
+  padding-left: 13px;
+}
+
+.cook-uses > .is-water {
+  background: var(--ai-wash);
+}
+
+/* 使うものが多い手順（たれを作るときなど）：2列にそろえ、名前の下に量を書く。 */
+.cook-uses.is-many {
+  width: 100%;
+  max-width: 440px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cook-uses.is-many > li {
+  padding: 4px 8px 4px 7px;
+  border-radius: 13px;
+  line-height: 1.3;
+}
+
+.cook-uses.is-many > .is-water {
+  padding-left: 13px;
+}
+
+.cook-uses.is-many .cook-use-n {
+  display: block;
+}
+
+.amount-part {
+  white-space: nowrap;
+}
+
+.cook-part {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.cook-tip {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--matsu-wash);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.cook-tip-key {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--matsu);
+}
+
+/* 手順のタイマー。 */
+.cook-timer-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cook-timer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 15px;
+  background: var(--yama-wash);
+}
+
+.cook-timer-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cook-timer-key {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.cook-clock {
+  font-family: var(--font-display);
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.timer-btn {
+  flex: none;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid var(--ink);
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.timer-btn--sub {
+  padding: 0 11px;
+  background: none;
+  color: var(--ink);
+}
+
+.cook-timer.is-over {
+  border-color: var(--shu);
+  background: var(--shu-wash);
+  animation: timer-over 1s ease-in-out infinite alternate;
+}
+
+.cook-timer.is-over .cook-clock {
+  font-size: 21px;
+  color: var(--shu-ink);
+}
+
+.cook-timer.is-over .timer-btn:not(.timer-btn--sub) {
+  border-color: var(--shu);
+  background: var(--shu);
+}
+
+@keyframes timer-over {
+  from {
+    box-shadow: 0 0 0 0 var(--shu);
+  }
+  to {
+    box-shadow: 0 0 0 3px var(--shu);
+  }
+}
+
+.cook-next {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.cook-next-key {
+  flex: none;
+  padding: 0 9px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-sunk);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+/* いつも下に出しておく、大きなボタン（ぬれた手でも押せるように）。 */
+.cook-foot {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+.cook-foot.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cook-btn {
+  min-width: 0;
+  min-height: 60px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--kaki);
+  color: var(--on-kaki);
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cook-btn:hover {
+  background: var(--kaki-strong);
+}
+
+.cook-btn:active {
+  transform: translateY(1px);
+}
+
+.cook-btn--back,
+.cook-btn--back:hover {
+  background: var(--paper-raised);
+  box-shadow: inset 0 0 0 2px var(--kaki);
+  color: var(--kaki-strong);
+}
+
+/* つぎの料理へ進むボタン（料理の名前は長いので、字を小さくする）。 */
+.cook-btn--name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.cook-btn-key {
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+/* はじめのページ（材料） */
+.cook-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cook-ready-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.cook-ready-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.cook-ready-meta {
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.amounts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+}
+
+.amounts-title {
+  margin: 0 0 4px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.amounts li {
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.amounts li + li {
+  border-top: 1px dashed var(--rule);
+}
+
+.amounts-art {
+  width: 34px;
+  height: 34px;
+}
+
+.amounts-n {
+  max-width: 11em;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* 最後のページ（できあがり） */
+.cook-main--done {
+  justify-content: center;
+  gap: 10px;
+}
+
+.cook-main--done > .cook-art {
+  width: clamp(96px, 32cqh, 200px) !important;
+  height: clamp(96px, 32cqh, 200px) !important;
+}
+
+.cook-main--done .cook-text {
+  font-size: 32px;
+}
+
+.cook-done-note {
+  max-width: 21em;
+  font-size: 14.5px;
+  text-align: center;
+  color: var(--ink-soft);
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+
+.cook-body > .empty {
+  margin: auto;
+  text-align: center;
+}
+
+/* 画面が低いときは、字とボタンを先に見せる。 */
+@media (max-height: 720px) {
+  /* 使うものが多い手順では、上の絵をしまう（使うものの絵は、下の一覧にある）。 */
+  .cook-main:has(> .is-many) > .cook-art {
+    display: none;
+  }
+  .cook-uses {
+    gap: 5px 6px;
+  }
+  .cook-uses > li {
+    min-height: 34px;
+    padding-block: 2px;
+  }
+}
+
+@media (max-height: 600px) {
+  .cook-body {
+    padding-top: 8px;
+    gap: 8px;
+  }
+  .cook-main {
+    gap: 8px;
+  }
+  .cook-main:not(.cook-main--done) > .cook-art,
+  .cook-next {
+    display: none;
+  }
+  .cook-text {
+    font-size: min(6.5cqw, 26px);
+    line-height: 1.35;
+  }
+  .cook-btn {
+    min-height: 52px;
+  }
+  .cook-foot {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 横向きのスマホ：上の札をしまう（戻って選び直せる）。 */
+@media (max-height: 430px) {
+  .cook-tabs {
+    display: none;
+  }
+  .cook-prog {
+    padding-top: 4px;
+  }
+  .cook-btn {
+    min-height: 46px;
+    font-size: 18px;
+  }
+}

@@ -14,6 +14,8 @@ export type ClockMode = Exclude<TrialClock, 'unknown'>;
 export const STORAGE_KEY = 'kimetoku:v1';
 /** 画面だけの覚え書き（送る人、AIの読み取りの設定、メニューの開閉など）。 */
 export const UI_STORAGE_KEY = 'kimetoku:v1:ui';
+/** 料理モードの覚え書き（どの料理の、どの手順まで進んだか・動いているタイマー。cook.ts）。 */
+export const COOK_STORAGE_KEY = 'kimetoku:v1:cook';
 
 function storage(): Storage | null {
   try {
@@ -79,6 +81,7 @@ export function clearStored(): void {
     const s = storage();
     s?.removeItem(STORAGE_KEY);
     s?.removeItem(UI_STORAGE_KEY);
+    s?.removeItem(COOK_STORAGE_KEY);
   } catch {
     // 消せなくても、画面の状態は作り直す。
   }

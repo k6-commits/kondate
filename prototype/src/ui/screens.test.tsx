@@ -8,11 +8,11 @@ import { advanceDay, applyAction, createInitialState, findDish } from '../engine
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { App } from './App';
 import { artUrl, ingredientArt } from './art';
-import { NO_DINNER_TEXT } from './lib';
+import { NO_DINNER_TEXT, stripMeal } from './lib';
 import { STORAGE_KEY, UI_STORAGE_KEY } from './storage';
 import { SETTINGS_INDEX } from './components/HouseholdSheet';
 import { useDaysText } from './components/ShoppingSheet';
-import { stripLabel, stripMeal } from './components/TodayStrip';
+import { stripLabel } from './components/TodayStrip';
 import { WELCOME_POINTS, Welcome } from './components/Welcome';
 
 const MONDAY = '2026-11-09';

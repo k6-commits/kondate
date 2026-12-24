@@ -7,7 +7,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Catalog, CuisineGenre, CuisineLevel, Household, ISODate, OnboardingInput, SpiceLevel, Weekday } from '../../engine';
 import type { AppTarget } from '../../pwa';
-import { DEFAULT_CUISINES, SPICE_LABEL, householdNotices } from '../../engine';
+import { SPICE_LABEL, cuisinesOf, householdNotices } from '../../engine';
 import { checkSettingsExtras } from '../../engine/settings';
 import { isRecord, isText, keptDraft, useKeepDraft } from '../drafts';
 import { budgetText, cls, normalizeForSearch } from '../lib';
@@ -161,7 +161,8 @@ export function Onboarding({
   // 買い物は、週2回（日・水）で始める。
   const [shoppingWeekdays, setShoppingWeekdays] = useState<Weekday[]>(kept?.shoppingWeekdays ?? [0, 3]);
   const [mealsValue, setMealsValue] = useState<MealsValue>(kept?.mealsValue ?? DEFAULT_MEALS_VALUE);
-  const [cuisines, setCuisines] = useState<Record<CuisineGenre, CuisineLevel>>(() => ({ ...DEFAULT_CUISINES, ...kept?.cuisines }));
+  // 前の版の「エスニック」の選び方は、タイ・ベトナム・インドに引き継ぐ（cuisinesOf）。
+  const [cuisines, setCuisines] = useState<Record<CuisineGenre, CuisineLevel>>(() => cuisinesOf({ cuisines: kept?.cuisines }));
   const [spice, setSpice] = useState<SpiceLevel>(kept?.spice ?? 'normal');
   const [budget, setBudget] = useState<number | null>(kept?.budget ?? null);
   /** 予算を選んだか（選ばなければ、設定に書かない）。 */

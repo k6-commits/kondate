@@ -190,6 +190,8 @@ describe('送る前の下ごしらえ', () => {
         { type: 'want_alternatives', ...NULLS, dishId: 'keema_curry' },
         { type: 'request', ...NULLS, date: '2026-11-10', ingredientId: 'mackerel' },
         { type: 'absence', ...NULLS, date: '2026-11-12', memberRef: 'member_3', cancel: 'yes' }, // true のときだけ
+        { type: 'show_today', ...NULLS, dishId: 'mabo_tofu' }, // 「麻婆豆腐の作り方」
+        { type: 'show_shopping', ...NULLS, dishId: 'mabo_tofu' }, // 買い物には料理を渡さない
       ],
     });
     expect(cmds).toEqual([
@@ -201,6 +203,8 @@ describe('送る前の下ごしらえ', () => {
       { type: 'want_alternatives', dishId: 'keema_curry' },
       { type: 'request', date: '2026-11-10', ingredientId: 'mackerel' },
       { type: 'absence', date: '2026-11-12', memberRef: 'member_3' },
+      { type: 'show_today', dishId: 'mabo_tofu' },
+      { type: 'show_shopping' },
     ]);
   });
 

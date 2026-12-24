@@ -14,8 +14,8 @@ export function Nav({
   onShopping,
   onHousehold,
 }: {
-  /** 今の画面（印を付ける）。 */
-  current: NavScreen;
+  /** 今の画面（印を付ける）。メニューにない画面（世界の料理・料理パスポート）では null。 */
+  current: NavScreen | null;
   /** AI の読み取り中。トークに書き込む［今日のごはん］は押せない。 */
   busy: boolean;
   /** 案内を重ねて開いているあいだは、外へフォーカスが出ないようにする。 */
@@ -40,7 +40,7 @@ export function Nav({
           key={t.label}
           type="button"
           className="tile"
-          aria-current={t.screen === current ? 'page' : undefined}
+          aria-current={t.screen !== null && t.screen === current ? 'page' : undefined}
           disabled={t.disabled}
           onClick={t.onClick}
         >

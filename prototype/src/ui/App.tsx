@@ -7,7 +7,7 @@
 // 日付はいつも本物の日付で進める。
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import type { Action, AppState, Catalog, Household, ISODate, OnboardingInput } from '../engine';
+import type { Action, AppState, Catalog, CountryId, Household, ISODate, OnboardingInput, WorldSettings } from '../engine';
 import {
   addDays,
   advanceDay,
@@ -51,21 +51,30 @@ import {
 } from './lib';
 import { STORAGE_KEY, clearStored, parseStoredState, readStoredRaw, readUiPrefs, writeStoredState, writeUiPrefs } from './storage';
 import type { ClockMode, UiPrefs } from './storage';
+import { defaultCookTarget, goToTimer, openCook, readCook, stopTimer, writeCook } from './cook';
+import type { CookSession, CookTarget, CookTimer } from './cook';
+import { useAlarm } from './useCook';
+import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
+import { CookSheet } from './components/CookSheet';
+import { CookTimers } from './components/CookTimers';
 import { HouseholdSheet } from './components/HouseholdSheet';
 import type { HouseholdChange } from './components/HouseholdSheet';
 import { Hanko, Icon } from './components/Icon';
 import { Nav } from './components/Nav';
+import type { NavScreen } from './components/Nav';
 import { Onboarding } from './components/Onboarding';
+import { PassportSheet } from './components/PassportSheet';
 import { ShoppingSheet } from './components/ShoppingSheet';
 import { Talk } from './components/Talk';
 import { UpdateBanner } from './components/UpdateBanner';
 import { WeekSheet } from './components/WeekSheet';
 import { Welcome, installGuide } from './components/Welcome';
+import { WorldSheet } from './components/WorldSheet';
 
 /** 画面の名前（ハッシュ）。ASCII だけ。claude.ai が使う名前（settings など）は使わない。 */
-export type Route = 'talk' | 'week' | 'shopping' | 'household' | 'start';
-export const ROUTES: readonly Route[] = ['talk', 'week', 'shopping', 'household', 'start'];
+export type Route = 'talk' | 'week' | 'shopping' | 'household' | 'world' | 'passport' | 'cook' | 'start';
+export const ROUTES: readonly Route[] = ['talk', 'week', 'shopping', 'household', 'world', 'passport', 'cook', 'start'];
 
 function readRoute(): Route {
   try {
@@ -116,7 +125,17 @@ function useWide(): boolean {
   return useSyncExternalStore(subscribeWide, isWide, () => false);
 }
 
-const isSheet = (r: Route): boolean => r === 'week' || r === 'shopping' || r === 'household';
+/** トークの上に重なる画面か（料理モードは、アプリ全体の上に重なるので別）。 */
+const isSheet = (r: Route): boolean => r !== 'talk' && r !== 'start' && r !== 'cook';
+
+/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（世界の料理・料理パスポート・料理モード）。 */
+type OverRoute = 'world' | 'passport' | 'cook';
+const isOver = (r: Route): r is OverRoute => r === 'world' || r === 'passport' || r === 'cook';
+
+const NO_TIMERS: readonly CookTimer[] = [];
+
+/** 知らせを出しておく長さ。長い文は、読み終わるまで（1文字あたり0.11秒）。 */
+const toastMs = (text: string): number => Math.max(3600, text.length * 110);
 
 /** 今フォーカスのある要素（なければ null）。シートや案内を閉じたときに、ここへ戻す。 */
 function focusedElement(): HTMLElement | null {
@@ -205,6 +224,12 @@ function keptChangedDays(before: AppState, after: AppState): ISODate[] {
     .filter((m) => m.date >= before.today && m.status === 'planned' && (m.changedBy === 'user' || m.changedBy === 'sale'))
     .filter((m) => after.meals.some((n) => n.date === m.date && n.changedBy === m.changedBy && n.dishIds.join('|') === m.dishIds.join('|')))
     .map((m) => m.date);
+}
+
+/** 自分で替えた日が残ったときの、知らせの続き。 */
+function keptText(before: AppState, after: AppState): string {
+  const kept = keptChangedDays(before, after);
+  return kept.length > 0 ? `自分で替えた日（${kept.map(formatJa).join('・')}）は、そのままです。` : '';
 }
 
 /**
@@ -361,6 +386,18 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const [shoppingParam, setShoppingParam] = useState<ISODate | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  /** 料理モード：見ている料理・進んだ所・動いているタイマー（この端末だけの覚え書き。開き直しても続きから）。 */
+  const [cook, setCook] = useState<CookSession | null>(() => {
+    const saved = initial.welcome ? null : readCook();
+    // 前の日の続きは開かない（タイマーが動いていれば、その分だけ残す）。
+    return saved && saved.date !== null && saved.date < initial.state.today && saved.timers.length === 0 ? null : saved;
+  });
+  /** 料理モードの下にある画面（［戻る］で、そのまま続きが見えるように、開いたままにしておく）。 */
+  const [under, setUnder] = useState<Route>('talk');
+  /** ［戻る］で戻る画面（世界の料理・料理パスポート・料理モードを開く前の画面を、開いた順に）。 */
+  const trail = useRef<Route[]>([]);
+  /** まだ料理パスポートで見ていない、新しいスタンプの国（パスポートを開いたときに、押す動きを付ける）。 */
+  const [justNow, setJustNow] = useState<CountryId[]>([]);
   const [pendingText, setPendingText] = useState<string | null>(null);
   const busyRef = useRef(false);
   const toastSeq = useRef(0);
@@ -371,6 +408,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   routeRef.current = route;
   const sheetReturn = useRef<HTMLElement | null>(null);
   const aboutReturn = useRef<HTMLElement | null>(null);
+  const cookReturn = useRef<HTMLElement | null>(null);
 
   // 広い画面では案内が左に出ているので、重ねて開く案内は出さない（開いたまま幅が広がったら閉じる）。
   const wide = useWide();
@@ -487,16 +525,30 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   }, [state.chat, senders, senderPref, aiMode, aboutSeen, clock, welcome]);
 
   useEffect(() => {
-    const onHash = () => setRoute(readRoute());
+    const onHash = () => {
+      const r = readRoute();
+      // 端末・ブラウザの「戻る」で前の画面に戻ったとき：［戻る］で戻る先も、その画面を開いたときのものにする。
+      if (r !== routeRef.current) {
+        const at = trail.current.lastIndexOf(r);
+        trail.current = at >= 0 ? trail.current.slice(0, at) : isOver(r) ? trail.current : [];
+      }
+      setRoute(r);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3600);
+    const t = setTimeout(() => setToast(null), toastMs(toast.text));
     return () => clearTimeout(t);
   }, [toast]);
+
+  // 料理モードの続きを覚えておく。タイマーは、どの画面を開いていても、時間が来たら音で知らせる。
+  useEffect(() => {
+    if (!welcome) writeCook(cook);
+  }, [cook, welcome]);
+  useAlarm(cook?.timers ?? NO_TIMERS);
 
   const commit = useCallback((next: AppState) => {
     stateRef.current = next;
@@ -596,8 +648,11 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     };
   }, []);
 
+  /** 画面を移る。keepTrail：［戻る］で戻る先を、そのまま残す（openOver と goBack だけが使う）。 */
   const navigate = useCallback(
-    (r: Route) => {
+    (r: Route, keepTrail = false) => {
+      if (!keepTrail) trail.current = [];
+      if (routeRef.current === 'passport' && r !== 'passport') setJustNow([]);
       // シートを開くときは、押したボタンを覚えておき、閉じたらそこへフォーカスを戻す。シートから、下のメニューでほかの
       // シートへ移ったときは、そのメニューのボタンに戻す（はじめに押したボタンではなく、今の画面のボタンへ）。
       const from = focusedElement();
@@ -619,6 +674,25 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     [pwa],
   );
 
+  /** ほかの画面の上に開く（［戻る］で、今の画面に戻る。もう開いている途中の画面なら、そこまで戻る）。 */
+  const openOver = (r: OverRoute) => {
+    const cur = routeRef.current;
+    const at = trail.current.indexOf(r);
+    if (at >= 0) trail.current = trail.current.slice(0, at);
+    else if (cur !== r) trail.current = [...trail.current, cur];
+    if (r === 'cook' && cur !== 'cook') {
+      setUnder(cur);
+      cookReturn.current = focusedElement();
+    }
+    navigate(r, true);
+  };
+  /** ［戻る］。戻る先がなければ（この画面の名前で開いたとき）、パスポートと世界の料理は今週の献立へ、料理モードはトークへ。 */
+  const goBack = () => {
+    const to = trail.current[trail.current.length - 1] ?? (routeRef.current === 'cook' ? 'talk' : 'week');
+    trail.current = trail.current.slice(0, -1);
+    navigate(to, true);
+  };
+
   const openAbout = () => {
     // 広い画面では案内が左に出ているので、重ねて開かない（「?」も出ていない）。
     if (wide) return;
@@ -627,7 +701,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     setAboutSeen(true);
   };
 
-  const sheetOpen = isSheet(route);
+  /** 料理モードを開いているか（アプリの上に重なる）。base は、その下（ふだんは今）の画面。 */
+  const cooking = route === 'cook' && !welcome;
+  const base: Route = route === 'cook' ? (under === 'start' ? 'talk' : under) : route;
+  const sheetOpen = isSheet(base);
 
   // トークでは、知らせを上の帯（今日の夕食）のすぐ下に出す。下に出すと、いま押してほしい返事のボタンに重なるため。
   useLayoutEffect(() => {
@@ -645,6 +722,20 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     prevSheetOpen.current = sheetOpen;
     if (was && !sheetOpen && route === 'talk') restoreFocus(sheetReturn, ['.menu [aria-current="page"]']);
   }, [sheetOpen, route]);
+  const prevCooking = useRef(cooking);
+  useEffect(() => {
+    const was = prevCooking.current;
+    prevCooking.current = cooking;
+    if (was && !cooking && route !== 'start') restoreFocus(cookReturn, ['.phone .sheet-title', '.menu [aria-current="page"]']);
+  }, [cooking, route]);
+  // 画面の名前（#cook）で開いたときは、続きか、今日の献立から始める。作る料理がなければ、トークへ。
+  useEffect(() => {
+    if (!cooking || cook) return;
+    const target = defaultCookTarget(state, catalog);
+    const next = target && openCook(null, state, catalog, target);
+    if (next) setCook(next);
+    else navigate('talk');
+  }, [cooking, cook]);
   const prevAboutVisible = useRef(aboutVisible);
   useEffect(() => {
     const was = prevAboutVisible.current;
@@ -688,6 +779,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing) return;
       if (aboutVisible) setAboutOpen(false);
+      else if (isOver(route)) goBack();
       else if (sheetOpen) navigate('talk');
     };
     window.addEventListener('keydown', onKey);
@@ -707,7 +799,16 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const r = applyAction(prev, catalog, action);
     recordSenders(prev, r.state);
     commit(r.state);
-    if (opts.toast && r.replies[0]) showToast(firstLine(r.replies[0].text));
+    if (!noteStamps(prev, r.state) && opts.toast && r.replies[0]) showToast(firstLine(r.replies[0].text));
+  };
+
+  /** 国の料理をはじめて作ったら、料理パスポートのスタンプを知らせる。新しいスタンプがあれば true。 */
+  const noteStamps = (before: AppState, after: AppState): boolean => {
+    const fresh = newStamps(before, after, catalog);
+    if (fresh.length === 0) return false;
+    setJustNow((cur) => [...cur.filter((c) => !fresh.includes(c)), ...fresh]);
+    showToast(stampToast(fresh, after, catalog));
+    return true;
   };
 
   const sendText = async (body: string) => {
@@ -753,6 +854,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const last = r.replies[r.replies.length - 1];
     if (last) setMarks((m) => ({ ...m, [last.id]: reading.source }));
     commit(r.state);
+    noteStamps(prev, r.state);
   };
 
   const advance = () => {
@@ -849,16 +951,16 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const reshopped = !change.regenerate && !!change.reshop;
     if (reshopped) s = { ...s, shopping: buildShoppingLists(s, catalog) };
     commit(s);
-    if (!regenerated) {
+    if (change.toastAfter && !change.keepSafe) {
+      showToast(`${change.toastAfter(s)}${keptText(prev, s)}`);
+    } else if (!regenerated) {
       showToast(reshopped ? `${change.toast}買い物リストも直しました。` : change.toast);
     } else if (change.keepSafe) {
       // トークの返事（エンジンの regenerate_week の keepSafe）と同じ言い方にする。
       const { redone, raku } = redoneDays(prev, s);
       showToast(`${change.toast}${familyRedoText(redone, raku)}`);
     } else {
-      const kept = keptChangedDays(prev, s);
-      const keptText = kept.length > 0 ? `自分で替えた日（${kept.map(formatJa).join('・')}）は、そのままです。` : '';
-      showToast(`${change.toast}献立も作り直しました。${keptText}`);
+      showToast(`${change.toast}献立も作り直しました。${keptText(prev, s)}`);
     }
   };
 
@@ -870,6 +972,9 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     setMarks({});
     setSenderPref(adultsOf(s.household.members)[0]?.id);
     setClock(mode);
+    // 前の家族の料理モードの続きとタイマーは使わない。
+    setCook(null);
+    setJustNow([]);
     // はじめの画面から始めたら、ここから保存する（次に開いたときは、ふだんどおりトークから）。
     setWelcome(false);
     commit(s);
@@ -912,12 +1017,53 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     setShoppingParam(date);
     navigate('shopping');
   };
+
+  /** 料理モードを開く（その日の献立か、献立に入れる前の1品）。同じ日の続きがあれば、続きから。 */
+  const startCook = (target: CookTarget) => {
+    const next = openCook(cook, stateRef.current, catalog, target);
+    if (!next) return;
+    setCook(next);
+    openOver('cook');
+  };
+  /** 料理モードの［作った］：記録して閉じる。はじめての国の料理なら、料理パスポートを開いてスタンプを見せる。 */
+  const finishCook = (date: ISODate) => {
+    const prev = stateRef.current;
+    runAction({ type: 'cooked', date }, { toast: true });
+    setCook((c) => c && { ...c, pages: {}, timers: c.timers.filter((t) => t.date !== date) });
+    if (newStamps(prev, stateRef.current, catalog).length > 0) navigate('passport', true);
+    else goBack();
+  };
+  /** 世界の料理で選んだとおりに、これからの献立を組み直して、はじめの国の料理の日を見せる。world がなければ、やめる。 */
+  const applyWorld = (world: WorldSettings | null) => {
+    const h = stateRef.current.household;
+    const { world: _before, ...rest } = h.settings;
+    changeHousehold(
+      { ...h, settings: world ? { ...rest, world } : rest },
+      { regenerate: true, toast: '世界の料理をやめました。', ...(world ? { toastAfter: worldToast } : {}) },
+    );
+    const first = world ? countryDays(stateRef.current)[0] : undefined;
+    openWeek(first ? weekStartOf(first.date) : null, first?.date ?? null);
+  };
+  /** 料理パスポートですすめた料理を、献立に入れて、その日を見せる。 */
+  const planFromPassport = (dishId: string, date: ISODate) => {
+    runAction({ type: 'plan_dish', dishId }, { toast: true });
+    openWeek(weekStartOf(date), date);
+  };
+  const openTimer = (t: CookTimer) => {
+    if (!cook) return;
+    setCook(goToTimer(cook, t));
+    openOver('cook');
+  };
+
   const cardHandlers = {
     onOpenWeek: (ws: ISODate) => openWeek(ws),
     onOpenShopping: (date: ISODate) => openShopping(date),
+    onOpenRecipe: (date: ISODate) => startCook({ date, dishId: null }),
   };
 
   const busy = pendingText !== null;
+  /** 料理モードの外で、動いているタイマーを、下のメニューの上に出すか。 */
+  const timersBar = !cooking && !!cook && cook.timers.length > 0;
 
   /**
    * リセット（家族と設定）。保存した内容と画面の設定を消す。ふだんはデモの家族で始め直す。ホーム画面に置く版では、
@@ -935,6 +1081,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     epochRef.current += 1;
     setSenders({});
     setMarks({});
+    setCook(null);
+    setJustNow([]);
     setSenderPref(undefined);
     // ホーム画面に置く版は、いつも本物の日付（はじめの画面のあいだも）。
     setClock('calendar');
@@ -974,7 +1122,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
           <UpdateBanner
             // 初回設定のあいだは出さない（［更新する］で読み直すと、入力の途中の内容が消える）。閉じたら出す。
             shown={updateReady && route !== 'start'}
-            inert={aboutVisible}
+            inert={aboutVisible || cooking}
             onUpdate={() => applyUpdate()}
             onLater={() => {
               updateLater.current = true;
@@ -1016,12 +1164,12 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
               plan={state.household.settings.plan}
               busy={busy}
               showHint={!aboutSeen}
-              inert={aboutVisible}
+              inert={aboutVisible || cooking}
               onAdvance={advance}
               onPlanChange={setPlan}
               onHelp={openAbout}
             />
-            <div className="app" data-screen={sheetOpen ? route : 'talk'}>
+            <div className="app" data-screen={sheetOpen ? base : 'talk'} data-timers={timersBar ? 'on' : undefined} inert={cooking}>
               <div className="screens">
                 <div className="talk-layer" inert={sheetOpen || aboutVisible}>
                   <Talk
@@ -1047,7 +1195,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                 </div>
                 {/* 案内を重ねて開いているあいだは、シートにもフォーカスが出ないようにする（display: contents の入れ物）。 */}
                 <div className="sheet-layer" inert={aboutVisible}>
-                  {route === 'week' ? (
+                  {base === 'week' ? (
                     <WeekSheet
                       state={state}
                       catalog={catalog}
@@ -1055,10 +1203,35 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       day={weekDay}
                       onWeekChange={setWeekParam}
                       onAction={(a) => runAction(a, { toast: true })}
+                      onCook={(date) => startCook({ date, dishId: null })}
+                      onOpenWorld={() => openOver('world')}
+                      onOpenPassport={() => openOver('passport')}
                       onBack={() => navigate('talk')}
                     />
                   ) : null}
-                  {route === 'shopping' ? (
+                  {base === 'world' ? (
+                    <WorldSheet
+                      state={state}
+                      catalog={catalog}
+                      onApply={applyWorld}
+                      onStop={() => applyWorld(null)}
+                      onOpenPassport={() => openOver('passport')}
+                      onBack={goBack}
+                    />
+                  ) : null}
+                  {base === 'passport' ? (
+                    <PassportSheet
+                      state={state}
+                      catalog={catalog}
+                      justNow={justNow}
+                      onPlan={planFromPassport}
+                      onOpenDay={(date) => openWeek(weekStartOf(date), date)}
+                      onOpenRecipe={(dishId) => startCook({ date: null, dishId })}
+                      onOpenWorld={() => openOver('world')}
+                      onBack={goBack}
+                    />
+                  ) : null}
+                  {base === 'shopping' ? (
                     <ShoppingSheet
                       state={state}
                       catalog={catalog}
@@ -1069,7 +1242,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       onToast={showToast}
                     />
                   ) : null}
-                  {route === 'household' ? (
+                  {base === 'household' ? (
                     <HouseholdSheet
                       state={state}
                       catalog={catalog}
@@ -1090,6 +1263,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                         epochRef.current += 1;
                         setSenders({});
                         setMarks({});
+                        setCook(null);
+                        setJustNow([]);
                         // 家族ごと入れ替わるので、送る人も読み込んだ家族の最初の大人にする（はじめからの設定と同じ）。
                         setSenderPref(adultsOf(s.household.members)[0]?.id);
                         commit(s);
@@ -1099,14 +1274,18 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       }}
                       onReset={resetAll}
                       onStartOver={() => navigate('start')}
+                      onOpenWorld={() => openOver('world')}
                       onBack={() => navigate('talk')}
                       onToast={showToast}
                     />
                   ) : null}
                 </div>
               </div>
+              {timersBar && cook ? (
+                <CookTimers className="timers--bar" timers={cook.timers} onOpen={openTimer} onStop={(t) => setCook((c) => c && stopTimer(c, t))} />
+              ) : null}
               <Nav
-                current={sheetOpen ? (route as 'week' | 'shopping' | 'household') : 'talk'}
+                current={isOver(base) || base === 'start' ? null : (base satisfies NavScreen)}
                 busy={busy}
                 inert={aboutVisible}
                 onTalk={() => navigate('talk')}
@@ -1139,6 +1318,9 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                 ) : null}
               </div>
             </div>
+            {cooking && cook ? (
+              <CookSheet state={state} catalog={catalog} cook={cook} onChange={setCook} onCooked={finishCook} onClose={goBack} />
+            ) : null}
           </>
         )}
       </main>

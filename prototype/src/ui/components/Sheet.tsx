@@ -28,12 +28,15 @@ export function Sheet({
   title,
   onBack,
   children,
+  footer,
   backLabel = '戻る',
 }: {
   id: string;
   title: string;
   onBack: () => void;
   children: ReactNode;
+  /** いつも下に出しておくボタン（中身を送っても動かない）。 */
+  footer?: ReactNode;
   backLabel?: string;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -52,6 +55,7 @@ export function Sheet({
         </h2>
       </header>
       <div className="sheet-body">{children}</div>
+      {footer ? <footer className="sheet-foot">{footer}</footer> : null}
     </section>
   );
 }

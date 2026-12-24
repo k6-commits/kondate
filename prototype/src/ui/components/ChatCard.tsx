@@ -21,6 +21,8 @@ import { MealDetails, RakuBadge, StatusBadge, statusBadgeShown } from './MealDet
 export interface CardHandlers {
   onOpenWeek: (weekStart: ISODate) => void;
   onOpenShopping: (date: ISODate) => void;
+  /** その日の作り方（料理モード）を開く。 */
+  onOpenRecipe: (date: ISODate) => void;
 }
 
 export function ChatCard({ card, state, catalog, handlers }: { card: Card; state: AppState; catalog: Catalog; handlers: CardHandlers }) {
@@ -28,7 +30,7 @@ export function ChatCard({ card, state, catalog, handlers }: { card: Card; state
     case 'week':
       return <WeekCard weekStart={card.weekStart} state={state} catalog={catalog} handlers={handlers} />;
     case 'meal':
-      return <MealCard date={card.date} state={state} catalog={catalog} />;
+      return <MealCard date={card.date} state={state} catalog={catalog} handlers={handlers} />;
     case 'shopping':
       return <ShoppingCard date={card.date} state={state} catalog={catalog} handlers={handlers} />;
     case 'alternatives':
@@ -109,7 +111,7 @@ function WeekCard({ weekStart, state, catalog, handlers }: { weekStart: ISODate;
   );
 }
 
-function MealCard({ date, state, catalog }: { date: ISODate; state: AppState; catalog: Catalog }) {
+function MealCard({ date, state, catalog, handlers }: { date: ISODate; state: AppState; catalog: Catalog; handlers: CardHandlers }) {
   const meal = state.meals.find((m) => m.date === date);
   return (
     <section className="card" data-card="meal" aria-label={`${formatJa(date)}の夕食`}>
@@ -121,7 +123,8 @@ function MealCard({ date, state, catalog }: { date: ISODate; state: AppState; ca
         {meal && meal.status !== 'planned' && statusBadgeShown(state, meal) ? <StatusBadge meal={meal} /> : null}
       </header>
       {meal ? (
-        <MealDetails state={state} catalog={catalog} meal={meal} />
+        // 過ぎた日のカード（「昨日は作りましたか？」）には、［作り方を見る］を出さない。
+        <MealDetails state={state} catalog={catalog} meal={meal} onCook={date >= state.today ? () => handlers.onOpenRecipe(date) : undefined} />
       ) : (
         <p className="card-empty">この日の献立はありません。</p>
       )}

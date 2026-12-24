@@ -32,6 +32,7 @@ import { isRecord, isText, keptDraft, useDraftText, useKeepDraft } from '../draf
 import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, nextMemberId, normalizeForSearch, planToast } from '../lib';
 import { parseImportedState } from '../storage';
 import type { ClockMode } from '../storage';
+import { worldText } from '../world';
 import { Art, ArtCluster } from './Art';
 import type { MemberDraft } from './Forms';
 import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, isMemberDraft, memberLine } from './Forms';
@@ -74,6 +75,8 @@ export interface HouseholdChange {
    * 夕食の献立はそのままで、買い物リストに足す・外す物だけが変わる。
    */
   reshop?: boolean;
+  /** 作り直したあとの献立を見て決める知らせ（世界の料理：どの日がどの国になったか）。あれば、toast の代わりに出す。 */
+  toastAfter?: (after: AppState) => string;
 }
 
 const MAX_MEMBERS = 6;
@@ -243,6 +246,7 @@ export function HouseholdSheet({
   onImport,
   onReset,
   onStartOver,
+  onOpenWorld,
   onBack,
   onToast,
 }: {
@@ -264,6 +268,8 @@ export function HouseholdSheet({
   onImport: (state: AppState) => string | null | void;
   onReset: () => void;
   onStartOver: () => void;
+  /** 世界の料理（国をえらぶ画面）を開く。 */
+  onOpenWorld: () => void;
   onBack: () => void;
   onToast: (text: string) => void;
 }) {
@@ -510,13 +516,21 @@ export function HouseholdSheet({
           好み
         </BlockTitle>
         <p className="field-note">国の料理と辛さの好みです。変えると、今週の献立を作り直します。</p>
+        <button type="button" className="link-row" onClick={onOpenWorld}>
+          <Art name="tortilla" size={40} />
+          <span className="link-text">
+            <span className="link-name">世界の料理</span>
+            <span className="link-note">{worldText(settings) ?? '食べたい国をえらんで、献立を組みます'}</span>
+          </span>
+          <Icon name="open" size={18} />
+        </button>
         <p className="setting-name">国の料理</p>
         <CuisineRows
           idPrefix="st"
           value={cuisinesOf(settings)}
           onChange={(genre, level) =>
             setSettings(
-              // 1つ変えたら、7つの国をすべて書く（画面に出ている選び方のまま。書いたあとは、世界の料理も選び方どおりに入る）。
+              // 1つ変えたら、すべての国を書く（画面に出ている選び方のまま。書いたあとは、世界の料理も選び方どおりに入る）。
               { cuisines: { ...cuisinesOf(settings), [genre]: level } },
               regen(`${CUISINE_LABEL[genre]}を「${CUISINE_LEVEL_LABEL[level]}」にしました。`),
             )

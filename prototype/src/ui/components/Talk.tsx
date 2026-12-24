@@ -406,7 +406,13 @@ export function Talk(props: TalkProps) {
           <span className="talk-count num">家族{members}人・きめとく</span>
         </header>
       )}
-      <TodayStrip state={state} catalog={catalog} onOpenDay={props.onOpenDay} onOpenShopping={props.cardHandlers.onOpenShopping} />
+      <TodayStrip
+        state={state}
+        catalog={catalog}
+        onOpenDay={props.onOpenDay}
+        onOpenShopping={props.cardHandlers.onOpenShopping}
+        onCook={props.cardHandlers.onOpenRecipe}
+      />
       <div className="log" ref={logRef} role="log" aria-label="トーク">
         <div className="log-inner" ref={innerRef}>
           {rows}

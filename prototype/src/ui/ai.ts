@@ -570,7 +570,7 @@ export function buildAiInstruction(maskedText: string, state: AppState, catalog:
     '',
     '# 命令の種類（type）',
     '- show_week：今週の献立を見たい',
-    '- show_today：今日（またはある1日）の夕食を知りたい（date は任意。今日以外の日なら入れる。「明日の夕飯なに？」→ 明日）',
+    '- show_today：今日（またはある1日）の夕食を知りたい（date は任意。今日以外の日なら入れる。「明日の夕飯なに？」→ 明日）。作り方・レシピ・材料を知りたいときも（「麻婆豆腐の作り方」のように料理で聞かれたら dishId）',
     '- show_shopping：買い物リストを見たい（date は任意。ある日の買い物なら入れる。「明日何買えばいい？」→ 明日）',
     '- today_impossible：今日は作れない、疲れた、ラクしたい（今日の分）。人を書かない「今日はいらない」は today_impossible にしない',
     '- want_alternatives：その日の料理を別のにしたい（date は任意。「キーマカレー飽きた」のように料理で指したら dishId）',
@@ -618,9 +618,11 @@ export function toParsedCommands(raw: unknown): ParsedCommand[] {
     switch (type) {
       case 'show_today':
       case 'show_shopping': {
-        // 日付があれば、その日の献立・買い物（「明日の夕飯なに？」）。日付の検証は validateCommands で行う（今日なら外す）。
+        // 日付があれば、その日の献立・買い物（「明日の夕飯なに？」）。料理で聞かれたら、その料理の日（「麻婆豆腐の作り方」）。
+        // 日付と料理の検証は validateCommands で行う（今日なら外す）。
         const date = str(item.date);
-        out.push(date ? { type, date } : { type });
+        const dishId = type === 'show_today' ? str(item.dishId) : undefined;
+        out.push({ type, ...(date ? { date } : {}), ...(dishId ? { dishId } : {}) });
         break;
       }
       case 'show_week':

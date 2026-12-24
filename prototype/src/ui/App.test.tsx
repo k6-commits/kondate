@@ -324,7 +324,7 @@ describe('有料版の反応', () => {
     const push = bots.filter((m) => m.querySelector('.tag--push') && within(m).queryByRole('button', { name: '別のに' })).at(-1) as HTMLElement;
     const names = (el: HTMLElement) => within(el).getAllByRole('button').map((b) => b.textContent);
     expect(names(ask)).toEqual(['11/9(月) 作った', '11/9(月) 作らなかった']);
-    expect(names(push)).toEqual(['作った', '別のに', '今日は無理']);
+    expect(names(push)).toEqual(['作り方を見る', '作った', '別のに', '今日は無理']);
     // 日付のない［作った］は今日（11/10）の分
     fireEvent.click(within(push).getByRole('button', { name: '作った' }));
     expect(saved().meals.find((m) => m.date === '2026-11-10')?.status).toBe('cooked');

@@ -8,6 +8,12 @@ import type { ClockMode } from '../storage';
 import { aiStatusText } from './HouseholdSheet';
 import { Icon } from './Icon';
 
+/** 世界の料理と作り方の案内（どちらの版にも出す）。 */
+const NEW_THESE: { action: string; result: string }[] = [
+  { action: '献立の［作り方を見る］を押す', result: '大きな字の手順が、1つずつ出ます。タイマーつきです。' },
+  { action: '今週の献立の［世界の料理］を押す', result: '国をえらぶと、その国の料理の日が入ります。作ると、料理パスポートのスタンプが増えます。' },
+];
+
 /**
  * 試してほしいこと。文は、デモの家族での実際の返事に合わせる（エンジンの動きが変わったら直す）。
  * 本物の日付で進める（試用）ときは［翌日へ進む］がないので、日付を進める2つは「次の日」の言い方にする。
@@ -21,6 +27,7 @@ function tryThese(clock: ClockMode): { action: string; result: string }[] {
     { action: '「水曜は夫が飲み会」と送る', result: '水曜の人数が減り、買い物リストの量も直ります。' },
     { action: calendar ? '次の日に［作った］→ ◎○△' : '［翌日へ進む］→［作った］→ ◎○△', result: '家族の反応が、次の週の献立に効きます。' },
     { action: '買い物リストでチェックする', result: '買った物は在庫として覚えます。' },
+    ...NEW_THESE,
     { action: calendar ? '有料に切り替えて、次の日を待つ' : '有料に切り替えて［翌日へ進む］', result: '「今日はこれ」などの配信のメッセージが届きます。' },
   ];
 }
@@ -34,6 +41,7 @@ export const USE_THESE: { action: string; result: string }[] = [
   { action: '「明日飲み会」と書く', result: '送った人の分を減らし、買い物リストも直します。' },
   { action: '「鶏むねが安い」と書く', result: '鶏むねを使う料理に替える案が、［替える］［そのまま］つきで出ます。' },
   { action: '作ったら［作った］→ ◎○△', result: '家族の反応が、次の週の献立に効きます。' },
+  ...NEW_THESE,
   { action: '買い物リストでチェックする', result: '買った物は在庫として覚えます。' },
 ];
 

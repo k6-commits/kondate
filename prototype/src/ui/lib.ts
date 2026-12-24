@@ -171,6 +171,21 @@ export function nobodyEats(state: AppState, meal: PlannedMeal): boolean {
   return eatersOf(state, meal).length === 0;
 }
 
+/**
+ * その献立に、見せられる作り方があるか。みんな外で食べる日・料理のない日・作り方のない料理（自由に書いた定番）だけの日には、
+ * ［作り方］を出さない。
+ */
+export function hasRecipe(state: AppState, catalog: Catalog, meal: PlannedMeal): boolean {
+  return !nobodyEats(state, meal) && meal.dishIds.some((id) => (catalog.recipes.get(id)?.length ?? 0) > 0);
+}
+
+/** トークの上の帯に出す献立：今日の夕食。今日の献立がなければ、次の夕食（どちらもなければ null）。 */
+export function stripMeal(state: AppState): PlannedMeal | null {
+  let next: PlannedMeal | null = null;
+  for (const m of state.meals) if (m.date >= state.today && (!next || m.date < next.date)) next = m;
+  return next;
+}
+
 /** その日の献立が「家で食べる人がいない日」か（献立がなければ false）。 */
 export function nobodyEatsOn(state: AppState, date: ISODate): boolean {
   const meal = state.meals.find((m) => m.date === date);
