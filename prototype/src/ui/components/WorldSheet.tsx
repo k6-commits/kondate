@@ -3,7 +3,9 @@
 import { useMemo, useState } from 'react';
 import type { AppState, Catalog, CountryId, WorldDays, WorldSettings } from '../../engine';
 import { DEFAULT_WORLD, WORLD_DAYS, worldOf } from '../../engine';
+import { checkSettingsExtras } from '../../engine/settings';
 import { dishArt } from '../art';
+import { keptDraft, useKeepDraft } from '../drafts';
 import { cls } from '../lib';
 import { countryChoices, fewDishesNote, shortDishName, worldText } from '../world';
 import type { CountryChoice } from '../world';
@@ -17,6 +19,9 @@ const SHOPS: readonly { value: WorldSettings['access']; label: string; parts: re
   { value: 'near', label: '近所のスーパーだけ', parts: ['近所の', 'スーパーだけ'] },
   { value: 'large', label: '大きめの店も', parts: ['大きめの', '店も'] },
 ];
+
+/** 選びかけの形を確かめる（設定の「世界の料理」と同じ形）。 */
+const isWorldPick = (v: unknown): v is WorldSettings => v !== undefined && checkSettingsExtras({ world: v }) === null;
 
 /** 「大きめの店も」にすると増える料理の言い方（名前は3つまで）。 */
 function moreText(choices: readonly CountryChoice[]): string {
@@ -43,11 +48,11 @@ export function WorldSheet({
   onBack: () => void;
 }) {
   const settings = state.household.settings;
-  const using = worldOf(settings);
-  const first = using ?? DEFAULT_WORLD;
+  const [first] = useState(() => keptDraft('world', isWorldPick) ?? worldOf(settings) ?? DEFAULT_WORLD);
   const [countries, setCountries] = useState<CountryId[]>(() => [...first.countries]);
   const [days, setDays] = useState<WorldDays>(first.days);
   const [access, setAccess] = useState<WorldSettings['access']>(first.access);
+  useKeepDraft('world', useMemo((): WorldSettings => ({ countries, days, access }), [countries, days, access]));
   // 選んでいるあいだ、家族は変わらない（国の札の数え直しは、開いたときと、記録が変わったときだけ）。
   const choices = useMemo(() => countryChoices(state, catalog), [state, catalog]);
   const counts = choices.map((c) => ({ country: c.country, count: c[access].length }));

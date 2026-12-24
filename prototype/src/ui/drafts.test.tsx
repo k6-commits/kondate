@@ -307,3 +307,39 @@ describe('家族と設定の書きかけ', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('読み込み').value).toBe('');
   });
 });
+
+describe('世界の料理の選びかけ', () => {
+  const land = (name: string) => [...document.querySelectorAll('.land')].find((e) => e.querySelector('.land-name')?.textContent === name) as HTMLElement;
+  const chosen = () => [...document.querySelectorAll('.land.is-on .land-name')].map((e) => e.textContent);
+  const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
+  const saved = () => (JSON.parse(window.localStorage.getItem(STORAGE_KEY) as string) as AppState).household.settings.world;
+
+  it('選びかけの国・日の数・お店が戻る。献立を組むまで、設定は変わらない', () => {
+    openAt('#world');
+    const host = begin();
+    fireEvent.click(land('韓国'));
+    fireEvent.click(land('インド'));
+    fireEvent.click(radio('週に2日'));
+    fireEvent.click(radio('大きめの店も'));
+    swap(host);
+    expect(chosen()).toEqual(['韓国', 'インド']);
+    expect(radio('週に2日').checked).toBe(true);
+    expect(radio('大きめの店も').checked).toBe(true);
+    expect(saved()).toBeUndefined();
+    press('この国で献立を組む');
+    expect(saved()).toEqual({ countries: ['kr', 'in'], days: 2, access: 'large' });
+  });
+
+  it('形が違う選びかけは使わない。閉じた画面の選びかけは、開き直しても戻さない', () => {
+    openAt('#world');
+    let host = begin();
+    fireEvent.click(land('韓国'));
+    host = swap(host, (s) => ({ ...s, drafts: { ...s.drafts, world: { countries: ['fr'], days: 2, access: 'near' } } }));
+    expect(chosen()).toEqual(['おまかせ']);
+    fireEvent.click(land('韓国'));
+    host = swap(host);
+    expect(chosen()).toEqual(['韓国']);
+    press('戻る');
+    expect(host.take().drafts).not.toHaveProperty('world');
+  });
+});
