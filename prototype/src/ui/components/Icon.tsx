@@ -23,7 +23,8 @@ export type IconName =
   | 'trash'
   | 'snow'
   | 'search'
-  | 'share';
+  | 'share'
+  | 'swap';
 
 const PATHS: Record<IconName, ReactNode> = {
   week: (
@@ -100,6 +101,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M8.5 10.5h-2A1.5 1.5 0 0 0 5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7a1.5 1.5 0 0 0-1.5-1.5h-2" />
     </>
   ),
+  swap: <path d="M4.5 8.5H19M15.5 5 19 8.5 15.5 12M19.5 15.5H5M8.5 12 5 15.5 8.5 19" />,
 };
 
 export function Icon({ name, size = 20, label }: { name: IconName; size?: number; label?: string }) {
@@ -121,6 +123,15 @@ export function Icon({ name, size = 20, label }: { name: IconName; size?: number
     >
       {PATHS[name]}
     </svg>
+  );
+}
+
+/** 選んだ札の、右上のしるし。 */
+export function Tick() {
+  return (
+    <span className="tick">
+      <Icon name="check" size={15} />
+    </span>
   );
 }
 

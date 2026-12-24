@@ -155,7 +155,7 @@ export function RadioSeg<T extends string | number>({
   name: string;
   label?: string;
   labelledBy?: string;
-  options: readonly { value: T; label: string; parts?: readonly string[] }[];
+  options: readonly { value: T; label: string; parts?: readonly string[]; disabled?: boolean }[];
   value: T | null;
   onChange: (next: T) => void;
   even?: boolean;
@@ -171,7 +171,7 @@ export function RadioSeg<T extends string | number>({
         const on = o.value === value;
         return (
           <label key={String(o.value)} className={cls('seg-opt', on && 'is-on')}>
-            <input type="radio" name={name} value={String(o.value)} checked={on} onChange={() => onChange(o.value)} />
+            <input type="radio" name={name} value={String(o.value)} checked={on} disabled={o.disabled} onChange={() => onChange(o.value)} />
             <span>
               {(o.parts ?? [o.label]).map((part, i) => (
                 <Fragment key={i}>

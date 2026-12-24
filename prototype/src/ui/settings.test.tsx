@@ -12,8 +12,10 @@ import {
   createInitialState,
   extrasOn,
   listCost,
+  cookTimeOf,
   roundYen,
   weekCost,
+  withCookTime,
   yenText,
 } from '../engine';
 import { DISHES, INGREDIENTS, MONDAY, demoInput, makeCatalog } from '../engine/__fixtures__/catalog';
@@ -27,12 +29,10 @@ import {
   BUDGET_ERROR,
   CostMeter,
   SPICE_OPTIONS,
-  cookTimeOf,
   cuisineSummary,
   mealsSummary,
   parseYen,
   shoppingSummary,
-  withCookTime,
 } from './components/SettingsFields';
 import { WeekSheet, extraLine } from './components/WeekSheet';
 
@@ -628,6 +628,7 @@ describe('今週の献立：夕食のほかの食事と、食費の目安', () =
     onWeekChange: noop,
     onAction: noop,
     onCook: noop,
+    onOpenOsusume: noop,
     onOpenWorld: noop,
     onOpenPassport: noop,
     onBack: noop,

@@ -67,6 +67,7 @@ export {
   WORLD_DAYS,
   breakfastStyleOf,
   budgetOf,
+  cookTimeOf,
   cuisineLevel,
   cuisinesOf,
   daysPerTrip,
@@ -76,6 +77,8 @@ export {
   paceOf,
   paceWeekdays,
   spiceOf,
+  withCookTime,
+  withDinnerWeekdays,
   withinAccess,
   worldOf,
 } from './settings';
@@ -106,6 +109,63 @@ export { dishAccess } from './context';
  */
 export { amountText, recipeFor, recipeOfDish, recipesOfMeal } from './recipe';
 export type { CookingRecipe, CookingStep, RecipeAmount } from './recipe';
+/**
+ * 今週のおすすめ：1週間の案を3つ（世界めぐり・節約・早く作れる）作り、家族は1つ選ぶ。案を決めるまで、state は変わらない。
+ * osusumeWeeks(state, weekdays?) / defaultOsusumeWish(state) — 決められる週（今週の残り・来週）と、はじめに入れておく希望。
+ * useUpChoices(state, catalog, wish) — 「使い切りたい物」の選択肢。osusumeKeptDates(…) — 残せる「自分で決めた日」。
+ * osusumePlans(state, catalog, wish, opts?): { plans, misses } — 3つの案（アレルギー・予算を確かめたものだけ）と、出せなかった案（足りない額）。
+ * osusumeOptions(…, plan, date) / swapOsusumeDay(…, plan, date, dishIds) — 1日だけ替える。
+ * askOsusume(state, catalog, wish, plan, text): OsusumeAnswer — 書いてもらった希望（「もっとさっぱり」「魚を増やして」）で直す。
+ * checkOsusumePlan(…): string | null — 案を、今の家族と献立で確かめる。decideOsusume(…): OsusumeDecision — 案に決めて、献立・買い物・設定に入れる。
+ * osusumeState(…) — 案を入れた状態（絵や時間を出すため。保存しない）。osusumeStoreCost(…) — パックで買うときの合計の目安。
+ */
+export {
+  OSUSUME_THEMES,
+  checkOsusumePlan,
+  decideOsusume,
+  defaultOsusumeWish,
+  osusumeKeptDates,
+  osusumeMemory,
+  osusumeOptions,
+  osusumePlans,
+  osusumeState,
+  osusumeStoreCost,
+  osusumeWeeks,
+  swapOsusumeDay,
+  titleOf as osusumeTitle,
+  useUpChoices,
+} from './osusume';
+export type {
+  OsusumeDecision,
+  OsusumeMiss,
+  OsusumeOptions,
+  OsusumePlan,
+  OsusumeResult,
+  OsusumeWeek,
+  OsusumeWish,
+  UseUpChoice,
+} from './osusume';
+export { ASK_EXAMPLES, askOsusume } from './osusume-ask';
+export type { OsusumeAnswer } from './osusume-ask';
+/**
+ * 今週のおすすめを AI に選んでもらう（名前・アレルギーは送らない。サーバーと、デモ版の画面で使う）。
+ * osusumeAiRequest(state, catalog, wish, rules, opts?) / osusumeAskRequest(state, catalog, wish, plan, text, mask) — 送る内容。
+ * osusumeAiPrompt(req, catalog): { system, user } — AI に渡す文。readOsusumePlans / readOsusumeChanges(value, req, catalog) — 答えの読み方。
+ * osusumeAiPlans(state, catalog, wish, rules, answer, opts?): OsusumeResult — 答えから作った3つの案（確かめたものだけ。だめなら計算の案）。
+ * askOsusumeWithAi(state, catalog, wish, plan, text, answer): OsusumeAnswer — 答えで直した案。
+ */
+export {
+  OSUSUME_LIMITS,
+  OSUSUME_TEXT_MAX,
+  askOsusumeWithAi,
+  osusumeAiPlans,
+  osusumeAiPrompt,
+  osusumeAiRequest,
+  osusumeAskRequest,
+  readOsusumeChanges,
+  readOsusumePlans,
+} from './osusume-ai';
+export type { OsusumeAiChanges, OsusumeAiPlans, OsusumeAiRequest } from './osusume-ai';
 /** 夕食のほかの食事（朝ごはん・お弁当・お昼）。 */
 export { EXTRA_SLOT_LABEL, extraSlotsOf, extrasOn } from './extras';
 export type { ExtraMeal, ExtraSlot } from './extras';

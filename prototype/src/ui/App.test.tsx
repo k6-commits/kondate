@@ -4,6 +4,7 @@ import type { AppState, ChatMessage } from '../engine';
 import { AISLE_ORDER, advanceDay, applyAction, createInitialState, handleUserText, householdNotices } from '../engine';
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { App, ROUTES, WIDE_QUERY } from './App';
+import { OSUSUME_AI_PRIVACY_TEXT } from './ai';
 import { STORAGE_KEY, UI_STORAGE_KEY } from './storage';
 import { supersededCards } from './components/Talk';
 
@@ -117,7 +118,7 @@ describe('はじめの表示', () => {
 
   it('画面の名前（ハッシュ）に claude.ai が使う名前を使わない', () => {
     for (const r of ROUTES) {
-      expect(r).toMatch(/^[a-z]+$/);
+      expect(r).toMatch(/^[a-z]+(-[a-z]+)*$/);
       expect(r).not.toMatch(/^(settings|sidebar|customize|upgrade|downloads|comment-)/);
     }
   });
@@ -815,7 +816,7 @@ describe('トークの古いカード', () => {
   });
 });
 
-describe('AI の読み取りの文', () => {
+describe('AI の説明の文', () => {
   it('AI につながっていないときに「いつも AI」を選ぶと、ルールで読み取ると知らせる', async () => {
     render(<App todayFn={todayFn} />);
     fireEvent.click(within(menu()).getByRole('button', { name: '家族と設定' }));
@@ -823,7 +824,7 @@ describe('AI の読み取りの文', () => {
     fireEvent.click(screen.getByLabelText(/いつも AI/));
     expect(screen.getByRole('status').textContent).toBe('今は AI につながっていないので、ルールで読み取ります。');
     fireEvent.click(screen.getByLabelText(/使わない/));
-    expect(screen.getByRole('status').textContent).toBe('AI を使わずに読み取ります。');
+    expect(screen.getByRole('status').textContent).toBe('AI を使わずに進めます。');
   });
 
   it('案内の AI の説明は、設定（おまかせ・いつも AI・使わない）に合わせて変わる', () => {
@@ -832,9 +833,11 @@ describe('AI の読み取りの文', () => {
     expect(aboutAi()).toContain('ルールで読めない書き込みだけ Claude に');
     fireEvent.click(within(menu()).getByRole('button', { name: '家族と設定' }));
     fireEvent.click(screen.getByLabelText(/使わない/));
-    expect(aboutAi()).toContain('AI を使わずにルールだけで読み取ります');
+    expect(aboutAi()).toContain('AI は使いません。書き込みはルールだけで読み取り');
+    expect(document.querySelector('.about-col')?.textContent).not.toContain(OSUSUME_AI_PRIVACY_TEXT);
     fireEvent.click(screen.getByLabelText(/いつも AI/));
     expect(aboutAi()).toContain('毎回 Claude に読み取りを頼みます');
+    expect(document.querySelector('.about-col')?.textContent).toContain(OSUSUME_AI_PRIVACY_TEXT);
   });
 
   it('案内の「鶏むねが安い」の説明は、鶏肉の日がないとき（デモの週）の動きも書く', () => {

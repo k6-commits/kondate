@@ -1,15 +1,26 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { advanceDay, createInitialState, handleUserText } from '../engine';
+import {
+  advanceDay,
+  createInitialState,
+  defaultOsusumeWish,
+  handleUserText,
+  osusumeAiRequest,
+  osusumeAskRequest,
+  osusumePlans,
+  readOsusumePlans,
+} from '../engine';
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import type { AppState } from '../engine';
 import type { ParsedCommand } from '../engine';
 import {
   AiReader,
+  PWA_OSUSUME_API,
   PWA_PARSE_API,
   RULES_UNREAD_REPLY,
   SESSION_EXPIRED_NOTICE,
   SMALL_TALK_REPLIES,
+  SUGGEST_TIMEOUT_MS,
   buildAiInstruction,
   checkMemberRefs,
   dateTable,
@@ -41,7 +52,7 @@ function demo() {
   return createInitialState(DEMO_ONBOARDING, defaultCatalog, MONDAY);
 }
 
-type JsonFn = (input: string, options?: { modelTier?: string }) => Promise<unknown>;
+type JsonFn = (input: string, options?: { modelTier?: string; signal?: AbortSignal }) => Promise<unknown>;
 
 function mockClaude(json: JsonFn) {
   const jsonMock = vi.fn(json);
@@ -589,6 +600,169 @@ describe('AiReader：サーバーに使えるかを聞く（ホーム画面に�
         vi.unstubAllGlobals();
       }
     }
+  });
+});
+
+describe('AiReader：今週のおすすめを頼む', () => {
+  const state = demo();
+  const wish = defaultOsusumeWish(state);
+  const rules = osusumePlans(state, defaultCatalog, wish);
+  const plansReq = osusumeAiRequest(state, defaultCatalog, wish, rules)!;
+  const askReq = osusumeAskRequest(state, defaultCatalog, wish, rules.plans[0], 'ママの好きそうな感じで', (t) => maskNames(t, state.household.members))!;
+  const good = { plans: plansReq.themes.map((theme) => ({ theme, dishes: plansReq.dishes.slice(0, 9), reason: '家にある物で作れます' })) };
+
+  async function claude(json: JsonFn) {
+    const mock = mockClaude(json);
+    const reader = new AiReader({ parseApi: undefined });
+    reader.start();
+    await waitFor(() => expect(reader.status).toBe('claude'));
+    return { reader, ...mock };
+  }
+
+  /** ホーム画面に置く版の読み手。返事は post で決める（GET は、使えると答える）。 */
+  async function pwaReader(post: (url: string, init: RequestInit) => Promise<Response>, llm = true) {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) =>
+      init.method === 'GET' ? new Response(JSON.stringify({ ok: true, llm })) : post(url, init),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const reader = new AiReader({ parseApi: PWA_PARSE_API, osusumeApi: PWA_OSUSUME_API, probe: true, host: () => undefined });
+    reader.start();
+    await vi.waitFor(() => expect(reader.status).toBe(llm ? 'server' : 'none'));
+    return { reader, fetchMock };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('Claude には、説明と家族の希望をつなげて1回だけ頼む。家族の名前は送らない', async () => {
+    const { reader, json } = await claude(async () => good);
+    expect(reader.canSuggest).toBe(true);
+    const got = await reader.suggest(plansReq, defaultCatalog);
+    expect(got).toEqual({ answer: good });
+    expect(readOsusumePlans((got as { answer: unknown }).answer, plansReq, defaultCatalog)?.plans.length).toBe(plansReq.themes.length);
+    await reader.suggest(askReq, defaultCatalog);
+    expect(json).toHaveBeenCalledTimes(2);
+    for (const [input, options] of json.mock.calls) {
+      expect(options?.modelTier).toBe('default');
+      expect(input).toContain('次の形の JSON だけを返します');
+      for (const m of state.household.members) expect(input).not.toContain(m.nickname);
+    }
+    expect(json.mock.calls[1][0]).toContain('<message>member_');
+  });
+
+  it('頼めなかったわけを返す。使えなくなる失敗のときだけ、この表示中は止める', async () => {
+    let code = 'rate_limited';
+    const { reader } = await claude(async () => {
+      throw { code, message: 'x' };
+    });
+    for (const [c, miss] of [
+      ['rate_limited', 'limited'],
+      ['session_expired', 'expired'],
+      ['refused', 'none'],
+      ['invalid_json', 'none'],
+      ['cancelled', 'cancelled'],
+    ]) {
+      code = c;
+      expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss });
+      expect(reader.status).toBe('claude');
+    }
+    code = 'not_granted';
+    expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss: 'blocked' });
+    expect(reader.status).toBe('blocked');
+    expect(reader.canSuggest).toBe(false);
+    expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss: 'none' });
+  });
+
+  it('おすすめでログイン切れになっても、書き込みの読み取りでは、また1回知らせる', async () => {
+    const { reader } = await claude(async () => {
+      throw { code: 'session_expired', message: 'x' };
+    });
+    expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss: 'expired' });
+    expect((await reader.read('うーん', state, defaultCatalog)).notice).toBe(SESSION_EXPIRED_NOTICE);
+  });
+
+  it('待つのをやめたら cancelled。signal を Claude に渡し、もう止めてあれば頼まない', async () => {
+    const { reader, json } = await claude(
+      (_input, options) =>
+        new Promise((_, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(new DOMException('stop', 'AbortError')));
+        }),
+    );
+    const ctl = new AbortController();
+    const waiting = reader.suggest(plansReq, defaultCatalog, ctl.signal);
+    ctl.abort();
+    expect(await waiting).toEqual({ miss: 'cancelled' });
+    expect(json).toHaveBeenCalledTimes(1);
+    expect(await reader.suggest(plansReq, defaultCatalog, ctl.signal)).toEqual({ miss: 'cancelled' });
+    expect(json).toHaveBeenCalledTimes(1);
+  });
+
+  it('ホーム画面に置く版は /api/osusume に、決まった形だけを送る（名前・アレルギーは入らない）', async () => {
+    const { reader, fetchMock } = await pwaReader(async () => new Response(JSON.stringify(good)));
+    expect(reader.canSuggest).toBe(true);
+    expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ answer: good });
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('./api/osusume');
+    expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } });
+    expect(JSON.parse(init.body as string)).toEqual(plansReq);
+    for (const m of state.household.members) expect(init.body as string).not.toContain(m.nickname);
+    expect(init.body as string).not.toMatch(/exclusions|allergen/);
+  });
+
+  it('サーバーの断りと、届かないとき', async () => {
+    let reply: () => Promise<Response> = async () => new Response('{}', { status: 429 });
+    const { reader } = await pwaReader(() => reply());
+    expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss: 'limited' });
+    for (const r of [
+      async () => new Response('{"error":"no_answer"}', { status: 502 }),
+      async () => new Response('<!doctype html>', { status: 200 }),
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ]) {
+      reply = r;
+      expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss: 'none' });
+    }
+    expect(reader.canSuggest).toBe(true);
+  });
+
+  it('サーバーの返事が遅すぎるときは切り上げ、待つのをやめたら cancelled', async () => {
+    const { reader } = await pwaReader(
+      (_url, init) =>
+        new Promise((_, reject) => {
+          init.signal!.addEventListener('abort', () => reject(new DOMException('stop', 'AbortError')));
+        }),
+    );
+    vi.useFakeTimers();
+    const late = reader.suggest(plansReq, defaultCatalog);
+    await vi.advanceTimersByTimeAsync(SUGGEST_TIMEOUT_MS + 1);
+    expect(await late).toEqual({ miss: 'none' });
+    const ctl = new AbortController();
+    const stopped = reader.suggest(plansReq, defaultCatalog, ctl.signal);
+    ctl.abort();
+    expect(await stopped).toEqual({ miss: 'cancelled' });
+  });
+
+  it('鍵がなければ頼めない。もう一度聞いて、鍵が入っていれば頼める', async () => {
+    const { reader, fetchMock } = await pwaReader(async () => new Response('{}'), false);
+    expect(reader.canSuggest).toBe(false);
+    expect(await reader.suggest(plansReq, defaultCatalog)).toEqual({ miss: 'none' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true, llm: true })));
+    reader.recheck();
+    await vi.waitFor(() => expect(reader.canSuggest).toBe(true));
+    // もう使えるとわかっていれば、聞き直さない
+    reader.recheck();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('開発用のサーバー（読み取りだけ）では、頼まない', async () => {
+    const reader = new AiReader({ parseApi: 'http://localhost:8787/api/parse', host: () => undefined });
+    reader.start();
+    expect(reader.status).toBe('server');
+    expect(reader.canSuggest).toBe(false);
   });
 });
 

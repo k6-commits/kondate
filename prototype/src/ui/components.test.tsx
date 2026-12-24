@@ -233,6 +233,7 @@ describe('UI-4：古い週のカードの［献立を開く］', () => {
         onWeekChange={() => {}}
         onAction={() => {}}
         onCook={() => {}}
+        onOpenOsusume={() => {}}
         onOpenWorld={() => {}}
         onOpenPassport={() => {}}
         onBack={() => {}}
@@ -895,6 +896,7 @@ describe('U1：みんな外で食べる日は「夕食なし」と出し、量�
       onWeekChange: () => {},
       onAction: () => {},
       onCook: () => {},
+      onOpenOsusume: () => {},
       onOpenWorld: () => {},
       onOpenPassport: () => {},
       onBack: () => {},

@@ -126,6 +126,37 @@ export function budgetOf(settings: Pick<HouseholdSettings, 'weeklyBudget'>): num
 export const BUDGET_STEPS: readonly number[] = [5000, 7000, 10000, 13000, 16000, 20000, 25000];
 
 // ---------------------------------------------------------------------------
+// 作る時間（曜日ごとの上限）
+// ---------------------------------------------------------------------------
+
+/** 献立を作る曜日の調理時間の上限が、どの曜日も同じなら、その分（0 はこだわらない）。曜日で違えば null。 */
+export function cookTimeOf(settings: Pick<HouseholdSettings, 'dinnerWeekdays' | 'maxMinutes'>): number | null {
+  const values = settings.dinnerWeekdays.map((w) => settings.maxMinutes[w] ?? 0);
+  if (values.length === 0) return 0;
+  return values.every((v) => v === values[0]) ? values[0] : null;
+}
+
+/** すべての献立の曜日に同じ上限を当てる（0 は、こだわらない＝上限なし）。 */
+export function withCookTime(dinnerWeekdays: readonly Weekday[], minutes: number): Partial<Record<Weekday, number>> {
+  if (minutes <= 0) return {};
+  const out: Partial<Record<Weekday, number>> = {};
+  for (const w of dinnerWeekdays) out[w] = minutes;
+  return out;
+}
+
+/**
+ * 献立を作る曜日を変えたときの設定。どの曜日も同じ調理時間にしていたら、足した曜日にも同じ時間を当てる（曜日ごとに違う時間に
+ * ならないように）。買い物を「毎日」にしていたら、買い物の曜日も献立の曜日に合わせる。
+ */
+export function withDinnerWeekdays(settings: HouseholdSettings, dinnerWeekdays: Weekday[]): HouseholdSettings {
+  const next: HouseholdSettings = { ...settings, dinnerWeekdays };
+  const time = cookTimeOf(settings);
+  if (time !== null && time > 0) next.maxMinutes = withCookTime(dinnerWeekdays, time);
+  if (paceOf(settings.shoppingWeekdays, settings.dinnerWeekdays) === 'daily') next.shoppingWeekdays = paceWeekdays('daily', dinnerWeekdays);
+  return next;
+}
+
+// ---------------------------------------------------------------------------
 // 国をえらぶ（世界の料理の日）
 // ---------------------------------------------------------------------------
 

@@ -11,7 +11,7 @@ import { countryChoices, fewDishesNote, shortDishName, worldText } from '../worl
 import type { CountryChoice } from '../world';
 import { Art, ArtCluster } from './Art';
 import { RadioSeg } from './Forms';
-import { Icon } from './Icon';
+import { Icon, Tick } from './Icon';
 import { NameText } from './NameText';
 import { Sheet } from './Sheet';
 
@@ -183,14 +183,5 @@ export function WorldSheet({
         </div>
       ) : null}
     </Sheet>
-  );
-}
-
-/** 選んだ札の、右上のしるし。 */
-function Tick() {
-  return (
-    <span className="tick">
-      <Icon name="check" size={15} />
-    </span>
   );
 }

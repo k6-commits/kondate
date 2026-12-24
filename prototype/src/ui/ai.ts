@@ -1,10 +1,11 @@
-// AI での読み取り。ふだんはエンジンのルールベース（parseMessage）で読み、必要なときだけ AI に頼む。
+// AI での読み取りと、「今週のおすすめ」の料理選び。ふだんはエンジンのルールベース（parseMessage）と計算（osusumePlans）で足り、
+// 必要なときだけ AI に頼む。
 //   1. claude.ai の Artifact の中：window.claude.use('sample') の sample.json（利用者の Claude の利用枠を使う）
-//   2. 開発時：VITE_PARSE_API のサーバー（POST /api/parse）
-//   3. どちらもなければルールだけ
+//   2. ホーム画面に置く版：Netlify の関数（/api/parse と /api/osusume）。開発時：VITE_PARSE_API のサーバー（読み取りだけ）
+//   3. どちらもなければルールと計算だけ
 // AI には家族のニックネームを送らない（member の id に置き換える）。日付はモデルに計算させず、表から選ばせる。
 // 結果は必ずエンジンの validateCommands で検証し、1件も残らなければルールに戻る。
-import type { AppState, Catalog, Genre, ISODate, Member, ParsedCommand, Protein } from '../engine';
+import type { AppState, Catalog, Genre, ISODate, Member, OsusumeAiRequest, ParsedCommand, Protein } from '../engine';
 import {
   GENRE_LABEL,
   PROTEIN_LABEL,
@@ -12,6 +13,7 @@ import {
   WEEKDAY_JA,
   addDays,
   handleUserText,
+  osusumeAiPrompt,
   parseMessage,
   validateCommands,
   weekStartOf,
@@ -20,7 +22,7 @@ import {
 
 export type AiMode = 'auto' | 'always' | 'off';
 
-/** checking：Artifact の中で確かめている／claude：Claude が使える／server：開発用のサーバー／none：AI なし／blocked：この表示中は使えない。 */
+/** checking：確かめている／claude：Claude が使える／server：サーバー（Netlify の関数・開発用）が使える／none：AI なし／blocked：この表示中は使えない。 */
 export type AiStatus = 'checking' | 'claude' | 'server' | 'none' | 'blocked';
 
 export const AI_MODES: { id: AiMode; label: string; note: string }[] = [
@@ -30,7 +32,7 @@ export const AI_MODES: { id: AiMode; label: string; note: string }[] = [
     note: 'ルールで読めた書き込みは AI に送りません。Claude の利用枠を使う回数を抑えます。',
   },
   { id: 'always', label: 'いつも AI', note: '書き込みのたびに AI に頼みます。' },
-  { id: 'off', label: '使わない', note: 'ルールだけで読み取ります。' },
+  { id: 'off', label: '使わない', note: '書き込みはルールだけで読み取り、「今週のおすすめ」はアプリの計算で選びます。' },
 ];
 
 export interface AiReading {
@@ -41,14 +43,27 @@ export interface AiReading {
   notice?: string;
 }
 
+/**
+ * AI から答えがなかったわけ。expired：見ている人の Claude のログインが切れた／blocked：この画面では使えない／
+ * limited：混み合っている（短いあいだに頼みすぎた）／cancelled：待つのをやめた／none：そのほか（届かない・断られた・形が違う）。
+ */
+export type AiMiss = 'expired' | 'blocked' | 'limited' | 'cancelled' | 'none';
+/** AI に1回頼んだ結果。answer は、まだ確かめていない値（使う側で、形と中身を確かめる）。 */
+export type AiAnswer = { answer: unknown } | { miss: AiMiss };
+
 /** この表示中は AI を止めるエラー。 */
 const BLOCKING_CODES = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed']);
 
 /** session_expired（見ている人の Claude のログインが切れた）の知らせ。AI は止めず、次の書き込みでまた頼む。 */
 export const SESSION_EXPIRED_NOTICE = 'Claude のログインが切れているため、ルールで読み取りました。ログインし直すと、また AI で読み取れます。';
 
+interface SampleOptions {
+  modelTier?: 'quick' | 'default' | 'complex';
+  signal?: AbortSignal;
+}
+
 interface SampleLike {
-  json: (input: string, options?: { modelTier?: 'quick' | 'default' | 'complex' }) => Promise<unknown>;
+  json: (input: string, options?: SampleOptions) => Promise<unknown>;
 }
 
 interface ClaudeHost {
@@ -56,8 +71,10 @@ interface ClaudeHost {
 }
 
 export interface AiReaderOptions {
-  /** 開発用のサーバーの URL。省略すると VITE_PARSE_API を使う。 */
+  /** 書き込みを読むサーバーの URL。省略すると、開発用の VITE_PARSE_API を使う。 */
   parseApi?: string;
+  /** 「今週のおすすめ」の料理を選ぶサーバーの URL（ホーム画面に置く版。開発用のサーバーには、この口がない）。 */
+  osusumeApi?: string;
   /** window.claude を返す（テスト用に差し替えられる）。 */
   host?: () => ClaudeHost | undefined;
   /**
@@ -75,21 +92,35 @@ export interface AiReaderOptions {
 /** ホーム画面に置く版の、書き込みの読み取りの口（Netlify の関数。netlify/functions/parse.ts）。ページと同じオリジン。 */
 export const PWA_PARSE_API = './api/parse';
 
+/** ホーム画面に置く版の、「今週のおすすめ」を AI に選んでもらう口（netlify/functions/osusume.ts）。使えるかは、上の口に聞く（鍵が同じ）。 */
+export const PWA_OSUSUME_API = './api/osusume';
+
 /** 起動時にサーバーへ聞くときの上限（届かなければ、ルールだけで読む）。 */
 export const PROBE_TIMEOUT_MS = 5_000;
+/** 書き込みの読み取りを、サーバーに頼むときの上限。 */
+const READ_TIMEOUT_MS = 15_000;
+/** 「今週のおすすめ」を、サーバーに頼むときの上限（サーバーは25秒で切り上げて、答えがなかったと返す）。 */
+export const SUGGEST_TIMEOUT_MS = 30_000;
 
 /**
- * ホーム画面に置く版で、AI を使えないとき（主催者が鍵を入れていない・電波がない・確かめている途中）の、AI の読み取りの
- * 説明に出す文。家族と設定と案内で同じ文にする。
+ * ホーム画面に置く版で、AI を使えないとき（主催者が鍵を入れていない・電波がない・確かめている途中）の、AI の説明に出す文。
+ * 家族と設定と案内で同じ文にする。
  */
-export const RULES_ONLY_TEXT = 'いまは AI を使わず、書き込みはルールだけで読み取ります。';
+export const RULES_ONLY_TEXT = 'いまは AI を使わず、書き込みはルールだけで読み取り、「今週のおすすめ」はアプリの計算で選びます。';
 
 /** ホーム画面に置く版で、AI（Netlify の関数）が使えるときの様子の文。 */
-export const PWA_AI_SERVER_TEXT = 'AI（Claude）に読み取りを頼めます。電波がないときや、AI が使えないときは、ルールで読み取ります。';
+export const PWA_AI_SERVER_TEXT =
+  'AI（Claude）に、書き込みの読み取りと「今週のおすすめ」の料理選びを頼めます。電波がないときや、AI が使えないときは、ルールとアプリの計算で進めます。';
 
-/** ホーム画面に置く版で、AI に送るものの説明（ai.ts の serverParseBody と同じ決まり）。 */
-export const PWA_AI_PRIVACY_TEXT =
-  'AI には家族の名前を送らず、「member_1」のような番号に置き換えます。アレルギーなどの除外・献立・在庫は送りません。';
+/** 書き込みを読むときに、名前をどう扱うか（どちらの版でも同じ）。 */
+export const READ_AI_PRIVACY_TEXT = '書き込みを読むときは、家族の名前を「member_1」のような番号に置き換えて送ります。';
+
+/** ホーム画面に置く版で、書き込みを読むときに AI に送るものの説明（serverParseBody と同じ決まり）。 */
+export const PWA_AI_PRIVACY_TEXT = `${READ_AI_PRIVACY_TEXT}アレルギーなどの除外・献立・在庫は送りません。`;
+
+/** 「今週のおすすめ」で AI に送るものの説明（エンジンの OsusumeAiRequest と同じ決まり。どちらの版でも同じ）。 */
+export const OSUSUME_AI_PRIVACY_TEXT =
+  '「今週のおすすめ」では、［3つの案を見る］などのボタンを押したときに、家族の人数と年齢の区分・作る曜日と時間・予算・国・使い切りたい物・定番の料理・決まっている日の料理・選べる料理の一覧・いまの案・書いた希望を送ります。名前とアレルギーの内容は送りません（食べられない料理は、はじめから一覧に入れません）。';
 
 /** 読み取りの設定の選び方。ホーム画面に置く版では、利用枠（claude.ai の Claude）の話をしない。 */
 export function aiModesFor(pwa: boolean): { id: AiMode; label: string; note: string }[] {
@@ -111,6 +142,30 @@ function defaultHost(): ClaudeHost | undefined {
   return isRecord(claude) || typeof claude === 'function' ? (claude as ClaudeHost) : undefined;
 }
 
+/** サーバーに1回だけ送り、JSON の答えを受け取る。時間切れ・届かない・断られた・JSON でないときは miss。例外は投げない。 */
+async function postJson(url: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<AiAnswer> {
+  if (typeof fetch !== 'function') return { miss: 'none' };
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  signal?.addEventListener('abort', stop);
+  const timer = setTimeout(stop, timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return { miss: res.status === 429 ? 'limited' : 'none' };
+    return { answer: await res.json() };
+  } catch {
+    return { miss: signal?.aborted ? 'cancelled' : 'none' };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
 /**
  * 開発用のサーバー。Artifact 用の1枚の HTML（--mode single）と、ホーム画面に置く版（--mode pwa）では使わない
  * （外部へ通信しない。サーバーの URL もビルドに入れない）。
@@ -129,6 +184,7 @@ export class AiReader {
   private expiredTold = false;
   private readonly listeners = new Set<() => void>();
   private readonly parseApi: string | undefined;
+  private readonly osusumeApi: string | undefined;
   private readonly host: () => ClaudeHost | undefined;
   private readonly rulesOnly: boolean;
   private readonly probe: boolean;
@@ -137,6 +193,7 @@ export class AiReader {
     this.rulesOnly = options.rulesOnly === true;
     this.probe = options.probe === true;
     this.parseApi = this.rulesOnly ? undefined : (options.parseApi ?? devParseApi());
+    this.osusumeApi = this.rulesOnly ? undefined : options.osusumeApi;
     this.host = options.host ?? defaultHost;
     this.statusValue = this.rulesOnly ? 'none' : 'checking';
   }
@@ -148,6 +205,11 @@ export class AiReader {
   /** AI に頼める状態か。 */
   get available(): boolean {
     return this.statusValue === 'claude' || this.statusValue === 'server';
+  }
+
+  /** 「今週のおすすめ」の料理選びを、AI に頼める状態か。 */
+  get canSuggest(): boolean {
+    return this.statusValue === 'claude' || (this.statusValue === 'server' && !!this.osusumeApi);
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -206,6 +268,14 @@ export class AiReader {
     );
   }
 
+  /**
+   * 使えないと答えたサーバーに、もう一度聞く（「今週のおすすめ」を開いたとき）。電波のない所で開いたあと・主催者が鍵を入れた
+   * あとに、アプリを開き直さなくても AI を使えるように。
+   */
+  recheck(): void {
+    if (this.probe && this.parseApi && this.started && this.statusValue === 'none') void this.probeServer(this.parseApi);
+  }
+
   /** サーバーに、AI で読めるか（鍵があるか）を聞く。届かない・形が違う・時間切れは 'none'（ルールだけで読む）。 */
   private async probeServer(url: string): Promise<void> {
     if (typeof fetch !== 'function') {
@@ -230,64 +300,77 @@ export class AiReader {
   async read(text: string, state: AppState, catalog: Catalog): Promise<AiReading> {
     if (this.statusValue === 'claude' && this.sample) return this.readWithClaude(text, state, catalog);
     if (this.statusValue === 'server' && this.parseApi) return this.readWithServer(text, state, catalog);
-    return { commands: null, source: 'rules' };
+    return BY_RULES;
   }
 
   private async readWithClaude(text: string, state: AppState, catalog: Catalog): Promise<AiReading> {
-    const sample = this.sample;
-    if (!sample) return { commands: null, source: 'rules' };
-    const input = buildAiInstruction(maskNames(text, state.household.members), state, catalog);
-    try {
-      const raw = await sample.json(input, { modelTier: 'quick' });
-      this.expiredTold = false;
-      const commands = validateCommands(state, catalog, checkMemberRefs(toParsedCommands(raw), state.household.members));
-      return commands.length > 0 ? { commands, source: 'ai' } : { commands: null, source: 'rules' };
-    } catch (e) {
-      const code = isRecord(e) && typeof e.code === 'string' ? e.code : '';
-      if (code === 'session_expired') {
-        // 見ている人がログインし直す必要がある（sample.d.ts：知らせて、操作は残す。自分では再試行しない）。
-        // AI は止めない（ログインし直せば、次の書き込みで読める）。続けて切れているあいだは、知らせは1回だけ。
-        const told = this.expiredTold;
-        this.expiredTold = true;
-        return told ? { commands: null, source: 'rules' } : { commands: null, source: 'rules', notice: SESSION_EXPIRED_NOTICE };
-      }
-      this.expiredTold = false;
-      if (BLOCKING_CODES.has(code)) {
-        this.sample = null;
-        this.setStatus('blocked');
-        return { commands: null, source: 'rules', notice: 'この画面では AI を使えないため、ルールで読み取りました。' };
-      }
-      if (code === 'rate_limited') {
-        return { commands: null, source: 'rules', notice: 'AI が混み合っているため、ルールで読み取りました。' };
-      }
-      // invalid_json / refused / empty_completion / upstream_error など：この1回はルールで処理する（再試行しない）。
-      return { commands: null, source: 'rules' };
+    const got = await this.askClaude(buildAiInstruction(maskNames(text, state.household.members), state, catalog), { modelTier: 'quick' });
+    if ('answer' in got) return readCommands(got.answer, state, catalog);
+    if (got.miss === 'expired') {
+      // 見ている人がログインし直す必要がある（知らせて、操作は残す。自分では再試行しない）。
+      // AI は止めない（ログインし直せば、次の書き込みで読める）。続けて切れているあいだは、知らせは1回だけ。
+      const told = this.expiredTold;
+      this.expiredTold = true;
+      return told ? BY_RULES : { ...BY_RULES, notice: SESSION_EXPIRED_NOTICE };
     }
+    this.expiredTold = false;
+    if (got.miss === 'blocked') return { ...BY_RULES, notice: 'この画面では AI を使えないため、ルールで読み取りました。' };
+    if (got.miss === 'limited') return { ...BY_RULES, notice: 'AI が混み合っているため、ルールで読み取りました。' };
+    return BY_RULES;
   }
 
   private async readWithServer(text: string, state: AppState, catalog: Catalog): Promise<AiReading> {
-    const url = this.parseApi;
-    if (!url || typeof fetch !== 'function') return { commands: null, source: 'rules' };
-    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), 15_000) : null;
+    if (!this.parseApi) return BY_RULES;
+    const got = await postJson(this.parseApi, serverParseBody(text, state), READ_TIMEOUT_MS);
+    if (!('answer' in got) || !isRecord(got.answer) || got.answer.source !== 'llm') return BY_RULES;
+    return readCommands(got.answer, state, catalog);
+  }
+
+  /**
+   * 「今週のおすすめ」の料理を AI に選んでもらう（ボタンを押したときに1回だけ。再試行しない）。答えは確かめていない値なので、
+   * 画面が readOsusumePlans・readOsusumeChanges で読み、エンジンが家族と予算に合うかを確かめてから使う。例外は投げない。
+   * 待つのをやめるときは、signal を止める。Claude に頼むときは、ここで時間切れを作らない（見ている人が、Claude を使ってよいかの
+   * 確認を読んでいる時間まで数えてしまう。長すぎる頼みごとは、claude.ai のほうで終わる）。
+   */
+  async suggest(req: OsusumeAiRequest, catalog: Catalog, signal?: AbortSignal): Promise<AiAnswer> {
+    if (signal?.aborted) return { miss: 'cancelled' };
+    if (this.statusValue === 'claude') {
+      const { system, user } = osusumeAiPrompt(req, catalog);
+      // 料理を選んで理由を書くのは、いちばん軽いモデル（quick）には向かない。
+      return this.askClaude(`${system}\n\n${user}`, { modelTier: 'default', signal });
+    }
+    if (this.statusValue === 'server' && this.osusumeApi) return postJson(this.osusumeApi, req, SUGGEST_TIMEOUT_MS, signal);
+    return { miss: 'none' };
+  }
+
+  /** 見ている人の Claude に1回だけ頼む（再試行しない）。使えなくなったら、この表示中は止める。例外は投げない。 */
+  private async askClaude(input: string, options: SampleOptions): Promise<AiAnswer> {
+    if (!this.sample) return { miss: 'none' };
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(serverParseBody(text, state)),
-        signal: ctl?.signal,
-      });
-      if (!res.ok) return { commands: null, source: 'rules' };
-      const data: unknown = await res.json();
-      if (!isRecord(data) || data.source !== 'llm') return { commands: null, source: 'rules' };
-      const commands = validateCommands(state, catalog, checkMemberRefs(toParsedCommands(data.commands), state.household.members));
-      return commands.length > 0 ? { commands, source: 'ai' } : { commands: null, source: 'rules' };
-    } catch {
-      return { commands: null, source: 'rules' };
-    } finally {
-      if (timer) clearTimeout(timer);
+      const answer = await this.sample.json(input, options);
+      this.expiredTold = false;
+      return { answer };
+    } catch (e) {
+      const code = isRecord(e) && typeof e.code === 'string' ? e.code : '';
+      if (options.signal?.aborted || code === 'cancelled') return { miss: 'cancelled' };
+      if (code === 'session_expired') return { miss: 'expired' };
+      if (BLOCKING_CODES.has(code)) {
+        this.sample = null;
+        this.setStatus('blocked');
+        return { miss: 'blocked' };
+      }
+      // invalid_json・refused・empty_completion・upstream_error など：この1回は AI なしで進める。
+      return { miss: code === 'rate_limited' ? 'limited' : 'none' };
     }
   }
+}
+
+const BY_RULES: AiReading = { commands: null, source: 'rules' };
+
+/** AI の答えを、検証した命令にする。1件も残らなければ、ルールで読む。 */
+function readCommands(answer: unknown, state: AppState, catalog: Catalog): AiReading {
+  const commands = validateCommands(state, catalog, checkMemberRefs(toParsedCommands(answer), state.household.members));
+  return commands.length > 0 ? { commands, source: 'ai' } : BY_RULES;
 }
 
 /**

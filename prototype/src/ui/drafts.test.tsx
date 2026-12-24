@@ -343,3 +343,21 @@ describe('世界の料理の選びかけ', () => {
     expect(host.take().drafts).not.toHaveProperty('world');
   });
 });
+
+describe('「今週のおすすめ」の選びかけ', () => {
+  const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
+
+  it('選び直した所が、新しい版でも残る。何も選び直していなければ、渡さない。形の違うものは使わない', () => {
+    openAt('#osusume');
+    let host = begin();
+    expect(host.take().drafts).not.toHaveProperty('osusume');
+    fireEvent.click(radio('1万円'));
+    press('タイ');
+    host = swap(host);
+    expect(radio('1万円').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'タイ' }).getAttribute('aria-pressed')).toBe('true');
+    swap(host, (s) => ({ ...s, drafts: { ...s.drafts, osusume: { budget: '1万円' } } }));
+    expect(radio('目安なし').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'おまかせ' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});

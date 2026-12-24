@@ -1,0 +1,646 @@
+/*
+ * 「今週のおすすめ」の見た目（world.css のあとに読む）。希望の札、3枚のカード、1週間の行、ほかの料理、書いて直す欄。
+ * 色は styles.css の :root と暗いテーマのトークンだけを使う（ここでは新しい色を作らない）。
+ */
+
+/* ------------------------------------------------------------------ 入口（今週の献立） */
+
+.os-open {
+  border-color: var(--kaki);
+  background: var(--today-wash);
+}
+
+.os-open .link-name {
+  font-size: 17px;
+}
+
+.os-open > .icon {
+  color: var(--kaki-strong);
+}
+
+/* ------------------------------------------------------------------ 共通 */
+
+/* 文は、言葉の途中で折り返さない（対応していないブラウザでは、ふつうに折り返す）。 */
+.sheet[data-sheet^="osusume"] :is(.hint, .field-note, .os-plan-why, .os-plan-miss, .os-notice, .os-day-said, .bubble) {
+  word-break: auto-phrase;
+}
+
+/* 下のボタンの上の、ひとこと。 */
+.os-by {
+  margin: 0 0 7px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--ink-soft);
+  word-break: auto-phrase;
+}
+
+.app:has(.os-by) .toast-region {
+  bottom: calc(var(--menu-height) + 110px);
+}
+
+@media (max-height: 480px) {
+  .os-by {
+    display: none;
+  }
+}
+
+.os-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--kaki);
+  border-radius: 12px;
+  background: var(--kaki-wash);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+.os-notice > .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--kaki-strong);
+}
+
+/* 選べない週（今週は、もう決める日がない など）。 */
+.seg-opt:has(input:disabled) {
+  color: var(--ink-faint);
+  background: var(--paper);
+  cursor: not-allowed;
+}
+
+.seg-opt input:disabled {
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------------ 希望を選ぶ */
+
+.os-tiles {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 8px;
+}
+
+.os-tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 2px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper-raised);
+  text-align: center;
+  cursor: pointer;
+}
+
+.os-tile:hover:not(:disabled) {
+  border-color: var(--kaki);
+}
+
+.os-tile.is-on {
+  border-color: var(--kaki);
+  background: var(--today-wash);
+  box-shadow: 0 0 0 1px var(--kaki);
+}
+
+.os-tile:disabled {
+  cursor: not-allowed;
+  background: var(--paper);
+  color: var(--ink-faint);
+}
+
+.os-tile:disabled .os-tile-art {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.os-tile-art {
+  height: 46px;
+  display: grid;
+  place-items: center;
+}
+
+.os-tile-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.os-tile-note {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.os-tile:disabled .os-tile-note {
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ 3枚のカード */
+
+/* 選んだ希望（短い札）と［変える］。 */
+.os-wish {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.os-wish-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.os-wish-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.os-wish > .os-wish-btn {
+  flex: none;
+  padding-right: 4px;
+}
+
+.os-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.os-plan {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--paper-raised);
+}
+
+.os-plan:has(.os-plan-radio):hover {
+  border-color: var(--kaki);
+}
+
+/* 選んだ案：色・枠・右上のしるしの3つで示す（色だけにしない）。枠の太さで、中身は動かさない。 */
+.os-plan.is-on {
+  border-color: var(--kaki);
+  background: var(--today-wash);
+  box-shadow: 0 0 0 1px var(--kaki);
+}
+
+.os-plan > .tick {
+  width: 26px;
+  height: 26px;
+}
+
+/* カードのどこを押しても選べるように、ラジオをカードいっぱいに広げて、見えなくする。 */
+.os-plan-radio {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.os-plan:has(.os-plan-radio:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.os-plan-head {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.os-plan-name {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.badge--new-land {
+  background: var(--ai-wash);
+  color: var(--ai);
+}
+
+/* 日の絵：何日分でも1列に並べる。1つの大きさは、幅を日の数で割った分（大きくても 52px）。 */
+.os-plan-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 58px);
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.os-plan-days > li {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.os-plan-days .art-cluster {
+  width: 100% !important;
+  max-width: 52px;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+
+.os-plan-wd {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+/* 選んだ案だけ、料理の名前を出す。 */
+.os-plan-names {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.os-plan-names > span {
+  display: inline-block;
+}
+
+.os-plan-facts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.os-plan-facts strong {
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--ink);
+}
+
+.os-plan-why {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.os-plan--miss {
+  border-style: dashed;
+  border-color: var(--rule-strong);
+  background: var(--paper);
+}
+
+.os-plan--miss > .btn {
+  align-self: flex-start;
+}
+
+.os-plan-miss {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 家族が食べない物を確かめたしるし。 */
+.os-safe {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 700;
+  color: var(--matsu);
+}
+
+.os-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* 考えているあいだ：カードの形だけを出す。 */
+.os-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 2px;
+  text-align: center;
+}
+
+.os-wait-text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.os-plan--wait {
+  animation: os-wait 1.4s ease-in-out infinite alternate;
+}
+
+.os-plan--wait:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.os-plan--wait:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes os-wait {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+
+.os-wait-bar {
+  width: 42%;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--paper-sunk);
+}
+
+.os-wait-bar--long {
+  width: 72%;
+  height: 14px;
+}
+
+.os-wait-dot {
+  width: 100%;
+  max-width: 46px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--paper-sunk);
+}
+
+/* ------------------------------------------------------------------ 1週間の中身 */
+
+/* 食費の箱の右上に［変える］を置く。 */
+.os-cost {
+  position: relative;
+}
+
+.os-cost > .os-wish-btn {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  z-index: 1;
+}
+
+.os-cost .cost-line {
+  padding-right: 52px;
+}
+
+/* 金額の途中（「約」と数字のあいだ）で折り返さない（shell.css の .week-cost > .hint と同じ）。 */
+.sheet[data-sheet^="osusume"] .os-cost > .hint {
+  word-break: keep-all;
+}
+
+.os-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.os-day {
+  padding: 9px 0;
+}
+
+.os-day + .os-day {
+  border-top: 1px dashed var(--rule-strong);
+}
+
+.os-day-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.os-day-wd {
+  flex: none;
+  width: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.25;
+}
+
+.os-wd {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.os-md {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.os-day-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.os-day-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.os-day-fact {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.os-day-fact.is-over {
+  color: var(--shu-ink);
+}
+
+.os-day-sides {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.os-day-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+/* 替えた日：行の色を、画面の端まで敷く。 */
+.os-day.is-changed {
+  background: var(--matsu-wash);
+  box-shadow:
+    -14px 0 0 var(--matsu-wash),
+    14px 0 0 var(--matsu-wash);
+}
+
+.os-changed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--matsu);
+}
+
+.os-day > .warn {
+  margin: 7px 0 0 43px;
+  font-size: 13px;
+}
+
+/* ほかの料理に替えるボタン。 */
+.os-swap {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule-strong);
+  border-radius: 14px;
+  background: var(--paper-raised);
+  color: var(--kaki-strong);
+  cursor: pointer;
+}
+
+.os-swap:hover:not(:disabled),
+.os-swap[aria-expanded="true"] {
+  border-color: var(--kaki);
+  background: var(--kaki-wash);
+}
+
+.os-swap:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.os-day-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  margin: 2px 0 0 43px;
+  font-size: 13.5px;
+}
+
+.os-alts {
+  margin: 9px 0 3px;
+  padding: 9px;
+  border: 1px dashed var(--kaki);
+  border-radius: 14px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.os-alt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 62px;
+  padding: 6px 10px 6px 7px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  background: var(--paper-raised);
+  text-align: left;
+  cursor: pointer;
+}
+
+.os-alt:hover:not(:disabled) {
+  border-color: var(--kaki);
+}
+
+.os-alts-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+/* ------------------------------------------------------------------ 書いて直す */
+
+.os-ask {
+  padding-top: 4px;
+}
+
+.os-talk {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.os-talk:empty {
+  display: none;
+}
+
+.os-talk > .bubble {
+  margin: 0;
+  max-width: 92%;
+  font-size: 14.5px;
+}
+
+.os-talk > .bubble--user {
+  align-self: flex-end;
+}
+
+.os-thinking {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.os-ask-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

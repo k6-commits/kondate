@@ -11,22 +11,23 @@ import {
   SPICE_LABEL,
   budgetOf,
   checkDishSafety,
+  cookTimeOf,
   cuisinesOf,
   findDish,
   formatTrialReport,
   householdNotices,
   lunchStyleOf,
   mealsOf,
-  paceOf,
-  paceWeekdays,
   spiceOf,
   trialReport,
   weekCost,
   weekStartOf,
+  withCookTime,
+  withDinnerWeekdays,
 } from '../../engine';
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
-import { PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
+import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, READ_AI_PRIVACY_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
 import { dishArt } from '../art';
 import { isRecord, isText, keptDraft, useDraftText, useKeepDraft } from '../drafts';
 import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, nextMemberId, normalizeForSearch, planToast } from '../lib';
@@ -51,11 +52,9 @@ import {
   SPICE_OPTIONS,
   ShoppingPaceFields,
   cookTimeDetail,
-  cookTimeOf,
   extrasLabelOf,
   mealsValueOf,
   paceLabel,
-  withCookTime,
 } from './SettingsFields';
 import { BlockTitle, Sheet, scrollInSheet } from './Sheet';
 
@@ -164,15 +163,15 @@ function shareText(text: string, onFail: () => void): void {
 export function aiStatusText(status: AiStatus): string {
   switch (status) {
     case 'checking':
-      return 'AI が使えるか確かめています。そのあいだはルールで読み取ります。';
+      return 'AI が使えるか確かめています。そのあいだは、ルールとアプリの計算で進めます。';
     case 'claude':
-      return 'この画面では、Claude に読み取りを頼めます（あなたの Claude の利用枠を使います）。';
+      return 'この画面では、Claude に、書き込みの読み取りと「今週のおすすめ」の料理選びを頼めます（あなたの Claude の利用枠を使います）。';
     case 'server':
       return '開発用のサーバーに読み取りを頼みます。サーバーで使えないときは、ルールで読み取ります。';
     case 'blocked':
-      return 'この画面では AI を使えません。ルールだけで読み取ります。';
+      return 'この画面では AI を使えません。ルールとアプリの計算だけで進めます。';
     default:
-      return 'AI につながっていないため、ルールだけで読み取ります。';
+      return 'AI につながっていないため、ルールとアプリの計算だけで進めます。';
   }
 }
 
@@ -313,12 +312,7 @@ export function HouseholdSheet({
   const cookTime = cookTimeOf(settings);
 
   const changeDinnerDays = (dinnerWeekdays: Weekday[]) => {
-    const patch: Partial<HouseholdSettings> = { dinnerWeekdays };
-    // どの曜日も同じ調理時間にしていたら、足した曜日にも同じ時間を当てる（曜日ごとに違う時間にならないように）。
-    if (cookTime !== null && cookTime > 0) patch.maxMinutes = withCookTime(dinnerWeekdays, cookTime);
-    // 買い物を「毎日」にしていたら、買い物の曜日も献立の曜日に合わせる。
-    if (paceOf(settings.shoppingWeekdays, settings.dinnerWeekdays) === 'daily') patch.shoppingWeekdays = paceWeekdays('daily', dinnerWeekdays);
-    setSettings(patch, regen('献立の曜日を変えました。'));
+    setSettings(withDinnerWeekdays(settings, dinnerWeekdays), regen('献立の曜日を変えました。'));
   };
 
   const budget = budgetOf(settings);
@@ -717,10 +711,10 @@ export function HouseholdSheet({
 
       <section className="block" aria-labelledby="ai-title">
         <BlockTitle id="ai-title" art="talk">
-          AIの読み取り
+          AI
         </BlockTitle>
         {pwa && aiStatus !== 'server' ? (
-          // ホーム画面に置く版で AI を使えないとき（鍵がない・電波がない・確かめている途中）は、ルールだけで読むと書く。
+          // ホーム画面に置く版で AI を使えないとき（鍵がない・電波がない・確かめている途中）は、ルールと計算だけで動くと書く。
           // 選べない設定（おまかせ・いつも AI・使わない）は出さない。
           <p className="ai-status is-off" data-testid="ai-status">
             {RULES_ONLY_TEXT}
@@ -741,7 +735,8 @@ export function HouseholdSheet({
                 </label>
               ))}
             </div>
-            <p className="field-note">{pwa ? PWA_AI_PRIVACY_TEXT : 'AI には家族の名前を送らず、「member_1」のような番号に置き換えます。'}</p>
+            <p className="field-note">{pwa ? PWA_AI_PRIVACY_TEXT : READ_AI_PRIVACY_TEXT}</p>
+            <p className="field-note">{OSUSUME_AI_PRIVACY_TEXT}</p>
           </>
         )}
       </section>

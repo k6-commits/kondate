@@ -503,6 +503,22 @@ export interface AppState {
   seq: number; // id の採番
   /** 週末の質問の答え（週ごとに1つ。答え直したら置き換える）。前の版の状態にはないので、ないときは空とみなす。 */
   checkins?: WeeklyCheckin[];
+  /** 「今週のおすすめ」で前に選んだ答え（読むときは osusume.ts の osusumeMemory を使う。決めたことがなければ、ない）。 */
+  osusume?: OsusumeMemory;
+}
+
+/** 「今週のおすすめ」の案の種類：世界めぐりの週・節約の週・早く作れる週。 */
+export type OsusumeTheme = 'world' | 'save' | 'quick';
+
+/**
+ * 「今週のおすすめ」で決めたときの答え（次に開いたとき、はじめから入れておく）。
+ * 予算・作る時間・献立を作る曜日は、家族の設定（settings）に入れるので、ここには入れない。
+ */
+export interface OsusumeMemory {
+  /** 選んだ国（空なら、おまかせ）。 */
+  countries: CountryId[];
+  /** 選んだ案。 */
+  theme?: OsusumeTheme;
 }
 
 /**

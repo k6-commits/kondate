@@ -1,14 +1,21 @@
 import type { ISODate, Weekday } from './types';
 
-// 暦日だけを扱う（時刻・タイムゾーンなし）。内部では UTC の Date を使う。
+// 暦日だけを扱う（時刻・タイムゾーンなし）。内部では UTC の 0 時（ミリ秒）で計算する。
+// 献立を1つ作るあいだに何万回も呼ばれるので、文字を分けたり Date の文字にしたりしないで、短い計算で済ませる。
 
-function toUTC(d: ISODate): Date {
-  const [y, m, day] = d.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, day));
+const DAY = 86_400_000;
+
+function toUTC(d: ISODate): number {
+  return Date.UTC(parseInt(d.slice(0, 4), 10), parseInt(d.slice(5, 7), 10) - 1, parseInt(d.slice(8, 10), 10));
 }
 
-function fromUTC(date: Date): ISODate {
-  return date.toISOString().slice(0, 10);
+const two = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+
+function fromUTC(time: number): ISODate {
+  const t = new Date(time);
+  const y = t.getUTCFullYear();
+  // 4けたでない年・日付でない値は、もとの決まりにまかせる（日付でなければ例外になる）。
+  return y >= 1000 && y <= 9999 ? `${y}-${two(t.getUTCMonth() + 1)}-${two(t.getUTCDate())}` : t.toISOString().slice(0, 10);
 }
 
 export function isISODate(s: string): boolean {
@@ -17,18 +24,16 @@ export function isISODate(s: string): boolean {
 }
 
 export function addDays(d: ISODate, n: number): ISODate {
-  const t = toUTC(d);
-  t.setUTCDate(t.getUTCDate() + n);
-  return fromUTC(t);
+  return fromUTC(toUTC(d) + n * DAY);
 }
 
 export function diffDays(a: ISODate, b: ISODate): number {
   // a - b（日数）
-  return Math.round((toUTC(a).getTime() - toUTC(b).getTime()) / 86_400_000);
+  return Math.round((toUTC(a) - toUTC(b)) / DAY);
 }
 
 export function weekdayOf(d: ISODate): Weekday {
-  return toUTC(d).getUTCDay() as Weekday;
+  return new Date(toUTC(d)).getUTCDay() as Weekday;
 }
 
 /** その日を含む週の月曜日。 */

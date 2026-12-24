@@ -31,7 +31,7 @@ import {
   registerServiceWorker,
   requestPersistentStorage,
 } from '../pwa';
-import { AiReader, PWA_PARSE_API, prepareAiCommands, readableByRules } from './ai';
+import { AiReader, PWA_OSUSUME_API, PWA_PARSE_API, prepareAiCommands, readableByRules } from './ai';
 import type { AiMode, AiReading } from './ai';
 import {
   CATCH_UP_INTERVAL_MS,
@@ -53,7 +53,9 @@ import { STORAGE_KEY, clearStored, parseStoredState, readStoredRaw, readUiPrefs,
 import type { ClockMode, UiPrefs } from './storage';
 import { defaultCookTarget, goToTimer, openCook, readCook, stopTimer, writeCook } from './cook';
 import type { CookSession, CookTarget, CookTimer } from './cook';
+import type { OsusumeStep } from './osusume';
 import { useAlarm } from './useCook';
+import { useOsusume } from './useOsusume';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
 import { CookSheet } from './components/CookSheet';
@@ -64,6 +66,7 @@ import { Hanko, Icon } from './components/Icon';
 import { Nav } from './components/Nav';
 import type { NavScreen } from './components/Nav';
 import { Onboarding } from './components/Onboarding';
+import { OsusumeSheet } from './components/OsusumeSheet';
 import { PassportSheet } from './components/PassportSheet';
 import { ShoppingSheet } from './components/ShoppingSheet';
 import { Talk } from './components/Talk';
@@ -73,8 +76,31 @@ import { Welcome, installGuide } from './components/Welcome';
 import { WorldSheet } from './components/WorldSheet';
 
 /** 画面の名前（ハッシュ）。ASCII だけ。claude.ai が使う名前（settings など）は使わない。 */
-export type Route = 'talk' | 'week' | 'shopping' | 'household' | 'world' | 'passport' | 'cook' | 'start';
-export const ROUTES: readonly Route[] = ['talk', 'week', 'shopping', 'household', 'world', 'passport', 'cook', 'start'];
+export type Route =
+  | 'talk'
+  | 'week'
+  | 'shopping'
+  | 'household'
+  | 'osusume'
+  | 'osusume-cards'
+  | 'osusume-week'
+  | 'world'
+  | 'passport'
+  | 'cook'
+  | 'start';
+export const ROUTES: readonly Route[] = [
+  'talk',
+  'week',
+  'shopping',
+  'household',
+  'osusume',
+  'osusume-cards',
+  'osusume-week',
+  'world',
+  'passport',
+  'cook',
+  'start',
+];
 
 function readRoute(): Route {
   try {
@@ -128,9 +154,17 @@ function useWide(): boolean {
 /** トークの上に重なる画面か（料理モードは、アプリ全体の上に重なるので別）。 */
 const isSheet = (r: Route): boolean => r !== 'talk' && r !== 'start' && r !== 'cook';
 
-/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（世界の料理・料理パスポート・料理モード）。 */
-type OverRoute = 'world' | 'passport' | 'cook';
-const isOver = (r: Route): r is OverRoute => r === 'world' || r === 'passport' || r === 'cook';
+/** 「今週のおすすめ」の3つの画面（希望を選ぶ → 3枚のカード → 1週間の中身）。 */
+const OSUSUME_STEPS = { osusume: 'wish', 'osusume-cards': 'cards', 'osusume-week': 'week' } as const satisfies Partial<Record<Route, OsusumeStep>>;
+type OsusumeRoute = keyof typeof OSUSUME_STEPS;
+const isOsusume = (r: Route): r is OsusumeRoute => r in OSUSUME_STEPS;
+const osusumeRoute = (step: OsusumeStep): OsusumeRoute => (step === 'wish' ? 'osusume' : step === 'cards' ? 'osusume-cards' : 'osusume-week');
+
+/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（今週のおすすめ・世界の料理・料理パスポート・料理モード）。 */
+type OverRoute = OsusumeRoute | 'world' | 'passport' | 'cook';
+const isOver = (r: Route): r is OverRoute => isOsusume(r) || r === 'world' || r === 'passport' || r === 'cook';
+/** ［戻る］の行き先が決まっている画面（開いた道すじによらない）。 */
+const PARENT: Partial<Record<Route, OsusumeRoute>> = { 'osusume-cards': 'osusume', 'osusume-week': 'osusume-cards' };
 
 const NO_TIMERS: readonly CookTimer[] = [];
 
@@ -328,11 +362,10 @@ function safeCheck(check: () => boolean): boolean {
 function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiProp, target = APP_TARGET }: AppProps) {
   const pwa = target === 'pwa';
   const aiRef = useRef<AiReader | null>(null);
-  // ホーム画面に置く版は claude.ai の外で動くので、AI を使わない（ルールだけで読む。「確かめています」も出さない）。
-  // ホーム画面に置く版は、同じサイトの Netlify の関数（/api/parse）に、AI で読めるかを起動時に1回聞く（主催者が鍵を
-  // 入れていなければ、ルールだけで読む）。claude.ai の Claude（window.claude）は使わない。
+  // ホーム画面に置く版は、同じサイトの Netlify の関数（/api/parse・/api/osusume）を使う。使えるかを起動時に1回聞き、主催者が
+  // 鍵を入れていなければ、ルールと計算だけで動く。claude.ai の Claude（window.claude）は使わない。
   if (!aiRef.current) {
-    aiRef.current = aiProp ?? new AiReader(pwa ? { parseApi: PWA_PARSE_API, probe: true, host: () => undefined } : {});
+    aiRef.current = aiProp ?? new AiReader(pwa ? { parseApi: PWA_PARSE_API, osusumeApi: PWA_OSUSUME_API, probe: true, host: () => undefined } : {});
   }
   const ai = aiRef.current;
   const aiStatus = useSyncExternalStore(ai.subscribe, ai.getSnapshot, ai.getSnapshot);
@@ -524,9 +557,54 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     writeUiPrefs(uiPrefsNow());
   }, [state.chat, senders, senderPref, aiMode, aboutSeen, clock, welcome]);
 
+  /** 「今週のおすすめ」：選んだ希望と、作った3つの案（決めるまで、ほかの画面へ移っても残る）。 */
+  const osusume = useOsusume({
+    state,
+    stateRef,
+    epochRef,
+    catalog,
+    ai,
+    aiMode,
+    aiReady: ai.canSuggest,
+    watching: route === 'osusume-cards' || route === 'osusume-week',
+  });
+  /** カードと1週間の画面に、出すもの（作った案か、作っているところ）があるか。 */
+  const hasPlans = osusume.desk !== null || osusume.busy !== null;
+  const hasPlansRef = useRef(hasPlans);
+  hasPlansRef.current = hasPlans;
+  // 出す案がない（画面の名前で開いた・家族を変えて、案が合わなくなった）ときは、希望の画面にする（履歴は足さない）。
+  const osusumeBack: Route | null =
+    route === 'osusume-cards' && !hasPlans
+      ? 'osusume'
+      : route === 'osusume-week' && !osusume.draft && osusume.busy?.kind !== 'plans'
+        ? hasPlans
+          ? 'osusume-cards'
+          : 'osusume'
+        : null;
+  useEffect(() => {
+    if (!osusumeBack) return;
+    const at = trail.current.indexOf(osusumeBack);
+    if (at >= 0) trail.current = trail.current.slice(0, at);
+    setRoute(osusumeBack);
+    try {
+      window.history.replaceState(window.history.state, '', `#${osusumeBack}`);
+    } catch {
+      // ハッシュを変えられなくても、画面は切り替える。
+    }
+  }, [osusumeBack]);
+  // 電波のない所でアプリを開いたあとでも、おすすめを開いたときに AI が使えるようになっていれば使う。
+  useEffect(() => {
+    if (route === 'osusume' && aiMode !== 'off') ai.recheck();
+  }, [route === 'osusume', aiMode, ai]);
+
   useEffect(() => {
     const onHash = () => {
       const r = readRoute();
+      // 端末・ブラウザの「戻る」で、もう案のないカードの画面に来たとき（1週間を決めたあとなど）は、もう1つ前まで戻る。
+      if (r !== routeRef.current && (r === 'osusume-cards' || r === 'osusume-week') && !hasPlansRef.current) {
+        window.history.back();
+        return;
+      }
       // 端末・ブラウザの「戻る」で前の画面に戻ったとき：［戻る］で戻る先も、その画面を開いたときのものにする。
       if (r !== routeRef.current) {
         const at = trail.current.lastIndexOf(r);
@@ -686,10 +764,12 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     }
     navigate(r, true);
   };
-  /** ［戻る］。戻る先がなければ（この画面の名前で開いたとき）、パスポートと世界の料理は今週の献立へ、料理モードはトークへ。 */
+  /** ［戻る］。戻る先がなければ（この画面の名前で開いたとき）、料理モードはトークへ、ほかは今週の献立へ。 */
   const goBack = () => {
-    const to = trail.current[trail.current.length - 1] ?? (routeRef.current === 'cook' ? 'talk' : 'week');
-    trail.current = trail.current.slice(0, -1);
+    const parent = PARENT[routeRef.current];
+    const to = parent ?? trail.current[trail.current.length - 1] ?? (routeRef.current === 'cook' ? 'talk' : 'week');
+    const at = parent ? trail.current.lastIndexOf(parent) : trail.current.length - 1;
+    if (at >= 0) trail.current = trail.current.slice(0, at);
     navigate(to, true);
   };
 
@@ -1044,6 +1124,16 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const first = world ? countryDays(stateRef.current)[0] : undefined;
     openWeek(first ? weekStartOf(first.date) : null, first?.date ?? null);
   };
+  /** 「今週のおすすめ」の案に決める：献立・買い物リスト・家族の設定（曜日・予算・時間）に入れて、はじめの日を見せる。 */
+  const decideWeek = () => {
+    const prev = stateRef.current;
+    const r = osusume.decide();
+    if (!r?.ok) return;
+    recordSenders(prev, r.state);
+    commit(r.state);
+    openWeek(r.wish.weekStart, r.plan.meals[0]?.date ?? null);
+    showToast(`「${r.plan.title}」に決めました。買い物リストも、できています。`);
+  };
   /** 料理パスポートですすめた料理を、献立に入れて、その日を見せる。 */
   const planFromPassport = (dishId: string, date: ISODate) => {
     runAction({ type: 'plan_dish', dishId }, { toast: true });
@@ -1095,7 +1185,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
 
   /** AI の読み取りの設定を変えたときの知らせ。AI が使えないときは、そう言う（ルールで読み取る）。 */
   const aiModeToast = (mode: AiMode): string => {
-    if (mode === 'off') return 'AI を使わずに読み取ります。';
+    if (mode === 'off') return 'AI を使わずに進めます。';
     if (aiStatus === 'blocked') return 'この画面では AI を使えないので、ルールで読み取ります。';
     if (aiStatus === 'none') return '今は AI につながっていないので、ルールで読み取ります。';
     return mode === 'always' ? 'いつも AI に読み取りを頼みます。' : 'ルールで読めないときだけ AI に頼みます。';
@@ -1204,9 +1294,21 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       onWeekChange={setWeekParam}
                       onAction={(a) => runAction(a, { toast: true })}
                       onCook={(date) => startCook({ date, dishId: null })}
+                      onOpenOsusume={() => openOver('osusume')}
                       onOpenWorld={() => openOver('world')}
                       onOpenPassport={() => openOver('passport')}
                       onBack={() => navigate('talk')}
+                    />
+                  ) : null}
+                  {isOsusume(base) ? (
+                    <OsusumeSheet
+                      step={OSUSUME_STEPS[base]}
+                      state={state}
+                      catalog={catalog}
+                      tools={osusume}
+                      onOpen={(step) => openOver(osusumeRoute(step))}
+                      onDecide={decideWeek}
+                      onBack={goBack}
                     />
                   ) : null}
                   {base === 'world' ? (

@@ -459,48 +459,69 @@ export function llmErrorKind(e: unknown): string {
   return errorKind(e);
 }
 
+/** 1回の呼び出しに渡す、SDK の設定。 */
+export interface LlmCallOptions {
+  timeout: number;
+  maxRetries: number;
+  signal: AbortSignal;
+}
+
+/**
+ * 全体の上限（totalMs）と、止めるときの合図（stop）つきで1回呼ぶ。SDK の再試行の前の待ち時間（retry-after）も、これで打ち切る。
+ * 例外は投げず、理由の語を返す（今週のおすすめの osusume-llm.ts と共通）。
+ */
+export async function callWithin<R>(
+  send: (options: LlmCallOptions) => PromiseLike<R>,
+  limit: { timeoutMs: number; totalMs: number; stop?: AbortSignal },
+): Promise<{ ok: true; res: R } | { ok: false; error: string }> {
+  const { stop } = limit;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, limit.totalMs);
+  const onStop = () => controller.abort();
+  stop?.addEventListener('abort', onStop, { once: true });
+  try {
+    return { ok: true, res: await send({ timeout: limit.timeoutMs, maxRetries: LLM_MAX_RETRIES, signal: controller.signal }) };
+  } catch (e) {
+    return { ok: false, error: timedOut ? 'timeout' : stop?.aborted ? 'stopped' : llmErrorKind(e) };
+  } finally {
+    clearTimeout(timer);
+    stop?.removeEventListener('abort', onStop);
+  }
+}
+
 export function createLlmInterpreter(opts: LlmInterpreterOptions): LlmInterpreter {
   const model = opts.model?.trim() || DEFAULT_MODEL;
   const logger = opts.logger ?? silentLogger;
-  const totalTimeoutMs = opts.totalTimeoutMs ?? LLM_TOTAL_TIMEOUT_MS;
+  const totalMs = opts.totalTimeoutMs ?? LLM_TOTAL_TIMEOUT_MS;
   const stop = opts.stopSignal;
   return {
     model,
     async interpret(input) {
       if (stop?.aborted) return null; // 止めている途中は、LLM を呼ばずにルールで読む
-      // 全体の上限と、止めるときの合図。SDK の再試行の前の待ち時間（retry-after）も、これで打ち切る。
-      const controller = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, totalTimeoutMs);
-      const onStop = () => controller.abort();
-      stop?.addEventListener('abort', onStop, { once: true });
-      try {
-        const res = await opts.client.beta.messages.parse(buildRequest(input, opts.catalog, model), {
-          timeout: LLM_TIMEOUT_MS,
-          maxRetries: LLM_MAX_RETRIES,
-          signal: controller.signal,
-        });
-        if (res.stop_reason === 'refusal') {
-          logger.warn('LLM が解釈を断りました。ルールで解釈します', { category: res.stop_details?.category ?? 'none' });
-          return null;
-        }
-        const reading = res.parsed_output;
-        if (reading?.ok) return toParsedCommands(reading.output);
-        const meta = { error: reading ? reading.error : 'no_output', stop: res.stop_reason };
-        if (res.stop_reason === 'max_tokens') logger.warn('LLM の出力が上限（max_tokens）で切れました。ルールで解釈します', meta);
-        else logger.warn('LLM の出力を読めませんでした。ルールで解釈します', meta);
+      const called = await callWithin((options) => opts.client.beta.messages.parse(buildRequest(input, opts.catalog, model), options), {
+        timeoutMs: LLM_TIMEOUT_MS,
+        totalMs,
+        stop,
+      });
+      if (!called.ok) {
+        logger.warn('LLM での解釈に失敗しました。ルールで解釈します', { error: called.error });
         return null;
-      } catch (e) {
-        const kind = timedOut ? 'timeout' : stop?.aborted ? 'stopped' : llmErrorKind(e);
-        logger.warn('LLM での解釈に失敗しました。ルールで解釈します', { error: kind });
-        return null;
-      } finally {
-        clearTimeout(timer);
-        stop?.removeEventListener('abort', onStop);
       }
+      const { res } = called;
+      if (res.stop_reason === 'refusal') {
+        logger.warn('LLM が解釈を断りました。ルールで解釈します', { category: res.stop_details?.category ?? 'none' });
+        return null;
+      }
+      const reading = res.parsed_output;
+      if (reading?.ok) return toParsedCommands(reading.output);
+      const meta = { error: reading ? reading.error : 'no_output', stop: res.stop_reason };
+      if (res.stop_reason === 'max_tokens') logger.warn('LLM の出力が上限（max_tokens）で切れました。ルールで解釈します', meta);
+      else logger.warn('LLM の出力を読めませんでした。ルールで解釈します', meta);
+      return null;
     },
   };
 }

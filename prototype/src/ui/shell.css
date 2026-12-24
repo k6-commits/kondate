@@ -641,6 +641,13 @@
   margin: 0;
 }
 
+/* 金額と時間の途中（「約」と数字のあいだ）で折り返さない。言葉の切れ目（読点・中黒・空白）で折り返す。 */
+.cost-sub,
+.week-cost > .hint {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .meter {
   height: 10px;
   border-radius: 999px;

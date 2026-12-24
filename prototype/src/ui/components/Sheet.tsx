@@ -13,6 +13,18 @@ export function scrollInSheet(el: HTMLElement | null, instant = false): void {
   else body.scrollTop = top;
 }
 
+/**
+ * シートの中身が入れ替わったとき（押したボタンも消えたとき）：いちばん上から見せる。フォーカスが落ちていたら、シートの見出しへ移す。
+ * el は、シートの中の要素。
+ */
+export function toSheetTop(el: HTMLElement | null): void {
+  const sheet = el?.closest('.sheet');
+  const body = el?.closest('.sheet-body');
+  if (body) body.scrollTop = 0;
+  if (!sheet || (document.activeElement && document.activeElement !== document.body)) return;
+  sheet.querySelector<HTMLElement>('.sheet-title')?.focus({ preventScroll: true });
+}
+
 /** 設定のまとまりの見出し（絵つき）。目次から送るときのフォーカスの行き先にもする（tabindex=-1）。 */
 export function BlockTitle({ id, art, children }: { id: string; art?: string; children: ReactNode }) {
   return (

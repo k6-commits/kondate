@@ -57,6 +57,7 @@ export function WeekSheet({
   onWeekChange,
   onAction,
   onCook,
+  onOpenOsusume,
   onOpenWorld,
   onOpenPassport,
   onBack,
@@ -70,6 +71,8 @@ export function WeekSheet({
   onAction: (action: Action) => void;
   /** その日の作り方（料理モード）を開く。 */
   onCook: (date: ISODate) => void;
+  /** 「今週のおすすめ」（3つの案から選んで、1週間をまとめて決める）を開く。 */
+  onOpenOsusume: () => void;
   onOpenWorld: () => void;
   onOpenPassport: () => void;
   onBack: () => void;
@@ -128,6 +131,14 @@ export function WeekSheet({
       {!hasNext && shown !== lastWeek ? <p className="hint">来週の献立は、来週の最初の買い物日の前日にできます。</p> : null}
 
       {meals.length === 0 ? <p className="empty">この週の献立はまだありません。</p> : <WeekStrip state={state} catalog={catalog} meals={meals} />}
+      <button type="button" className="link-row os-open" onClick={onOpenOsusume}>
+        <Art name="calendar" size={44} />
+        <span className="link-text">
+          <span className="link-name">今週のおすすめ</span>
+          <span className="link-note">3つの案から選ぶだけで、1週間が決まります</span>
+        </span>
+        <Icon name="next" size={20} />
+      </button>
       <WorldLinks state={state} catalog={catalog} onOpenWorld={onOpenWorld} onOpenPassport={onOpenPassport} />
       {meals.length > 0 ? (
         <ol className="days">

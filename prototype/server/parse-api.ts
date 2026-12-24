@@ -4,6 +4,7 @@
 // - LLM の結果はエンジンの validateCommands で確かめてから返す。画面も、受け取ったあとでもう一度確かめる。
 import { z } from 'zod';
 import { isISODate, parseMessage, validateCommands, type Catalog, type Member, type ParsedCommand } from '../src/engine/index';
+import { json, readJsonPost } from './http';
 import { interpretWithLlm, minimalState } from './interpret';
 import type { LlmInterpreter } from './llm';
 import { errorKind, silentLogger, type Logger } from './log';
@@ -24,11 +25,6 @@ export const ParseRequestSchema = z.object({
   today: z.string().refine(isISODate),
   members: z.array(MemberSchema).max(20),
 });
-
-/** Content-Type が application/json か（charset などの付いたものも可）。 */
-export function isJsonContentType(header: string | null | undefined): boolean {
-  return (header ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
-}
 
 export type ParseAnswer =
   | { status: 200; body: { commands: ParsedCommand[]; source: 'llm' | 'rules' } }
@@ -62,40 +58,19 @@ export interface ParseHandlerDeps {
   logger?: Logger;
 }
 
-const NO_STORE = { 'cache-control': 'no-store' };
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: NO_STORE });
-}
-
 /**
  * Web 標準の Request / Response で動く /api/parse（Netlify の関数）。
  * - GET：AI で読めるか（鍵があるか）だけを返す。LLM は呼ばない（画面が起動したときに1回聞く）。
- * - POST：書き込みを読む。ほかのサイトのページからの呼び出し（Origin が違う）は 403、JSON でなければ 415、
- *   大きすぎれば 413、鍵がなければ 503。
+ * - POST：書き込みを読む。受け取らないものは http.ts の readJsonPost が断る（鍵がなければ 503）。
  */
 export function createParseHandler(deps: ParseHandlerDeps): (req: Request) => Promise<Response> {
   const logger = deps.logger ?? silentLogger;
   return async (req) => {
     try {
       if (req.method === 'GET') return json({ ok: true, llm: deps.llm() !== null });
-      if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
-      const origin = req.headers.get('origin');
-      if (origin !== null && origin !== new URL(req.url).origin) return json({ error: 'forbidden_origin' }, 403);
-      if (!isJsonContentType(req.headers.get('content-type'))) return json({ error: 'unsupported_media_type' }, 415);
-      const llm = deps.llm();
-      if (!llm) return json({ error: 'llm_unavailable' }, 503);
-      const declared = Number(req.headers.get('content-length') ?? '0');
-      if (declared > MAX_PARSE_BYTES) return json({ error: 'payload_too_large' }, 413);
-      const raw = await req.text();
-      if (raw.length > MAX_PARSE_BYTES) return json({ error: 'payload_too_large' }, 413);
-      let body: unknown;
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        return json({ error: 'invalid_json' }, 400);
-      }
-      const answer = await answerParse(body, llm, deps.catalog);
+      const got = await readJsonPost(req, { maxBytes: MAX_PARSE_BYTES, ready: () => deps.llm() !== null });
+      if ('refused' in got) return got.refused;
+      const answer = await answerParse(got.body, deps.llm(), deps.catalog);
       return json(answer.body, answer.status);
     } catch (e) {
       logger.error('書き込みの読み取りに失敗しました', { error: errorKind(e) });

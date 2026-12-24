@@ -126,7 +126,7 @@ export function refreshShopping(s: AppState, catalog: Catalog): void {
   s.shopping = buildShoppingLists(s, catalog);
 }
 
-function dropProposalsFor(s: AppState, dates: ISODate[]): void {
+export function dropProposalsFor(s: AppState, dates: ISODate[]): void {
   s.proposals = s.proposals.filter((p) => !dates.includes(p.date));
 }
 

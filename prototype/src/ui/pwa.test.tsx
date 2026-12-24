@@ -10,7 +10,7 @@ import { advanceDay, createInitialState, formatTrialReport, trialReport } from '
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import * as pwaModule from '../pwa';
 import { App, SAVE_FAILED_TOAST, SAVE_FAILED_TOAST_PWA } from './App';
-import { PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, RULES_ONLY_TEXT } from './ai';
+import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, RULES_ONLY_TEXT } from './ai';
 import { STORAGE_KEY, UI_STORAGE_KEY } from './storage';
 import { ABOUT_TEXT, USE_THESE } from './components/AboutPanel';
 import { DATA_TEXT, SHARE_FAILED_TOAST, SHARE_TITLE, TRIAL_NOTE } from './components/HouseholdSheet';
@@ -1134,6 +1134,7 @@ describe('AI の読み取り（ホーム画面に置く版で、主催者が鍵�
     expect(within(block).getByTestId('ai-status').textContent).toBe(PWA_AI_SERVER_TEXT);
     expect(within(block).getAllByRole('radio')).toHaveLength(3);
     expect(block.textContent).toContain(PWA_AI_PRIVACY_TEXT);
+    expect(block.textContent).toContain(OSUSUME_AI_PRIVACY_TEXT);
     expect(block.textContent).not.toContain('利用枠');
     expect(block.textContent).not.toContain('claude.ai');
   });
@@ -1147,6 +1148,7 @@ describe('AI の読み取り（ホーム画面に置く版で、主催者が鍵�
     const text = within(about).getByTestId('about-ai-mode').textContent ?? '';
     expect(text).toContain('ルールで読めない書き込みだけ AI（Claude）');
     expect(text).toContain(PWA_AI_PRIVACY_TEXT);
+    expect(about.textContent).toContain(OSUSUME_AI_PRIVACY_TEXT);
     expect(about.textContent).not.toContain('claude.ai');
     expect(about.querySelector('.about-status')).toBeNull();
   });

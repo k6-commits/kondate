@@ -134,7 +134,7 @@ const PROTEIN_WORDS: [Protein, string[]][] = [
   ['egg', ['卵料理', 'たまご料理']],
   ['tofu', ['豆腐料理', 'とうふ料理']],
 ];
-const GENRE_WORDS: [Genre, string[]][] = [
+export const GENRE_WORDS: [Genre, string[]][] = [
   ['wa', ['和食', '和風', 'わしょく']],
   ['yo', ['洋食', '洋風', 'ようしょく']],
   ['chu', ['中華', 'ちゅうか', '中国料理']],
@@ -159,7 +159,7 @@ function genreWords(raw: string): [Genre, string[]][] {
  * 国の名前だけの頼み（「明日は韓国がいい」「中国の料理が食べたい」）。その語だけのときに使う（「韓国のり」は国の料理ではない）。
  * 「タイがいい」は、魚の鯛とも読めるので入れない。
  */
-const COUNTRY_WORDS: [Genre, string[]][] = (
+export const COUNTRY_WORDS: [Genre, string[]][] = (
   [
     ['chu', ['中国']],
     ['kr', ['韓国']],
@@ -291,6 +291,13 @@ function findSpans(t: string, terms: Term[]): (Span & { kind: Term['kind'] })[] 
   return found.sort((a, b) => a.start - b.start);
 }
 
+/**
+ * 文の中の料理名と食材名（書かれた順。t は normalizeJa した文）。「今週のおすすめ」に書いてもらった希望を読むのに使う（osusume-words.ts）。
+ */
+export function foodSpans(t: string, catalog: Catalog): (Span & { kind: Term['kind'] })[] {
+  return findSpans(t, vocabOf(catalog).dishFirst);
+}
+
 /** 料理の名前が書いてあるか（「さばの味噌煮作った」「カレー作ったよ」）。作った・作らなかったの答えの見分けに使う。 */
 export function mentionsDish(text: string, catalog: Catalog): boolean {
   return findSpans(n(text), vocabOf(catalog).dishFirst).some((s) => s.kind === 'dish');
@@ -305,7 +312,7 @@ export function dishBefore(text: string, catalog: Catalog): boolean {
   if (!t) return false;
   if (mentionsDish(t, catalog)) return true;
   const noun = t.split(/[がはもとにでをの、,]/).pop() ?? '';
-  return noun.length >= 2 && looseDishes(noun, catalog).length > 0;
+  return noun.length >= 2 && dishesLike(noun, catalog).length > 0;
 }
 
 function mask(t: string, spans: Span[]): string {
@@ -601,7 +608,7 @@ const STEM_CORES = new Set(
  * 「生姜焼き」「照り焼き」「炒め物」のような、料理名の一部から料理の候補を探す（あいまいな一致）。
  * 当たる主菜があれば主菜だけ。語尾だけの語（「炒め物」「煮物」）は、名前とタグで当たる料理をすべて候補にする。
  */
-function looseDishes(noun: string, catalog: Catalog): Dish[] {
+export function dishesLike(noun: string, catalog: Catalog): Dish[] {
   const v = looseVocab(catalog);
   const key = canonKey(noun, v.terms);
   if (key.replace(/【[^】]+】/g, '').length === 0 && !key.includes('【')) return [];
@@ -899,7 +906,7 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
   if (RECIPE.test(rest) && !wants && !change) {
     // 「カレーの作り方」は、カレーライスのほかに、名前に「カレー」のある料理（キーマカレー）も探す。
     const noun = nounBefore(findMemberRefs(findDates(t.split(RECIPE)[0], today).masked, ctx.members).masked).replace(/の$/, '');
-    const loose = noun.length >= 2 ? looseDishes(noun, ctx.catalog).map((d) => d.id) : [];
+    const loose = noun.length >= 2 ? dishesLike(noun, ctx.catalog).map((d) => d.id) : [];
     if (dishSpan || loose.length > 0) {
       return [{ type: 'show_today', ...(dishSpan ? { dishId: dishSpan.id } : {}), ...(loose.length > 0 ? { dishIds: loose } : {}) }];
     }
@@ -936,7 +943,7 @@ function parseClause(raw: string, ctx: ParseContext, carry: Carry): ParsedComman
           const p = ing ? proteinOfKind(ing.kind) : 'none';
           return [withDate({ type: 'request', ingredientId: ingId, ...(p !== 'none' ? { protein: p } : {}) })];
         }
-        const loose = looseDishes(noun, ctx.catalog);
+        const loose = dishesLike(noun, ctx.catalog);
         if (loose.length === 1) return [withDate({ type: 'request', dishId: loose[0].id })];
         if (loose.length > 1) return [withDate({ type: 'request', dishIds: loose.map((d) => d.id) })];
       }

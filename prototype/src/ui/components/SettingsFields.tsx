@@ -561,13 +561,6 @@ export const COOK_TIME_OPTIONS: readonly { value: number; label: string }[] = [
   { value: 45, label: '45分' },
 ];
 
-/** 献立を作る曜日の調理時間の上限が、どの曜日も同じなら、その分（0 はこだわらない）。曜日で違えば null。 */
-export function cookTimeOf(settings: Pick<HouseholdSettings, 'dinnerWeekdays' | 'maxMinutes'>): number | null {
-  const values = settings.dinnerWeekdays.map((w) => settings.maxMinutes[w] ?? 0);
-  if (values.length === 0) return 0;
-  return values.every((v) => v === values[0]) ? values[0] : null;
-}
-
 /** 曜日ごとの調理時間の上限（「月 15分・水 30分・金 こだわらない」）。月曜から並べる。 */
 export function cookTimeDetail(settings: Pick<HouseholdSettings, 'dinnerWeekdays' | 'maxMinutes'>): string {
   return WEEKDAYS_MON_FIRST.filter((w) => settings.dinnerWeekdays.includes(w))
@@ -576,12 +569,4 @@ export function cookTimeDetail(settings: Pick<HouseholdSettings, 'dinnerWeekdays
       return `${WEEKDAY_JA[w]} ${m ? `${m}分` : 'こだわらない'}`;
     })
     .join('・');
-}
-
-/** すべての献立の曜日に同じ上限を当てる（0 は、こだわらない＝上限なし）。 */
-export function withCookTime(dinnerWeekdays: readonly Weekday[], minutes: number): Partial<Record<Weekday, number>> {
-  if (minutes <= 0) return {};
-  const out: Partial<Record<Weekday, number>> = {};
-  for (const w of dinnerWeekdays) out[w] = minutes;
-  return out;
 }

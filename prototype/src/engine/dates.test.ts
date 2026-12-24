@@ -20,4 +20,8 @@ describe('dates', () => {
     expect(isISODate('2026-02-30')).toBe(false);
     expect(isISODate('2026-02-28')).toBe(true);
   });
+  it('日付でない文字は、日付にしないで例外にする', () => {
+    for (const s of ['', 'abc', '2026-xx-01']) expect(() => addDays(s, 1), s).toThrow(RangeError);
+    for (const s of ['', 'abc', '2026-1-1', '2026-13-01', '2026-01-01T00:00']) expect(isISODate(s), s).toBe(false);
+  });
 });

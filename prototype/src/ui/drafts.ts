@@ -81,10 +81,13 @@ export function keptDraft<T>(key: string, fits: Fits<T>): T | undefined {
   return fits(v) ? v : undefined;
 }
 
-/** いまの書きかけを、次の版へ渡せるようにしておく（その部品が画面にあるあいだだけ。閉じたら、受け取った分も忘れる）。 */
+/**
+ * いまの書きかけを、次の版へ渡せるようにしておく（その部品が画面にあるあいだだけ。閉じたら、受け取った分も忘れる）。
+ * undefined は、渡すものがないとき。
+ */
 export function useKeepDraft(key: string, value: unknown): void {
   useEffect(() => {
-    if (typeof value === 'string' && value.length > MAX_TEXT) live.delete(key);
+    if (value === undefined || (typeof value === 'string' && value.length > MAX_TEXT)) live.delete(key);
     else live.set(key, value);
   }, [key, value]);
   useEffect(
