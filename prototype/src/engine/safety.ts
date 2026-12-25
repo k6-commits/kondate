@@ -7,8 +7,8 @@ import {
   allergensOfText,
   eatingMembers,
   effectiveExclusions,
-  findDishIn,
   ingredientsOf,
+  mealDishes,
   textCategoryOf,
   textNameKey,
 } from './context';
@@ -205,15 +205,14 @@ export function checkDishSafety(dish: Dish, household: Household, catalog: Catal
  * その日の献立のうち、その日に食べる家族（欠席の人を除く）の除外に当たる料理の数。みんな外で食べる日・料理のない日は 0。
  * 試用の記録の「除外の違反」に使う（advanceDay が、日の終わりに PlannedMeal.safetyAtDayEnd に残す）。
  */
-export function excludedDishCount(household: Household, catalog: Catalog, meal: Pick<PlannedMeal, 'dishIds' | 'absentMemberIds'>): number {
+export function excludedDishCount(
+  household: Household,
+  catalog: Catalog,
+  meal: Pick<PlannedMeal, 'dishIds' | 'absentMemberIds' | 'swaps'>,
+): number {
   const eaters = eatingMembers(household, meal.absentMemberIds);
   if (eaters.length === 0) return 0;
-  let count = 0;
-  for (const id of meal.dishIds) {
-    const dish = findDishIn(household, catalog, id);
-    if (dish && checkDishSafetyFor(dish, eaters, household, catalog).status === 'excluded') count += 1;
-  }
-  return count;
+  return mealDishes(household, catalog, meal).filter((d) => checkDishSafetyFor(d, eaters, household, catalog).status === 'excluded').length;
 }
 
 /** 献立に出してよいか。'uncertain' は設定で許したときだけ。 */

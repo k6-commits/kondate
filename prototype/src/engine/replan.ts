@@ -10,13 +10,16 @@ import {
   everyoneOut,
   findDishIn,
   ingredientsOf,
+  isExtraDinner,
   isFavorite,
   isMeat,
+  mealDishes,
   mealOn,
   proteinOfKind,
   servingsFor,
   shoppingDateFor,
   sortMeals,
+  withMealSwaps,
 } from './context';
 import { isCountry, worldOf } from './settings';
 import { countryReason } from './passport';
@@ -34,7 +37,7 @@ import {
   sidesFor,
 } from './planner';
 import { checkDishSafetyFor, isAllowed } from './safety';
-import { buildShoppingLists } from './shopping';
+import { buildShoppingLists, releaseBought } from './shopping';
 import { setStock } from './state';
 import { addBotMessage, nextId, normalizeJa, uniq } from './util';
 import { seedFrom } from './rng';
@@ -210,7 +213,10 @@ function absenceDependentNote(s: AppState, catalog: Catalog, date: ISODate, dish
   const meal = mealOn(s, date);
   if (!meal || meal.absentMemberIds.length === 0) return null;
   const absentees = s.household.members.filter((m) => m.ageBand !== 'infant' && meal.absentMemberIds.includes(m.id));
-  const dishes = dishIds.map((id) => findDishIn(s.household, catalog, id)).filter((d): d is Dish => !!d);
+  const dishes = dishIds
+    .map((id) => findDishIn(s.household, catalog, id))
+    .filter((d): d is Dish => !!d)
+    .map((d) => withMealSwaps(s.household, d, meal.swaps));
   const blocked = (d: Dish, m: Member) => !isAllowed(checkDishSafetyFor(d, [m], s.household, catalog), s.household);
   const who = absentees.filter((m) => dishes.some((d) => blocked(d, m)));
   if (who.length === 0) return null;
@@ -312,7 +318,7 @@ export function todayImpossible(s: AppState, catalog: Catalog, date: ISODate, tu
   }
 
   const original = [...meal.dishIds];
-  const originalDishes = original.map((id) => findDishIn(s.household, catalog, id)).filter((d): d is Dish => !!d);
+  const originalDishes = mealDishes(s.household, catalog, meal);
   const originalMain = originalDishes[0];
   const ws = weekStartOf(date);
   const shoppingBefore = s.shopping;
@@ -364,6 +370,7 @@ export function todayImpossible(s: AppState, catalog: Catalog, date: ISODate, tu
         kind: 'normal',
         changedBy: 'user',
         country: meal.country,
+        swaps: meal.swaps,
         reasons: [`${formatJa(date)}の分を移しました`],
       }),
     );
@@ -798,10 +805,7 @@ function usesOf(s: AppState, catalog: Catalog, ingredientId: string): PlannedMea
       m.date >= s.today &&
       m.status === 'planned' &&
       !everyoneOut(s.household, m) &&
-      m.dishIds.some((id) => {
-        const d = findDishIn(s.household, catalog, id);
-        return !!d && ingIdsOf(s, d).includes(ingredientId);
-      }),
+      mealDishes(s.household, catalog, m).some((d) => ingIdsOf(s, d).includes(ingredientId)),
   );
 }
 
@@ -812,6 +816,7 @@ export function outOfStock(s: AppState, catalog: Catalog, ingredientId: string, 
     return;
   }
   setStock(s, ingredientId, 'none');
+  releaseBought(s, ingredientId);
   refreshShopping(s, catalog);
   const uses = usesOf(s, catalog, ingredientId);
   if (uses.length === 0) {
@@ -1368,9 +1373,7 @@ function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[],
   ];
   const actions: ActionButton[] = [BTN_SHOPPING];
   // 食べる人が増えたので、安全をもう一度判定する（欠席の日だから入っていた料理を、そのままにしない）。
-  const unsafe = meal.dishIds
-    .map((id) => findDishIn(s.household, catalog, id))
-    .filter((d): d is Dish => !!d && !!safetyProblem(s, catalog, d, meal!.absentMemberIds));
+  const unsafe = mealDishes(s.household, catalog, meal).filter((d) => !!safetyProblem(s, catalog, d, meal!.absentMemberIds));
   if (unsafe.length > 0) {
     const res = isSafeOn(s, catalog, unsafe[0], meal.absentMemberIds);
     const reason = strongReasons(res.hits).slice(0, 2).join('・');
@@ -1741,6 +1744,7 @@ export function rejectProposal(s: AppState, proposalId: string): void {
  * 安全・旬・献立の曜日にまだ合うかぎり残し、ほかの日だけを作り直す。
  * みんな外で食べる日（夕食なし）は作り直さず、献立をそのまま残す（家で食べることになったら、その献立に戻す）。
  * 食べる人のいない日を作り直すと、家族の除外や子どもに合うかを見ない料理が入ってしまうため。
+ * 献立の曜日でない日に自分で足した夕食（「いまある物で作る」の土曜など）も残す。今の家族に出せなくなったら外す（作り直しは、その日を埋めない）。
  */
 export function regenerateWeek(s: AppState, catalog: Catalog, weekStart: ISODate, opts: { keepSafe?: boolean } = {}): void {
   const ws = weekStartOf(weekStart);
@@ -1751,17 +1755,18 @@ export function regenerateWeek(s: AppState, catalog: Catalog, weekStart: ISODate
   const end = addDays(ws, 6);
   const settings = s.household.settings;
   const keepable = (m: PlannedMeal) =>
-    m.date >= from && m.date <= end && m.status === 'planned' && settings.dinnerWeekdays.includes(weekdayOf(m.date));
+    m.date >= from &&
+    m.date <= end &&
+    m.status === 'planned' &&
+    (settings.dinnerWeekdays.includes(weekdayOf(m.date)) || isExtraDinner(settings, m));
   const outDays = s.meals.filter((m) => keepable(m) && everyoneOut(s.household, m));
   const kept = s.meals.filter((m) => {
     if (!keepable(m) || everyoneOut(s.household, m)) return false;
     // keepSafe（家族の変更）：今の家族でも出せる日は、だれが決めた日でも残す。
     if (!opts.keepSafe && m.changedBy !== 'user' && m.changedBy !== 'sale') return false;
     if (m.dishIds.length === 0) return false;
-    return m.dishIds.every((id) => {
-      const d = findDishIn(s.household, catalog, id);
-      return !!d && inSeason(d, m.date) && !safetyProblem(s, catalog, d, m.absentMemberIds);
-    });
+    const dishes = mealDishes(s.household, catalog, m);
+    return dishes.length === m.dishIds.length && dishes.every((d) => inSeason(d, m.date) && !safetyProblem(s, catalog, d, m.absentMemberIds));
   });
   // 残す日も、人数・注意・メモは今の家族で計算し直す（みんな外で食べる日は、献立はそのままで人数だけ直す：
   // 家で食べていた人を家族から外すと、その日がみんな外で食べる日になる。人数を残すと、買い物リストに夕食なしの日の分が入る）。
@@ -1786,8 +1791,11 @@ export function regenerateWeek(s: AppState, catalog: Catalog, weekStart: ISODate
     rakuRedone.push(m.date);
   }
   const keepDates = new Set([...kept.map((m) => m.date), ...outDays.map((m) => m.date), ...rakuRedone]);
+  const dropped = s.meals.filter((m) => keepable(m) && isExtraDinner(settings, m) && !keepDates.has(m.date));
+  s.meals = s.meals.filter((m) => !dropped.includes(m));
   const fresh = planWeek(s, catalog, ws, from, `regen${s.seq}`, keepDates);
-  if (fresh.length === 0 && kept.length === 0 && rakuRedone.length === 0) {
+  const planned = fresh.length > 0 || kept.length > 0 || rakuRedone.length > 0;
+  if (!planned && dropped.length === 0) {
     const text =
       outDays.length > 0
         ? 'この週のこれからの日は、どれもみんな外で食べる日（夕食なし）なので、作り直す献立はありません。'
@@ -1797,20 +1805,29 @@ export function regenerateWeek(s: AppState, catalog: Catalog, weekStart: ISODate
   }
   const dates = new Set(fresh.map((m) => m.date));
   s.meals = sortMeals([...s.meals.filter((m) => !dates.has(m.date)), ...fresh]);
-  dropProposalsFor(s, [...dates, ...rakuRedone]);
+  dropProposalsFor(s, [...dates, ...rakuRedone, ...dropped.map((m) => m.date)]);
   refreshShopping(s, catalog);
   const keptDates = kept.filter((m) => m.changedBy === 'user' || m.changedBy === 'sale').map((m) => m.date).sort();
   const keptText = keptDates.length > 0 ? `自分で替えた日（${keptDates.map(formatJa).join('・')}）は、そのままです。` : '';
   const rakuText = rakuRedone.length > 0 ? `${rakuRedone.map(formatJa).join('・')}は、ラク日のまま料理を替えました。` : '';
+  const droppedText = droppedMealsText(s, catalog, dropped);
   const short = shortageText(shopBefore, s.shopping, s.today);
-  const world = opts.keepSafe ? '' : countryDaysText(s, ws, from);
+  const world = opts.keepSafe || !planned ? '' : countryDaysText(s, ws, from);
   const redone = [...dates].sort();
   const head = !opts.keepSafe
-    ? `${formatJa(from)}からの献立を作り直しました。${keptText}${rakuText}`
-    : redone.length === 0 && rakuRedone.length === 0
+    ? `${planned ? `${formatJa(from)}からの献立を作り直しました。` : ''}${keptText}${rakuText}${droppedText}`
+    : redone.length === 0 && rakuRedone.length === 0 && dropped.length === 0
       ? '家族の変更に当たる料理はないので、献立はそのままです。人数と買い物リストは直しました。'
-      : `${redone.length > 0 ? `${redone.map(formatJa).join('・')}は、家族の変更に合わせて作り直しました。` : ''}${rakuText}ほかの日は、そのままです。`;
+      : `${redone.length > 0 ? `${redone.map(formatJa).join('・')}は、家族の変更に合わせて作り直しました。` : ''}${rakuText}${droppedText}ほかの日は、そのままです。`;
   addWeekMessage(s, catalog, ws, { intro: [head, ...(world ? [world] : []), ...(short ? [short] : [])].join('\n') });
+}
+
+/** 作り直しで外した、献立の曜日でない日の夕食（自分で足した日）。「11/14(土)の「親子丼」は、今の家族に出せないので外しました。」 */
+export function droppedMealsText(s: AppState, catalog: Catalog, meals: readonly PlannedMeal[]): string {
+  return meals
+    .filter((m) => m.dishIds.length > 0)
+    .map((m) => `${formatJa(m.date)}の「${dishName(s, catalog, m.dishIds[0])}」は、今の家族に出せないので外しました。`)
+    .join('');
 }
 
 /** 作り直した週の、国の料理の日（「国の料理の日は、11/12(木)のタイです。」）。使っていない世帯では空文字。 */

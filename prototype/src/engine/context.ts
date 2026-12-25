@@ -11,6 +11,7 @@ import type {
   HouseholdSettings,
   ISODate,
   IngredientKind,
+  MealSwap,
   Member,
   PlannedMeal,
   Protein,
@@ -29,11 +30,39 @@ export function allDishes(household: Household, catalog: Catalog): Dish[] {
   return [...catalog.dishes, ...household.customDishes];
 }
 
-/** 料理の材料。定番に「うちの材料メモ」（overrides）があればそちらを使う。 */
+/** 料理の材料。定番に「うちの材料メモ」（overrides）があればそちらを使う。その日だけ材料を替えた料理（adjusted）は、替えた材料。 */
 export function ingredientsOf(household: Household, dish: Dish): DishIngredient[] {
+  if (dish.adjusted) return dish.ingredients;
   const fav = household.favorites.find((f) => f.dishId === dish.id);
   if (fav?.overrides && fav.overrides.length > 0) return fav.overrides;
   return dish.ingredients;
+}
+
+/**
+ * その日だけ材料を替えた料理（「いまある物で作る」で決めた PlannedMeal.swaps）。代わりの材料に替え、入れない物を外す。
+ * この料理の分がなければ、もとの料理をそのまま返す。
+ */
+export function withMealSwaps(household: Household, dish: Dish, swaps: readonly MealSwap[] | undefined): Dish {
+  const mine = new Map((swaps ?? []).filter((x) => x.dishId === dish.id).map((x) => [x.from, x.to]));
+  const items = ingredientsOf(household, dish);
+  if (!items.some((di) => mine.has(di.ingredientId))) return dish;
+  const out = new Map<string, DishIngredient>();
+  for (const di of items) {
+    const to = mine.get(di.ingredientId);
+    if (to === null) continue;
+    const next = to ?? di;
+    const same = out.get(next.ingredientId);
+    out.set(next.ingredientId, same ? { ...same, amount: same.amount + next.amount } : { ...next });
+  }
+  return { ...dish, ingredients: [...out.values()], adjusted: true };
+}
+
+/** その日の献立の料理（材料を替えて作る日は、替えた材料で）。量・買い物・在庫・注意・金額は、これで数える。 */
+export function mealDishes(household: Household, catalog: Catalog, meal: Pick<PlannedMeal, 'dishIds' | 'swaps'>): Dish[] {
+  return meal.dishIds.flatMap((id) => {
+    const dish = findDishIn(household, catalog, id);
+    return dish ? [withMealSwaps(household, dish, meal.swaps)] : [];
+  });
 }
 
 /** 料理の買いやすさ：材料のうち、いちばん手に入りにくいもの（材料のわからない料理は、近所のスーパーで買えるとする）。 */
@@ -53,6 +82,14 @@ export function eatingMembers(household: Household, absent: string[] = []): Memb
  */
 export function everyoneOut(household: Household, meal: Pick<PlannedMeal, 'absentMemberIds'>): boolean {
   return eatingMembers(household, meal.absentMemberIds).length === 0;
+}
+
+/**
+ * 献立の曜日でない日に、家族が自分で足した夕食か（「いまある物で作る」で選んだ土曜など）。
+ * 献立を作る計算は、その日を埋めない。だから、作り直し・曜日の変更・おすすめに決めるときに、この日を消さない。
+ */
+export function isExtraDinner(settings: Pick<HouseholdSettings, 'dinnerWeekdays'>, meal: Pick<PlannedMeal, 'date' | 'changedBy'>): boolean {
+  return meal.changedBy === 'user' && !settings.dinnerWeekdays.includes(weekdayOf(meal.date));
 }
 
 /** SERVING_WEIGHT の合計（欠席者を除く。乳児は 0）。 */

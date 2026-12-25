@@ -31,6 +31,12 @@ export { createInitialState, advanceDay } from './state';
  *   その日の差し替え候補（既定2つ）。各候補は dishIds の配列。
  */
 export { generateWeekMeals, alternativesFor } from './planner';
+/**
+ * isExtraDinner(settings, meal): boolean — 献立の曜日でない日に、家族が自分で足した夕食か（「いまある物で作る」で選んだ土曜など）。
+ * droppedMealsText(state, catalog, meals): string — 作り直しで外したその日の知らせ（画面の知らせを、トークの返事と同じ言い方にするため）。
+ */
+export { isExtraDinner } from './context';
+export { droppedMealsText } from './replan';
 
 /**
  * checkDishSafety(dish, household, catalog): SafetyResult — 世帯の除外条件に照らした料理の判定。
@@ -166,6 +172,29 @@ export {
   readOsusumePlans,
 } from './osusume-ai';
 export type { OsusumeAiChanges, OsusumeAiPlans, OsusumeAiRequest } from './osusume-ai';
+/**
+ * いまある物で作る：家にある食材を選んでもらい、いま作れる料理と、あと1品買えば作れる料理を出す。決めるまで、state は変わらない。
+ * fridgeDays(state): ISODate[] — 夕食を決められる日（今日と、これからの献立の日。献立の曜日でない今日・明日も）。
+ * fridgeFoods(state, catalog, date): FridgeGroup[] — 選ぶ食材（前の買い物から、のこりは売り場ごと。使える料理の多い順）。
+ * fridgeDishes(state, catalog, date, picks): FridgeResult — 家にある物だけで作れる料理・あと1品で作れる料理・何を買うとよいか。
+ * fridgeMeal(state, catalog, choice): FridgeMeal | null — その料理に決めたら、その日の夕食がどうなるか（副菜・使う量・買う物）。
+ * decideFridge(state, catalog, choice): FridgeDecision — その日の夕食に決める（選んだ物を在庫に入れ、献立と買い物リストを直す）。
+ * swapSentences(foods, without) / putBackText(state, putBack) — 材料を替えること・買い物リストに入れ直した物の言い方（返事と同じ文）。
+ */
+export { decideFridge, fridgeDays, fridgeDishes, fridgeFoods, fridgeMeal, putBackText, swapSentences } from './fridge';
+export type {
+  FridgeBuy,
+  FridgeChoice,
+  FridgeDecision,
+  FridgeDish,
+  FridgeFood,
+  FridgeGroup,
+  FridgeGroupKey,
+  FridgeMeal,
+  FridgeNeed,
+  FridgePick,
+  FridgeResult,
+} from './fridge';
 /** 夕食のほかの食事（朝ごはん・お弁当・お昼）。 */
 export { EXTRA_SLOT_LABEL, extraSlotsOf, extrasOn } from './extras';
 export type { ExtraMeal, ExtraSlot } from './extras';

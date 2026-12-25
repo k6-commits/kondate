@@ -13,6 +13,7 @@ import type {
   ISODate,
   Ingredient,
   InventoryItem,
+  MealSwap,
   Member,
   PlannedMeal,
   Reaction,
@@ -34,6 +35,7 @@ import {
   isFavorite,
   isMeat,
   isNewDish,
+  mealDishes,
   mealOn,
   servingsFor,
   shoppingDateFor,
@@ -47,6 +49,8 @@ import { dinnerBudgetPerServing, dishCost } from './cost';
 export interface Factor {
   text: string;
   priority: number;
+  /** 在庫の食材のこと（「〇〇を使い切るため」）。どの料理も家の食材で作る画面（fridge.ts）では、理由に出さない。 */
+  stock?: true;
 }
 
 export interface Scored {
@@ -187,8 +191,7 @@ export function makeEnv(state: AppState, catalog: Catalog, exclude: Set<ISODate>
     // 作らなかった日と、みんな外で食べて過ぎた日は、食べていない（その主菜は、また献立に入れられる）。
     // これからのみんな外で食べる日は、家で食べることになったら戻るので、予定として数える。
     if (exclude.has(m.date) || m.status === 'skipped' || (m.date < state.today && everyoneOut(household, m))) continue;
-    const dishes = m.dishIds.map((id) => findDishIn(household, catalog, id)).filter((d): d is Dish => !!d);
-    env.byDate.set(m.date, { kind: m.kind, dishes });
+    env.byDate.set(m.date, { kind: m.kind, dishes: mealDishes(household, catalog, m) });
     for (const id of m.dishIds) addEaten(env, id, m.date);
   }
   return env;
@@ -200,6 +203,8 @@ export function makeSlot(env: PlanEnv, date: ISODate, absent: string[] = [], gen
 }
 
 export function safetyFor(env: PlanEnv, dish: Dish, eaters: Member[]): SafetyResult {
+  // その日だけ材料を替えた料理は、もとの料理と材料が違うので、覚えておかない。
+  if (dish.adjusted) return checkDishSafetyFor(dish, eaters, env.household, env.catalog);
   const key = `${dish.id}|${eaters.map((m) => m.id).join(',')}`;
   let r = env.safetyCache.get(key);
   if (!r) {
@@ -418,10 +423,10 @@ export function scoreMain(env: PlanEnv, slot: Slot, dish: Dish): Scored {
   }
   if (usedUp) {
     score += 2;
-    if (enough.has(usedUp.id)) factors.push({ text: `${usedUp.name}を使い切るため`, priority: 6 });
+    if (enough.has(usedUp.id)) factors.push({ text: `${usedUp.name}を使い切るため`, priority: 6, stock: true });
   } else if (frozen) {
     score += 1;
-    if (enough.has(frozen.id)) factors.push({ text: `冷凍の${frozen.name}を使うため`, priority: 4 });
+    if (enough.has(frozen.id)) factors.push({ text: `冷凍の${frozen.name}を使うため`, priority: 4, stock: true });
   }
   const max = env.settings.maxMinutes[weekdayOf(date)];
   if (max !== undefined) {
@@ -485,10 +490,10 @@ export function scoreRaku(env: PlanEnv, slot: Slot, dish: Dish): Scored {
   score += 2 * Math.min(2, inStock); // 在庫や冷凍で済むものを優先
   if (ings.length > 0 && inStock === ings.length) {
     score += 2;
-    factors.push({ text: '買い足しなしでできる', priority: 4 });
+    factors.push({ text: '買い足しなしでできる', priority: 4, stock: true });
   }
-  if (frozen) factors.push({ text: `冷凍庫の${frozen.name}で済みます`, priority: 5 });
-  else if (have) factors.push({ text: `家にある${have.name}を使って`, priority: 5 });
+  if (frozen) factors.push({ text: `冷凍庫の${frozen.name}で済みます`, priority: 5, stock: true });
+  else if (have) factors.push({ text: `家にある${have.name}を使って`, priority: 5, stock: true });
   for (const nb of [headOn(env, addDays(slot.date, -1)), headOn(env, addDays(slot.date, 1))]) {
     if (nb && dish.protein !== 'none' && nb.protein === dish.protein) score -= 3;
   }
@@ -505,6 +510,17 @@ export function scoreRaku(env: PlanEnv, slot: Slot, dish: Dish): Scored {
 /** 味つけが近く、同じ食卓に並べやすいジャンル（タイ・ベトナム・ほかのアジア）。 */
 const NEAR_GENRES: readonly Genre[] = ['th', 'vn', 'eth'];
 
+/** 主菜の主な材料を、もう一度主な材料に使う、副菜・汁物の食材（肉じゃが＋じゃがいもの味噌汁、かに玉＋たまごスープ）。 */
+function doubledIngredients(env: PlanEnv, side: Dish, main: Dish): string[] {
+  const mainMain = ingredientsAtLeast(env, main, 'main');
+  const family = (id: string) => [id, ...(env.catalog.ingredientById.get(id)?.substitutes ?? [])];
+  return [...ingredientsAtLeast(env, side, 'side').keys()].filter((id) => family(id).some((x) => mainMain.has(x)));
+}
+
+/** 主菜と、主な材料かたんぱく源が重なる副菜・汁物か（豆腐ステーキと豆腐の味噌汁、豚の主菜と豚汁）。 */
+export const repeatsMain = (env: PlanEnv, side: Dish, main: Dish): boolean =>
+  (side.protein !== 'none' && side.protein === main.protein) || doubledIngredients(env, side, main).length > 0;
+
 function scoreSide(env: PlanEnv, slot: Slot, side: Dish, main: Dish, mainIngIds: Set<string>): Scored {
   const factors: Factor[] = [];
   let score = 0;
@@ -512,12 +528,8 @@ function scoreSide(env: PlanEnv, slot: Slot, side: Dish, main: Dish, mainIngIds:
   else if (NEAR_GENRES.includes(side.genre) && NEAR_GENRES.includes(main.genre)) score += 1.5;
   else if (side.genre === 'other' || main.genre === 'other') score += 0.5;
   const ings = ingredientObjs(env, side).filter((i) => !i.pantry);
-  // 主菜の主な材料を、副菜・汁物の主な材料にもう一度使う組み合わせ（肉じゃが＋じゃがいもの味噌汁、かに玉＋たまごスープ）は避ける。
-  // 使い回しの加点は、片方では少量（付け合わせ・パックの残り）のときだけ。
-  const mainMain = ingredientsAtLeast(env, main, 'main');
-  const sideMain = ingredientsAtLeast(env, side, 'side');
-  const family = (id: string) => [id, ...(env.catalog.ingredientById.get(id)?.substitutes ?? [])];
-  const doubled = [...sideMain.keys()].filter((id) => family(id).some((x) => mainMain.has(x)));
+  // 主な材料が主菜と重なる組み合わせは避ける。使い回しの加点は、片方では少量（付け合わせ・パックの残り）のときだけ。
+  const doubled = doubledIngredients(env, side, main);
   const shared = ings.filter((i) => mainIngIds.has(i.id) && !doubled.includes(i.id));
   score -= 4 * Math.min(2, doubled.length);
   if (shared.length > 0) {
@@ -760,7 +772,7 @@ export function composeMeal(
   kind: 'normal' | 'raku',
   dishes: Dish[],
   factors: Factor[],
-  extra: { reasons?: string[]; warnings?: string[]; changedBy?: PlannedMeal['changedBy']; country?: CountryId } = {},
+  extra: { reasons?: string[]; warnings?: string[]; changedBy?: PlannedMeal['changedBy']; country?: CountryId; swaps?: MealSwap[] } = {},
 ): PlannedMeal {
   const ex = mealExtras(env, slot.date, dishes, slot.eaters);
   const meal: PlannedMeal = {
@@ -777,6 +789,7 @@ export function composeMeal(
   };
   if (extra.changedBy) meal.changedBy = extra.changedBy;
   if (extra.country) meal.country = extra.country;
+  if (extra.swaps && extra.swaps.length > 0) meal.swaps = extra.swaps;
   return meal;
 }
 
@@ -817,12 +830,15 @@ export function rebuildMeal(
     absent?: string[];
     /** もとの日の国（料理をほかの日へ移すとき）。なければ、その日の今の献立の国。 */
     country?: CountryId;
+    /** 材料を替えて作る物（「いまある物で作る」・料理をほかの日へ移すとき）。なければ、その日の今の献立の分（同じ料理だけ）。 */
+    swaps?: MealSwap[];
   } = {},
 ): PlannedMeal {
   const env = makeEnv(state, catalog, new Set([date]), seedFrom(`${state.household.id}${date}rebuild`));
   const prev = mealOn(state, date);
   const slot = makeSlot(env, date, opts.absent ?? prev?.absentMemberIds ?? []);
-  const dishes = dishIds.map((id) => findDishIn(state.household, catalog, id)).filter((d): d is Dish => !!d);
+  const swaps = (opts.swaps ?? prev?.swaps ?? []).filter((x) => dishIds.includes(x.dishId));
+  const dishes = mealDishes(state.household, catalog, { dishIds, swaps });
   const kind = opts.kind ?? (dishes[0]?.role === 'raku' ? 'raku' : 'normal');
   let factors: Factor[] = [];
   const head = dishes[0];
@@ -835,7 +851,7 @@ export function rebuildMeal(
   }
   const country = kind === 'normal' ? countryAfterChange(env, head, opts.country ?? prev?.country, opts.changedBy === 'user') : undefined;
   const forced = opts.reasons ?? (kind === 'raku' && head ? [rakuReason(head)] : country ? [countryReason(country)] : []);
-  return composeMeal(env, slot, kind, dishes, factors, { reasons: forced, warnings: opts.warnings, changedBy: opts.changedBy, country });
+  return composeMeal(env, slot, kind, dishes, factors, { reasons: forced, warnings: opts.warnings, changedBy: opts.changedBy, country, swaps });
 }
 
 // ---------------------------------------------------------------------------

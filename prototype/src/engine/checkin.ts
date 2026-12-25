@@ -4,7 +4,7 @@
 // - 答えはボタン（weekly_checkin）か文字（「2」「2日」「全部」など。conversation.ts の handleUserText）で受け、
 //   state.checkins に週ごとに1つ記録する（答え直したら置き換える）。画面と LINE で同じに動く。
 // - 聞く日は weeklySummary の plannedDays と同じ数え方：その週の料理のある献立の日のうち、みんな外で食べた日を除いた日。
-//   献立は献立の曜日（dinnerWeekdays）にだけ作るので「献立の曜日のうち、献立のある日」と同じ。始めた週は、最初の献立の日からの日だけ。
+//   献立の曜日（dinnerWeekdays）の日と、家族が自分で足した夕食の日（「いまある物で作る」の土曜など）。始めた週は、最初の献立の日からの日だけ。
 
 import type { Action, ActionButton, AppState, ChatMessage, ISODate, PlannedMeal, WeeklyCheckin } from './types';
 import { addDays, formatJa, isISODate, weekStartOf } from './dates';

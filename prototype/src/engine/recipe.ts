@@ -8,9 +8,9 @@
 // - 個・本・丁は、1より少なければ1/4きざみ、3までは半分きざみ、それより多ければ整数。魚の切り身・卵・皮などは分けない（足りなくしない）。
 // - 米は合。水は、60ml より少なければ大さじ。
 // - 辛みのもと（食材の hot）は、子どもの分を取り分けてから入れるので、大人の分だけの量にする（家族全員の量を、減った鍋に入れると辛すぎる）。
-import type { AppState, Catalog, Dish, DishIngredient, Household, Ingredient, Member, PlannedMeal, Unit } from './types';
+import type { AppState, Catalog, Dish, DishIngredient, Household, Ingredient, MealSwap, Member, PlannedMeal, Unit } from './types';
 import { SERVING_WEIGHT, UNIT_LABEL } from './types';
-import { eatingMembers, everyoneOut, findDishIn, hasKids, ingredientsOf, servingsFor } from './context';
+import { eatingMembers, everyoneOut, findDishIn, hasKids, ingredientsOf, servingsFor, withMealSwaps } from './context';
 
 export interface RecipeAmount {
   ingredientId: string;
@@ -47,6 +47,8 @@ export interface CookingRecipe {
   ingredients: RecipeAmount[];
   /** 手順。空なら、作り方がない（自由入力の定番・材料を変えた定番）。 */
   steps: CookingStep[];
+  /** その日だけ替えた材料（「いまある物で作る」）。to が null の物は、入れずに作る。替えていなければ、ない。 */
+  swaps?: { from: string; to: string | null }[];
 }
 
 // ---------------------------------------------------------------------------
@@ -138,11 +140,84 @@ function partText(share: number, isLast: boolean): string {
   return found?.[1] ?? '一部';
 }
 
+const shortNameOf = (name: string): string => name.replace(/（.*?）/g, '');
+
+// ---------------------------------------------------------------------------
+// 材料を替えて作るときの、手順の文（「いまある物で作る」。DESIGN.md 3-21）
+// ---------------------------------------------------------------------------
+
+/** 手順の文に出てくる、食材の呼び方（長い順。「トマト缶」を「トマト」と読まないため）。 */
+const foodWordsOf = new WeakMap<Catalog, { word: string; ids: Set<string> }[]>();
+function foodWords(catalog: Catalog): { word: string; ids: Set<string> }[] {
+  let list = foodWordsOf.get(catalog);
+  if (!list) {
+    const byWord = new Map<string, Set<string>>();
+    for (const i of catalog.ingredients) {
+      for (const word of [shortNameOf(i.name), ...i.aliases, ...(i.genericAliases ?? [])]) {
+        if (word) byWord.set(word, (byWord.get(word) ?? new Set()).add(i.id));
+      }
+    }
+    list = [...byWord].map(([word, ids]) => ({ word, ids })).sort((a, b) => b.word.length - a.word.length);
+    foodWordsOf.set(catalog, list);
+  }
+  return list;
+}
+
+/** 文を、食材の呼び方と、そのほかの部分に分ける。 */
+function splitFoods(catalog: Catalog, text: string): { text: string; ids?: Set<string> }[] {
+  const out: { text: string; ids?: Set<string> }[] = [];
+  const words = foodWords(catalog);
+  let rest = '';
+  for (let at = 0; at < text.length; ) {
+    const hit = words.find((w) => text.startsWith(w.word, at));
+    if (!hit) {
+      rest += text[at];
+      at += 1;
+      continue;
+    }
+    if (rest) out.push({ text: rest });
+    rest = '';
+    out.push({ text: hit.word, ids: hit.ids });
+    at += hit.word.length;
+  }
+  if (rest) out.push({ text: rest });
+  return out;
+}
+
+const MEAT_WORD: Partial<Record<Ingredient['kind'], string>> = { chicken: '鶏肉', pork: '豚肉', beef: '牛肉' };
+
+/**
+ * 文の中の食材 from の名前を、代わりに使う to の名前にする。to もその言葉で呼べるとき（ひき肉・豚肉・「絹ごし豆腐」の豆腐など）は、
+ * そのまま。「牛肉」のような肉の種類は「豚肉」にする。say は、下ごしらえが違う物の言いかえ。
+ */
+function renameFood(catalog: Catalog, text: string, from: Ingredient, to: Ingredient, say: readonly (readonly [string, string])[]): string {
+  const [fromName, toName] = [shortNameOf(from.name), shortNameOf(to.name)];
+  const word = (x: { text: string; ids?: Set<string> }): string => {
+    if (!x.ids?.has(from.id) || x.ids.has(to.id)) return x.text;
+    if (x.text === MEAT_WORD[from.kind]) return MEAT_WORD[to.kind] ?? toName;
+    return x.text !== fromName && toName.includes(x.text) ? x.text : toName;
+  };
+  const renamed = splitFoods(catalog, text).map(word).join('');
+  return renamed === text ? text : say.reduce((t, [a, b]) => t.replaceAll(a, b), renamed);
+}
+
+/** 牛肉のかわりに豚肉や鶏肉を使うときに、火にかける手順に添えるひとこと。 */
+const COOK_THROUGH = '赤いところがなくなるまで、しっかり火を通す。';
+
+/**
+ * 入れない物のことだけを言う手順か（「小ねぎを小口切りにする」「大根おろしをそえる」）。その手順は出さない。
+ * 「長ねぎを入れ、落としぶたをして8分煮る」「キャベツをそえて、盛りつける」のように、ほかの物にもかかわる手順は残す。
+ */
+function onlyAbout(catalog: Catalog, text: string, use: readonly { ingredientId: string }[], inDish: ReadonlySet<string>, out: ReadonlySet<string>): boolean {
+  if (/を(入れ|加え)|盛りつけ|器に盛/.test(text) || use.some((u) => !out.has(u.ingredientId))) return false;
+  const parts = splitFoods(catalog, text.replace(/^小口切りの/, ''));
+  const said = parts.filter((x) => x.ids && [...x.ids].some((id) => inDish.has(id)));
+  return !!parts[0]?.ids && said.includes(parts[0]) && said.every((x) => [...x.ids!].some((id) => out.has(id)));
+}
+
 // ---------------------------------------------------------------------------
 // 作り方
 // ---------------------------------------------------------------------------
-
-const shortNameOf = (name: string): string => name.replace(/（.*?）/g, '');
 
 function amountOf(catalog: Catalog, di: DishIngredient, servings: number, share = 1): RecipeAmount {
   const i = catalog.ingredientById.get(di.ingredientId);
@@ -160,15 +235,48 @@ const kidServingsOf = (eating: Member[]): number => eating.filter((m) => hasKids
  * ひとことを入れる）。
  * 「うちの材料メモ」で材料の種類を変えた定番と、自由入力の定番は、手順を出さない（書いてある手順と材料が合わないので。
  * 除外に合わせて材料を抜いた料理に、その材料を使う手順を見せないため）。
+ * swaps：その日だけ材料を替えて作る物（PlannedMeal.swaps）。手順の文と量を、代わりの食材に直し、入れない物の手順は出さない。
  */
-export function recipeFor(household: Household, catalog: Catalog, dish: Dish, servings: number, kidServings: number): CookingRecipe {
+export function recipeFor(
+  household: Household,
+  catalog: Catalog,
+  dish: Dish,
+  servings: number,
+  kidServings: number,
+  swaps: readonly MealSwap[] = [],
+): CookingRecipe {
   const kids = kidServings > 0;
-  const items = ingredientsOf(household, dish);
-  const byId = new Map(items.map((x) => [x.ingredientId, x]));
+  const original = ingredientsOf(household, dish);
+  const byId = new Map(original.map((x) => [x.ingredientId, x]));
   const source = catalog.recipes.get(dish.id) ?? [];
   const fits = catalog.dishById.has(dish.id) && dish.ingredients.length === byId.size && dish.ingredients.every((x) => byId.has(x.ingredientId));
 
-  const shown = fits ? source.filter((s) => kids || !s.kids) : [];
+  // 材料を替える物。もとの食材の id → 代わりの食材（null は、入れない）。
+  const mine = new Map(swaps.filter((x) => x.dishId === dish.id && byId.has(x.from)).map((x) => [x.from, x.to]));
+  const out = new Set([...mine].filter(([, to]) => to === null).map(([from]) => from));
+  const items = mine.size > 0 ? withMealSwaps(household, dish, swaps).ingredients : original;
+  const nameOf = (id: string) => shortNameOf(catalog.ingredientById.get(id)?.name ?? id);
+  const renames = [...mine].flatMap(([fromId, to]) => {
+    const from = catalog.ingredientById.get(fromId);
+    const by = to ? catalog.ingredientById.get(to.ingredientId) : undefined;
+    if (!from || !by) return [];
+    const say = catalog.dishById.get(dish.id)?.ingredients.find((x) => x.ingredientId === fromId)?.instead?.find((x) => x.ingredientId === by.id)?.say;
+    const raw = from.kind === 'beef' && (by.kind === 'pork' || by.kind === 'chicken');
+    return [{ raw, reword: (text: string) => renameFood(catalog, text, from, by, say ?? []) }];
+  });
+  const reworded = (text: string) => renames.reduce((t, r) => r.reword(t), text);
+  const cookThrough = (text: string): string[] =>
+    /炒め|焼|煮|揚げ/.test(text) && renames.some((r) => r.raw && r.reword(text) !== text) ? [COOK_THROUGH] : [];
+  /** その手順で、入れない物（「小ねぎは、なしで作ります」）。 */
+  const without = (text: string, use: readonly { ingredientId: string }[]): string[] => {
+    if (out.size === 0) return [];
+    const said = splitFoods(catalog, text);
+    const names = [...out].filter((id) => use.some((u) => u.ingredientId === id) || said.some((x) => x.ids?.has(id))).map(nameOf);
+    return names.length > 0 ? [`${names.join('と')}は、なしで作ります。`] : [];
+  };
+
+  const inDish = new Set(byId.keys());
+  const shown = fits ? source.filter((s) => (kids || !s.kids) && !(out.size > 0 && onlyAbout(catalog, s.text, s.use, inDish, out))) : [];
   // 子どもの分を取り分けたあとに入れる辛みは、大人の分だけ（子どもだけで食べる日は、減らしようがないのでそのまま）。
   const forAdults = servings - kidServings;
   const hotServings = shown.some((s) => s.kids) && forAdults > 0.05 ? forAdults : servings;
@@ -177,9 +285,9 @@ export function recipeFor(household: Household, catalog: Catalog, dish: Dish, se
   const used = new Map<string, number>();
   const steps = shown.map((s): CookingStep => {
     const step: CookingStep = {
-      text: s.text,
+      text: reworded(s.text),
       use: s.use.flatMap((u) => {
-        const di = byId.get(u.ingredientId);
+        const di = mine.has(u.ingredientId) ? mine.get(u.ingredientId) : byId.get(u.ingredientId);
         if (!di) return [];
         const before = used.get(u.ingredientId) ?? 0;
         used.set(u.ingredientId, before + u.share);
@@ -188,14 +296,14 @@ export function recipeFor(household: Household, catalog: Catalog, dish: Dish, se
         return [amount];
       }),
       kids: s.kids ?? false,
-      tips: [s.tip, kids ? s.kidTip : undefined].filter((t): t is string => t !== undefined),
+      tips: [...[s.tip, kids ? s.kidTip : undefined].filter((t): t is string => t !== undefined).map(reworded), ...cookThrough(s.text), ...without(s.text, s.use)],
     };
     if (s.minutes !== undefined) step.minutes = s.minutes;
     if (s.water !== undefined) step.water = volume(s.water * servings);
     return step;
   });
 
-  return {
+  const recipe: CookingRecipe = {
     dishId: dish.id,
     name: dish.name,
     minutes: dish.minutes,
@@ -203,6 +311,8 @@ export function recipeFor(household: Household, catalog: Catalog, dish: Dish, se
     ingredients: items.map((di) => sized(di)),
     steps,
   };
+  if (mine.size > 0) recipe.swaps = [...mine].map(([from, to]) => ({ from: nameOf(from), to: to && nameOf(to.ingredientId) }));
+  return recipe;
 }
 
 /** その日の献立の料理の作り方（主菜・副菜・汁物の順）。みんな外で食べる日・献立にない料理は出さない。 */
@@ -211,13 +321,13 @@ export function recipesOfMeal(state: AppState, catalog: Catalog, meal: PlannedMe
   const kids = kidServingsOf(eatingMembers(state.household, meal.absentMemberIds));
   return meal.dishIds.flatMap((id) => {
     const dish = findDishIn(state.household, catalog, id);
-    return dish ? [recipeFor(state.household, catalog, dish, meal.servings, kids)] : [];
+    return dish ? [recipeFor(state.household, catalog, dish, meal.servings, kids, meal.swaps)] : [];
   });
 }
 
-/** 献立に入れる前に見る作り方（家族みんなで食べる量）。 */
-export function recipeOfDish(state: AppState, catalog: Catalog, dishId: string): CookingRecipe | null {
+/** 献立に入れる前に見る作り方（家族みんなで食べる量）。swaps：材料を替えて作る物（「いまある物で作る」）。 */
+export function recipeOfDish(state: AppState, catalog: Catalog, dishId: string, swaps: readonly MealSwap[] = []): CookingRecipe | null {
   const dish = findDishIn(state.household, catalog, dishId);
   if (!dish) return null;
-  return recipeFor(state.household, catalog, dish, servingsFor(state.household) || 1, kidServingsOf(eatingMembers(state.household)));
+  return recipeFor(state.household, catalog, dish, servingsFor(state.household) || 1, kidServingsOf(eatingMembers(state.household)), swaps);
 }

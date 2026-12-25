@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { addDays, formatJa, weekStartOf, weekdayOf } from './dates';
 import { seedFrom } from './rng';
-import { dinnerDatesOfWeek, everyoneOut, findDishIn, ingredientsOf, mealOn, sortMeals } from './context';
+import { dinnerDatesOfWeek, everyoneOut, ingredientsOf, isExtraDinner, mealDishes, mealOn, sortMeals } from './context';
 import { planWeek } from './planner';
 import { buildShoppingLists, FREEZE_NOTE } from './shopping';
 import { excludedDishCount, householdNotices } from './safety';
@@ -118,12 +118,20 @@ export function planDateForWeek(state: AppState, weekStart: ISODate): ISODate | 
 }
 
 /**
+ * その週の献立を、もう作ったか。献立の曜日でない日に自分で足した夕食（「いまある物で作る」の土曜など）だけなら、まだ作っていない
+ * （それを数えると、その週の献立が作られなくなる）。
+ */
+function weekPlanned(s: AppState, weekStart: ISODate): boolean {
+  return s.meals.some((m) => weekStartOf(m.date) === weekStart && !isExtraDinner(s.household.settings, m));
+}
+
+/**
  * 必要なら来週の献立を作る（state を書き換える）。作った週の月曜を返す。
  * now を付けると、作る日（最初の買い物日の前日）を待たずに作る（初回で今週の献立日が残っていないとき）。
  */
 export function ensureUpcomingWeek(s: AppState, catalog: Catalog, now = false): ISODate | null {
   const next = addDays(weekStartOf(s.today), 7);
-  if (s.meals.some((m) => weekStartOf(m.date) === next)) return null;
+  if (weekPlanned(s, next)) return null;
   const planDate = planDateForWeek(s, next);
   if (!planDate || (!now && s.today < planDate)) return null;
   const meals = planWeek(s, catalog, next);
@@ -138,7 +146,7 @@ export function ensureUpcomingWeek(s: AppState, catalog: Catalog, now = false): 
  */
 function ensureCurrentWeek(s: AppState, catalog: Catalog): ISODate | null {
   const ws = weekStartOf(s.today);
-  if (s.meals.some((m) => weekStartOf(m.date) === ws)) return null;
+  if (weekPlanned(s, ws)) return null;
   const planDate = planDateForWeek(s, ws);
   if (!planDate || s.today < planDate) return null;
   const meals = planWeek(s, catalog, ws, s.today);
@@ -161,21 +169,19 @@ export function setStock(s: AppState, ingredientId: string, level: StockLevel, f
       it.frozen = frozen;
     }
     if (level === 'none') it.frozen = false;
+    if (level === 'some') it.seenOn = s.today;
+    else delete it.seenOn;
   } else {
     s.inventory.push({ ingredientId, level, acquiredOn: s.today, frozen: level === 'none' ? false : frozen });
   }
 }
 
-/** 「作った」→ その日の材料の在庫を1段階下げる。 */
+/** 「作った」→ その日の材料の在庫を1段階下げる。その日よりあとに、家にある量を聞いた食材は、そのまま（InventoryItem.seenOn）。 */
 export function lowerStockForMeal(s: AppState, catalog: Catalog, meal: PlannedMeal): void {
   const ids = new Set<string>();
-  for (const dishId of meal.dishIds) {
-    const dish = findDishIn(s.household, catalog, dishId);
-    if (!dish) continue;
-    for (const di of ingredientsOf(s.household, dish)) ids.add(di.ingredientId);
-  }
+  for (const dish of mealDishes(s.household, catalog, meal)) for (const di of ingredientsOf(s.household, dish)) ids.add(di.ingredientId);
   for (const it of s.inventory) {
-    if (!ids.has(it.ingredientId)) continue;
+    if (!ids.has(it.ingredientId) || (it.seenOn && it.seenOn > meal.date)) continue;
     const ing = catalog.ingredientById.get(it.ingredientId);
     if (ing?.pantry) continue;
     if (it.level === 'plenty') it.level = 'some';
@@ -195,9 +201,7 @@ export function frozenIngredientNames(s: AppState, catalog: Catalog, meal: Plann
 export function thawPlan(s: AppState, catalog: Catalog, meal: PlannedMeal): { dish: Dish; names: string[] }[] {
   const out: { dish: Dish; names: string[] }[] = [];
   const seen = new Set<string>();
-  for (const dishId of meal.dishIds) {
-    const dish = findDishIn(s.household, catalog, dishId);
-    if (!dish) continue;
+  for (const dish of mealDishes(s.household, catalog, meal)) {
     const names: string[] = [];
     for (const di of ingredientsOf(s.household, dish)) {
       const ing = catalog.ingredientById.get(di.ingredientId);

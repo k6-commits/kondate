@@ -212,7 +212,8 @@ describe('3つの案にする', () => {
         expect(by.quick.average).toBeLessThanOrEqual(Math.min(by.world.average, by.save.average));
       }
     }
-  });
+    // 36回分の1週間を組む（ふだんは1秒ほど）。ほかのテストと同時に動かして混み合っても、時間切れにしない。
+  }, 20_000);
 });
 
 describe('AI の書いた理由を確かめる', () => {

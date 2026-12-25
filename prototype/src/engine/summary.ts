@@ -2,7 +2,7 @@
 import type { AppState, Card, Catalog, ISODate, WeeklySummary } from './types';
 import { AISLE_LABEL, AISLE_ORDER } from './types';
 import { addDays, formatJa, weekStartOf } from './dates';
-import { everyoneOut, findDishIn, ingredientsOf } from './context';
+import { everyoneOut, findDishIn, ingredientsOf, mealDishes } from './context';
 import { checkinFor, checkinLine } from './checkin';
 import {
   NO_DINNER_TEXT,
@@ -52,9 +52,7 @@ export function weeklySummary(state: AppState, catalog: Catalog, weekStart: ISOD
   const usedIngredients = new Set<string>();
   for (const m of meals) {
     if (m.status !== 'cooked') continue;
-    for (const id of m.dishIds) {
-      const dish = findDishIn(state.household, catalog, id);
-      if (!dish) continue;
+    for (const dish of mealDishes(state.household, catalog, m)) {
       for (const di of ingredientsOf(state.household, dish)) usedIngredients.add(di.ingredientId);
     }
   }

@@ -7,6 +7,7 @@ import { EXTRA_DISHES, EXTRA_INGREDIENTS } from './extras';
 import { PRICES } from './prices';
 import { COUNTERS } from './counters';
 import { RECIPES } from './recipes';
+import { OPTIONAL, RARE_PANTRY, withSwaps } from './swaps';
 
 /**
  * 料理・食材のマスタから Catalog を作る。extras は夕食のほかの食事（朝ごはん・お弁当・家の昼）。夕食の献立と読み取りには使わない。
@@ -44,13 +45,22 @@ function withCounter(i: Ingredient): Ingredient {
   return c ? { ...i, ...c } : i;
 }
 
-/** 標準の料理（日本の家庭の定番）と、世界の料理（world.ts）。 */
-export const ALL_DISHES: Dish[] = [...DISHES, ...WORLD_DISHES];
+/** 家にないことが多い調味料のしるし（「いまある物で作る」で使う）を付ける。 */
+function withRare(i: Ingredient): Ingredient {
+  return RARE_PANTRY.has(i.id) ? { ...i, rare: true } : i;
+}
+
 /** 標準の食材と、世界の料理・朝ごはん・お弁当のための食材。値段の目安と数え方つき。 */
-export const ALL_INGREDIENTS: Ingredient[] = [...INGREDIENTS, ...WORLD_INGREDIENTS, ...EXTRA_INGREDIENTS].map(withPrice).map(withCounter);
+export const ALL_INGREDIENTS: Ingredient[] = [...INGREDIENTS, ...WORLD_INGREDIENTS, ...EXTRA_INGREDIENTS]
+  .map(withPrice)
+  .map(withCounter)
+  .map(withRare);
+const INGREDIENT_BY_ID = new Map(ALL_INGREDIENTS.map((i) => [i.id, i]));
+/** 標準の料理（日本の家庭の定番）と、世界の料理（world.ts）。材料には、なくても作れるしるしと、代わりに使える物を付ける（swaps.ts）。 */
+export const ALL_DISHES: Dish[] = [...DISHES, ...WORLD_DISHES].map((d) => withSwaps(d, INGREDIENT_BY_ID));
 
 /** アプリで使う標準の料理マスタ・食材マスタ。 */
 export const defaultCatalog: Catalog = buildCatalog(ALL_DISHES, ALL_INGREDIENTS, ALLERGENS, EXTRA_DISHES, RECIPES);
 
-export { ALLERGENS, INGREDIENTS, DISHES, WORLD_DISHES, WORLD_INGREDIENTS, EXTRA_DISHES, EXTRA_INGREDIENTS, PRICES, COUNTERS, RECIPES };
+export { ALLERGENS, INGREDIENTS, DISHES, WORLD_DISHES, WORLD_INGREDIENTS, EXTRA_DISHES, EXTRA_INGREDIENTS, PRICES, COUNTERS, RECIPES, OPTIONAL };
 export { DEMO_ONBOARDING } from './demo';

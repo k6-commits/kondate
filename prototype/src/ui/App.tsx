@@ -7,15 +7,17 @@
 // 日付はいつも本物の日付で進める。
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import type { Action, AppState, Catalog, CountryId, Household, ISODate, OnboardingInput, WorldSettings } from '../engine';
+import type { Action, AppState, Catalog, CountryId, Household, ISODate, OnboardingInput, PlannedMeal, WorldSettings } from '../engine';
 import {
   addDays,
   advanceDay,
   applyAction,
   buildShoppingLists,
   createInitialState,
+  droppedMealsText,
   formatJa,
   handleUserText,
+  isExtraDinner,
   weekStartOf,
   weekdayOf,
 } from '../engine';
@@ -282,22 +284,28 @@ function redoneDays(before: AppState, after: AppState): { redone: ISODate[]; rak
   return { redone: changed.filter((m) => !isRaku(m)).map((m) => m.date), raku: changed.filter(isRaku).map((m) => m.date) };
 }
 
+/** 作り直しで外した日（献立の曜日でない日に自分で足した夕食が、今の家族に出せなくなったとき。エンジンの regenerate_week）。 */
+function droppedMeals(before: AppState, after: AppState): PlannedMeal[] {
+  return before.meals.filter((m) => m.date >= before.today && m.status === 'planned' && !after.meals.some((n) => n.date === m.date));
+}
+
 /**
  * 家族の変更の知らせの続き。トークの返事（エンジンの regenerate_week の keepSafe）の1行目と同じ言い方にする：
  * 「11/11(水)は、家族の変更に合わせて作り直しました。11/9(月)は、ラク日のまま料理を替えました。ほかの日は、そのままです。」
  * 週が2つ作り直されたときは、日をまとめて1つの文にする。
  */
-function familyRedoText(redone: ISODate[], raku: ISODate[]): string {
-  if (redone.length === 0 && raku.length === 0) return '家族の変更に当たる料理はないので、献立はそのままです。人数と買い物リストは直しました。';
+function familyRedoText(redone: ISODate[], raku: ISODate[], dropped: string): string {
+  if (redone.length === 0 && raku.length === 0 && !dropped) return '家族の変更に当たる料理はないので、献立はそのままです。人数と買い物リストは直しました。';
   const a = redone.length > 0 ? `${redone.map(formatJa).join('・')}は、家族の変更に合わせて作り直しました。` : '';
   const b = raku.length > 0 ? `${raku.map(formatJa).join('・')}は、ラク日のまま料理を替えました。` : '';
-  return `${a}${b}ほかの日は、そのままです。`;
+  return `${a}${b}${dropped}ほかの日は、そのままです。`;
 }
 
 /**
  * その週に、作り直せる献立の日があるか（エンジンの regenerate_week と同じ考え方）。
  * みんな外で食べる日（家で食べる人がいない日）は、エンジンが作り直さずに残すので数えない
  * （その日しか残っていなければ、作り直さずに買い物リストだけを直す）。
+ * 献立の曜日でない日に自分で足した夕食も、今の家族に出せるか確かめ直すので、数える。
  */
 function hasDaysToPlan(s: AppState, weekStart: ISODate): boolean {
   const todayMeal = s.meals.find((m) => m.date === s.today);
@@ -305,7 +313,8 @@ function hasDaysToPlan(s: AppState, weekStart: ISODate): boolean {
   const from = weekStart > s.today ? weekStart : todayFixed ? addDays(s.today, 1) : s.today;
   const end = addDays(weekStart, 6);
   for (let d = from; d <= end; d = addDays(d, 1)) {
-    if (s.household.settings.dinnerWeekdays.includes(weekdayOf(d)) && !nobodyEatsOn(s, d)) return true;
+    const extra = s.meals.some((m) => m.date === d && m.status === 'planned' && isExtraDinner(s.household.settings, m));
+    if ((extra || s.household.settings.dinnerWeekdays.includes(weekdayOf(d))) && !nobodyEatsOn(s, d)) return true;
   }
   return false;
 }
@@ -1005,12 +1014,17 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     }
     let regenerated = false;
     if (change.regenerate) {
-      // 献立の曜日から外れた、これからの献立は消す（作り直しでは上書きされないため）。
+      // 献立の曜日から外れた、これからの献立は消す（作り直しでは上書きされないため）。もともと献立の曜日でない日に自分で足した夕食は残す。
       const dinner = new Set<number>(next.settings.dinnerWeekdays);
       s = {
         ...s,
         meals: s.meals.filter(
-          (m) => m.date < s.today || dinner.has(weekdayOf(m.date)) || m.status === 'cooked' || m.status === 'skipped',
+          (m) =>
+            m.date < s.today ||
+            dinner.has(weekdayOf(m.date)) ||
+            m.status === 'cooked' ||
+            m.status === 'skipped' ||
+            isExtraDinner(prev.household.settings, m),
         ),
       };
       const thisWeek = weekStartOf(s.today);
@@ -1038,7 +1052,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     } else if (change.keepSafe) {
       // トークの返事（エンジンの regenerate_week の keepSafe）と同じ言い方にする。
       const { redone, raku } = redoneDays(prev, s);
-      showToast(`${change.toast}${familyRedoText(redone, raku)}`);
+      showToast(`${change.toast}${familyRedoText(redone, raku, droppedMealsText(s, catalog, droppedMeals(prev, s)))}`);
     } else {
       showToast(`${change.toast}献立も作り直しました。${keptText(prev, s)}`);
     }

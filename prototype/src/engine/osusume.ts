@@ -29,8 +29,10 @@ import {
   everyoneOut,
   findDishIn,
   ingredientsOf,
+  isExtraDinner,
   isFavorite,
   isNewDish,
+  mealDishes,
   mealOn,
   servingsFor,
   sortMeals,
@@ -287,13 +289,15 @@ function frameOf(state: AppState, catalog: Catalog, wish: OsusumeWish): Frame {
     ...state,
     household,
     inventory: withStock(state, catalog, wish.useUp),
-    // この週で、もう献立を作らない曜日の日は外す。
-    meals: state.meals.filter((m) => !(upcoming(m) && !settings.dinnerWeekdays.includes(weekdayOf(m.date)))),
+    // この週で、もう献立を作らない曜日の日は外す（献立の曜日でない日に、家族が自分で足した夕食は残す）。
+    meals: state.meals.filter(
+      (m) => !upcoming(m) || settings.dinnerWeekdays.includes(weekdayOf(m.date)) || isExtraDinner(state.household.settings, m),
+    ),
   };
   const dates = dinnerDatesOfWeek(settings, wish.weekStart).filter((d) => d >= from);
   const keep = new Set<ISODate>();
   for (const m of next.meals) {
-    if (!upcoming(m)) continue;
+    if (!upcoming(m) || !dates.includes(m.date)) continue;
     if (everyoneOut(household, m) || (wish.keepMine && isMine(m) && stillFits(next, catalog, m))) keep.add(m.date);
   }
   const costs = new Map<string, number | null>();
@@ -330,12 +334,11 @@ const isMine = (m: PlannedMeal) => m.changedBy === 'user' || m.changedBy === 'sa
 
 /** 決まっている日を、今の家族でもそのまま出せるか（安全と旬）。 */
 function stillFits(state: AppState, catalog: Catalog, meal: PlannedMeal): boolean {
+  const dishes = mealDishes(state.household, catalog, meal);
   return (
-    meal.dishIds.length > 0 &&
-    meal.dishIds.every((id) => {
-      const d = findDishIn(state.household, catalog, id);
-      return !!d && inSeason(d, meal.date) && isAllowed(isSafeOn(state, catalog, d, meal.absentMemberIds), state.household);
-    })
+    dishes.length > 0 &&
+    dishes.length === meal.dishIds.length &&
+    dishes.every((d) => inSeason(d, meal.date) && isAllowed(isSafeOn(state, catalog, d, meal.absentMemberIds), state.household))
   );
 }
 
@@ -922,15 +925,20 @@ export function checkOsusumePlan(state: AppState, catalog: Catalog, wish: Osusum
   return null;
 }
 
-/** 献立を作る曜日を変えたとき、もう1つの週（今週か来週）もそろえる：作らない曜日の日を外し、足りない日を作る。 */
-function alignOtherWeek(s: AppState, catalog: Catalog, decided: ISODate): ISODate[] {
+/**
+ * 献立を作る曜日を変えたとき、もう1つの週（今週か来週）もそろえる：作らない曜日の日を外し、足りない日を作る。
+ * old（変える前の設定）で、献立の曜日でない日に家族が自分で足した夕食は、外さない。
+ */
+function alignOtherWeek(s: AppState, catalog: Catalog, decided: ISODate, old: AppState['household']['settings']): ISODate[] {
   const now = weekStartOf(s.today);
   const ws = decided === now ? addDays(now, 7) : now;
   const from = openFrom(s, ws);
   const inWeek = (m: PlannedMeal) => weekStartOf(m.date) === ws;
-  if (!s.meals.some(inWeek)) return [];
+  if (!s.meals.some((m) => inWeek(m) && !isExtraDinner(old, m))) return [];
   const { dinnerWeekdays } = s.household.settings;
-  const drop = s.meals.filter((m) => inWeek(m) && m.date >= from && m.status === 'planned' && !dinnerWeekdays.includes(weekdayOf(m.date))).map((m) => m.date);
+  const drop = s.meals
+    .filter((m) => inWeek(m) && m.date >= from && m.status === 'planned' && !dinnerWeekdays.includes(weekdayOf(m.date)) && !isExtraDinner(old, m))
+    .map((m) => m.date);
   if (drop.length > 0) s.meals = s.meals.filter((m) => !drop.includes(m.date));
   const fresh = planWeek(s, catalog, ws, from, `osusume${s.seq}`, new Set(s.meals.filter(inWeek).map((m) => m.date)));
   if (fresh.length > 0) s.meals = sortMeals([...s.meals, ...fresh]);
@@ -959,7 +967,7 @@ export function decideOsusume(state: AppState, catalog: Catalog, wish: OsusumeWi
   const shopBefore = s0.shopping;
   const s = clone(withMeals(f, plan.meals));
   const daysChanged = [...s.household.settings.dinnerWeekdays].sort().join() !== [...state.household.settings.dinnerWeekdays].sort().join();
-  const others = daysChanged ? alignOtherWeek(s, catalog, wish.weekStart) : [];
+  const others = daysChanged ? alignOtherWeek(s, catalog, wish.weekStart, state.household.settings) : [];
   s.osusume = { countries: [...wish.countries], theme: plan.theme };
   dropProposalsFor(s, [...f.dates, ...others]);
   refreshShopping(s, catalog);

@@ -1,5 +1,5 @@
 import type { AppState, PlannedMeal, ShoppingList } from './index';
-import { AISLE_ORDER, advanceDay, applyAction, buildShoppingLists, createInitialState } from './index';
+import { AISLE_ORDER, advanceDay, applyAction, buildShoppingLists, createInitialState, handleUserText } from './index';
 import { MONDAY, catalog, demoInput } from './__fixtures__/catalog';
 
 function meal(date: string, dishIds: string[], servings = 3.2): PlannedMeal {
@@ -176,5 +176,71 @@ describe('メモ・要確認・チェック', () => {
     expect(next.shopping.find((l) => l.date === '2026-11-10')).toBeUndefined();
     const after = advanceDay(advanceDay(next, catalog).state, catalog).state; // 木曜
     expect(after.shopping.find((l) => l.date === MONDAY)).toBeUndefined();
+  });
+});
+
+describe('先の日の分に買ってある物を、もっと前の日に使うとき', () => {
+  const [TUE, WED, THU, FRI] = ['2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13'];
+  /** 月曜に、鶏もも肉をまとめて買ってある火曜日（買い物の曜日は月・水）。 */
+  function bought(packs: number, forDates: string[], meals: PlannedMeal[], over: Partial<AppState> = {}): AppState {
+    const s = withMeals(meals, over);
+    s.today = TUE;
+    s.inventory = [{ ingredientId: 'chicken_thigh', level: 'plenty', acquiredOn: MONDAY, frozen: true }];
+    s.shopping = [
+      {
+        date: MONDAY,
+        pantry: [],
+        items: [
+          {
+            ingredientId: 'chicken_thigh', name: '鶏もも肉', aisle: 'meat', amount: packs * 300, unit: 'g', packs,
+            label: `鶏もも肉 1パック（約300g）${packs > 1 ? `×${packs}` : ''}`, forDates, checked: true, bought: packs * 300, notes: [], uncertain: false,
+          },
+        ],
+      },
+    ];
+    return s;
+  }
+
+  it('足りなくなる日の分を、これからの買い物リストに入れ直す（今日の分は買わせない）', () => {
+    // 木曜のから揚げ（384g）のために2パック（600g）買ってある。それを今日の照り焼き（320g）に使う。
+    const s = bought(2, [THU], [meal(TUE, ['teriyaki_chicken']), meal(THU, ['karaage'])]);
+    const lists = buildShoppingLists(s, catalog);
+    expect(item(lists, TUE, 'chicken_thigh')).toBeUndefined();
+    expect(item(lists, WED, 'chicken_thigh')).toMatchObject({ forDates: [THU], packs: 1 });
+    // 前のリストからは、その日が外れる（作り直しても、同じ結果になる）。
+    expect(lists.some((l) => l.date === MONDAY)).toBe(false);
+    expect(buildShoppingLists({ ...s, shopping: lists }, catalog)).toEqual(lists);
+  });
+
+  it('残りで足りる日は、そのまま（買い足させない）', () => {
+    // 親子丼（256g）に使っても、344g 残る。木曜の照り焼き（320g）は作れる。
+    const s = bought(2, [THU], [meal(TUE, ['oyakodon']), meal(THU, ['teriyaki_chicken'])]);
+    const lists = buildShoppingLists(s, catalog);
+    expect(lists.filter((l) => l.date >= TUE).flatMap((l) => l.items).some((i) => i.ingredientId === 'chicken_thigh')).toBe(false);
+    expect(item(lists, MONDAY, 'chicken_thigh')?.forDates).toEqual([THU]);
+  });
+
+  it('買ってある日のあとの献立は、その残りだけを当てにする', () => {
+    // 1パック（300g）は木曜の照り焼きで使い切る。金曜のから揚げの分は、買う。
+    const s = bought(1, [THU], [meal(THU, ['teriyaki_chicken'], 3), meal(FRI, ['karaage'])]);
+    const it = item(buildShoppingLists(s, catalog), WED, 'chicken_thigh');
+    expect(it).toMatchObject({ forDates: [FRI], packs: 1 });
+  });
+
+  it('「鶏もも切れた」で、前に買った分もなくなったことにして、これからのリストに入れる', () => {
+    const s = bought(2, [THU], [meal(THU, ['karaage'])]);
+    const r = handleUserText(s, catalog, '鶏もも切れた');
+    expect(item(r.state.shopping, WED, 'chicken_thigh')).toMatchObject({ forDates: [THU], packs: 2, checked: false });
+    expect(r.replies[0].text).toContain('買い物リストに入れました');
+  });
+
+  it('今日の買い物でチェックした物も、「切れた」でチェックを外す', () => {
+    const s0 = withMeals([meal(MONDAY, ['karaage'])]);
+    const s1 = { ...s0, shopping: buildShoppingLists(s0, catalog) };
+    const s2 = applyAction(s1, catalog, { type: 'check_item', shoppingDate: MONDAY, ingredientId: 'chicken_thigh', checked: true }).state;
+    expect(item(s2.shopping, MONDAY, 'chicken_thigh')?.checked).toBe(true);
+    const s3 = handleUserText(s2, catalog, '鶏もも切れた').state;
+    expect(item(s3.shopping, MONDAY, 'chicken_thigh')).toMatchObject({ checked: false, packs: 2 });
+    expect(item(s3.shopping, MONDAY, 'chicken_thigh')).not.toHaveProperty('bought');
   });
 });

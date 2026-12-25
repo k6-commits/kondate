@@ -2,7 +2,7 @@
 import type { AppState, Catalog, ISODate, Ingredient, ShoppingItem, ShoppingList, StockLevel, Unit } from './types';
 import { ACCESS_LABEL, AISLE_ORDER, UNIT_LABEL } from './types';
 import { diffDays, formatJa, weekdayOf } from './dates';
-import { everyoneOut, findDishIn, hasAllergenExclusion, ingredientsOf, shoppingDateFor } from './context';
+import { everyoneOut, hasAllergenExclusion, ingredientsOf, mealDishes, shoppingDateFor } from './context';
 import { compareJa } from './util';
 import { extrasOn } from './extras';
 
@@ -80,14 +80,102 @@ function usableLevel(state: AppState, ing: Ingredient, date: ISODate): StockLeve
   return it.level;
 }
 
+const lower = (level: StockLevel): StockLevel => (level === 'plenty' ? 'some' : 'none');
+
+/** その日に使う材料（夕食と、ほかの食事）の量。 */
+function usedOn(state: AppState, catalog: Catalog, date: ISODate, ingredientId: string): number {
+  const amountIn = (items: { ingredientId: string; amount: number }[]) => items.reduce((n, di) => n + (di.ingredientId === ingredientId ? di.amount : 0), 0);
+  let sum = 0;
+  for (const m of state.meals) {
+    if (m.date !== date || m.status === 'skipped' || m.servings <= 0 || everyoneOut(state.household, m)) continue;
+    for (const dish of mealDishes(state.household, catalog, m)) sum += amountIn(ingredientsOf(state.household, dish)) * m.servings;
+  }
+  for (const x of extrasOn(state.household, catalog, date)) sum += amountIn(ingredientsOf(state.household, x.dish)) * x.servings;
+  return sum;
+}
+
+/**
+ * 前の買い物で、先の日の分に買った物の残り（unit。買った量から、買った日から今日までに作った分を引く）。
+ * チェックしていなければ、いくつ買ったかわからないので 0。
+ */
+function leftFromPast(state: AppState, catalog: Catalog, past: ShoppingList[], ing: Ingredient): number {
+  let bought = 0;
+  let since = state.today;
+  for (const l of past) {
+    for (const it of l.items) {
+      if (it.ingredientId !== ing.id || !it.forDates.some((d) => d >= state.today)) continue;
+      bought += boughtOf(it, ing);
+      if (l.date < since) since = l.date;
+    }
+  }
+  if (bought <= 0) return 0;
+  const cooked = state.meals.filter((m) => m.date >= since && m.date <= state.today && (m.status === 'cooked' || m.status === 'unconfirmed'));
+  return Math.max(0, bought - cooked.reduce((n, m) => n + usedOn(state, catalog, m.date, ing.id), 0));
+}
+
+/**
+ * 1つの食材の、家にある分の割り当て。使う日の順に、新しく要る分（fresh）と、前の買い物で買ってある分（held）に使っていく。
+ * net：新しく要る分のうち、買い足す量。
+ * short：前の買い物で買ってあったのに、もっと前の日の料理に使うので、足りなくなる日（買い物リストに入れ直す）。
+ */
+function shareStock(
+  state: AppState,
+  ing: Ingredient,
+  fresh: readonly Use[],
+  held: readonly Use[],
+  left: number,
+): { net: Map<Use, number>; short: ISODate[] } {
+  const net = new Map<Use, number>();
+  const short: ISODate[] = [];
+  const uses = [...fresh.map((use) => ({ use, isHeld: false })), ...held.map((use) => ({ use, isHeld: true }))].sort((a, b) =>
+    a.use.date < b.use.date ? -1 : a.use.date > b.use.date ? 1 : Number(a.isHeld) - Number(b.isHeld),
+  );
+  let level: StockLevel = uses.length > 0 ? usableLevel(state, ing, uses[0].use.date) : 'none';
+  let rest = level === 'none' ? 0 : left;
+  let taken = false; // 新しく要る分に、家にある物を使ったか
+  for (const { use, isHeld } of uses) {
+    const covers = level === 'plenty' ? use.amount : Math.max(level === 'some' ? (ing.pack ? ing.pack.size / 2 : use.amount / 2) : 0, rest);
+    if (isHeld) {
+      // 買った量は「約300g」のように幅があるので、1割までの不足は足りるとみる（packCount と同じ）。
+      if (taken && covers * 1.1 + 1e-9 < use.amount) short.push(use.date);
+    } else if (usableLevel(state, ing, use.date) === 'none' || (level === 'none' && rest <= 0)) {
+      net.set(use, use.amount);
+      continue;
+    } else {
+      net.set(use, Math.max(0, use.amount - covers));
+      taken = true;
+    }
+    level = lower(level);
+    rest = Math.max(0, rest - use.amount);
+  }
+  return { net, short };
+}
+
 /** 公開API：献立と在庫から買い物リストを作り直す。既存リストのチェック状態は引き継ぐ。 */
 export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingList[] {
+  // 前の買い物で買った物を、もっと前の日の料理に使うと、先の日の分が足りなくなることがある（「いまある物で作る」で、木曜の分の
+  // 鶏肉を今日使うなど）。足りなくなる日は、前のリストから外して、これからのリストに入れ直す。
+  let past = state.shopping.filter((l) => l.date < state.today);
+  for (;;) {
+    const r = listsFrom(state, catalog, past);
+    if (r.short.size === 0) return r.lists;
+    past = past.map((l) => ({
+      ...l,
+      items: l.items.map((it) => {
+        const days = r.short.get(it.ingredientId);
+        return days ? { ...it, forDates: it.forDates.filter((d) => !days.has(d)) } : it;
+      }),
+    }));
+  }
+}
+
+function listsFrom(state: AppState, catalog: Catalog, before: ShoppingList[]): { lists: ShoppingList[]; short: Map<string, Set<ISODate>> } {
   const { household, today } = state;
   const settings = household.settings;
   const markUncertain = hasAllergenExclusion(household);
 
   // 過ぎた買い物日のリストは、まだ先の献立の分があるあいだ残す（買った物を二重に載せない）。
-  const past = state.shopping.filter((l) => l.date < today && l.items.some((i) => i.forDates.some((d) => d >= today)));
+  const past = before.filter((l) => l.items.some((i) => i.forDates.some((d) => d >= today)));
   const covered = new Set<string>();
   for (const l of past) for (const it of l.items) for (const d of it.forDates) if (d >= today) covered.add(`${it.ingredientId}|${d}`);
   const prevChecked = new Set<string>();
@@ -103,6 +191,9 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
   }
 
   const uses = new Map<string, Use[]>();
+  // 前の買い物で買ってある分（covered）。
+  const held = new Map<string, Use[]>();
+  const add = (to: Map<string, Use[]>, ingId: string, use: Use) => to.set(ingId, [...(to.get(ingId) ?? []), use]);
   const pantry = new Map<ISODate, Set<string>>();
   const shopDates = new Set<ISODate>();
   // 「切れた」と言われた常備品（在庫が none）は、最初に使う日の買い物リストに「買い足し」として載せる。
@@ -118,9 +209,7 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
     const pantryNames: string[] = [];
     let fresh = 0;
     let coveredCount = 0;
-    for (const dishId of meal.dishIds) {
-      const dish = findDishIn(household, catalog, dishId);
-      if (!dish) continue;
+    for (const dish of mealDishes(household, catalog, meal)) {
       for (const di of ingredientsOf(household, dish)) {
         const ing = catalog.ingredientById.get(di.ingredientId);
         if (!ing || di.amount <= 0) continue;
@@ -136,16 +225,15 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
           }
           continue;
         }
+        // 惣菜は日持ちしないので、その日の分は当日に買う（帰りに買う）。数日前に買って冷凍・解凍させない。
+        const use: Use = { date: meal.date, shopDate: ing.aisle === 'deli' ? meal.date : shopDate, amount: di.amount * meal.servings };
         if (covered.has(`${ing.id}|${meal.date}`)) {
           coveredCount += 1;
+          add(held, ing.id, use);
           continue;
         }
         fresh += 1;
-        // 惣菜は日持ちしないので、その日の分は当日に買う（帰りに買う）。数日前に買って冷凍・解凍させない。
-        const buyOn = ing.aisle === 'deli' ? meal.date : shopDate;
-        const list = uses.get(ing.id) ?? [];
-        list.push({ date: meal.date, shopDate: buyOn, amount: di.amount * meal.servings });
-        uses.set(ing.id, list);
+        add(uses, ing.id, use);
       }
     }
     // 前の買い物日にまとめて買った献立は、常備品の確認も前のリストで済んでいる。
@@ -166,11 +254,8 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
       for (const di of ingredientsOf(household, x.dish)) {
         const ing = catalog.ingredientById.get(di.ingredientId);
         if (!ing || ing.pantry || di.amount <= 0) continue;
-        if (covered.has(`${ing.id}|${date}`)) continue;
-        const buyOn = ing.aisle === 'deli' ? date : shopDate;
-        const list = uses.get(ing.id) ?? [];
-        list.push({ date, shopDate: buyOn, amount: di.amount * x.servings });
-        uses.set(ing.id, list);
+        const use: Use = { date, shopDate: ing.aisle === 'deli' ? date : shopDate, amount: di.amount * x.servings };
+        add(covered.has(`${ing.id}|${date}`) ? held : uses, ing.id, use);
       }
     }
   }
@@ -178,30 +263,22 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
   for (const list of uses.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   const itemsByDate = new Map<ISODate, ShoppingItem[]>();
+  const short = new Map<string, Set<ISODate>>();
   for (const [ingId, list] of uses) {
     const ing = catalog.ingredientById.get(ingId);
     if (!ing) continue;
     const checkedDates = new Set(list.map((u) => u.shopDate).filter((d) => prevBought.has(`${d}|${ingId}`)));
     // チェックで在庫になった分は、そのリストの献立で使う前提にする（ほかのリストからは差し引かない）。
-    let level: StockLevel = checkedDates.size > 0 ? 'none' : usableLevel(state, ing, list[0].date);
+    const share = checkedDates.size > 0 ? null : shareStock(state, ing, list, held.get(ingId) ?? [], leftFromPast(state, catalog, past, ing));
+    if (share && share.short.length > 0) short.set(ingId, new Set(share.short));
     const groups = new Map<ISODate, Use[]>();
     for (const u of list) groups.set(u.shopDate, [...(groups.get(u.shopDate) ?? []), u]);
     for (const shopDate of [...groups.keys()].sort()) {
       const group = groups.get(shopDate)!.sort((a, b) => (a.date < b.date ? -1 : 1));
-      const checked = checkedDates.has(shopDate);
       let need = 0;
       const forDates: ISODate[] = [];
       for (const u of group) {
-        let amount = u.amount;
-        if (!checked && level !== 'none' && usableLevel(state, ing, u.date) !== 'none') {
-          if (level === 'plenty') {
-            amount = 0;
-            level = 'some';
-          } else {
-            amount = Math.max(0, amount - (ing.pack ? ing.pack.size / 2 : amount / 2));
-            level = 'none';
-          }
-        }
+        const amount = share?.net.get(u) ?? u.amount;
         if (amount > 1e-9) {
           need += amount;
           if (!forDates.includes(u.date)) forDates.push(u.date);
@@ -290,9 +367,25 @@ export function buildShoppingLists(state: AppState, catalog: Catalog): ShoppingL
   // 常備品の確認だけのリストは、買い物の曜日だけ出す（買う物がない日にリストは要らない）。
   const useful = (l: ShoppingList) =>
     l.items.length > 0 || (l.pantry.length > 0 && settings.shoppingWeekdays.includes(weekdayOf(l.date)));
-  return [...past, ...fresh.filter(useful)].sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : 0,
-  );
+  const lists = [...past, ...fresh.filter(useful)].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return { lists, short };
+}
+
+/**
+ * 「切れた」「もうない」と言われた食材を、買ってある物から外す（s を書き換える）。前の買い物で先の日の分に買ってあった分と、
+ * チェックの印を消すので、このあとリストを作り直すと、その日の分がこれからの買い物リストに入る。
+ */
+export function releaseBought(s: AppState, ingredientId: string): void {
+  s.shopping = s.shopping.map((l) => {
+    if (!l.items.some((it) => it.ingredientId === ingredientId)) return l;
+    const items = l.items.map((it): ShoppingItem => {
+      if (it.ingredientId !== ingredientId) return it;
+      if (l.date < s.today) return { ...it, forDates: it.forDates.filter((d) => d < s.today) };
+      const { bought: _gone, ...rest } = it;
+      return { ...rest, checked: false };
+    });
+    return { ...l, items };
+  });
 }
 
 /** その献立日の材料が載っているリスト（あれば）。 */

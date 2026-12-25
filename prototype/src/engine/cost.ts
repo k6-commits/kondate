@@ -2,7 +2,7 @@
 // 値段は全国の平均くらいの目安（地域・季節・店で変わる）。値段のない食材と常備品（調味料など）は数えない。
 import type { AppState, Catalog, Dish, Household, Ingredient, ISODate, PlannedMeal, ShoppingList } from './types';
 import { addDays } from './dates';
-import { everyoneOut, ingredientsOf, findDishIn, servingsFor } from './context';
+import { everyoneOut, ingredientsOf, mealDishes, servingsFor } from './context';
 import { extraCandidates, extraSlotsOf, extrasOn, slotServings } from './extras';
 import { capacityOf } from './shopping';
 import { budgetOf } from './settings';
@@ -32,11 +32,7 @@ export function dishCost(dish: Dish, household: Household, catalog: Catalog): nu
 export function mealCost(meal: PlannedMeal, household: Household, catalog: Catalog): number {
   if (meal.status === 'skipped' || meal.servings <= 0 || everyoneOut(household, meal)) return 0;
   let yen = 0;
-  for (const id of meal.dishIds) {
-    const dish = findDishIn(household, catalog, id);
-    if (!dish) continue;
-    yen += (dishCost(dish, household, catalog) ?? 0) * meal.servings;
-  }
+  for (const dish of mealDishes(household, catalog, meal)) yen += (dishCost(dish, household, catalog) ?? 0) * meal.servings;
   return yen;
 }
 

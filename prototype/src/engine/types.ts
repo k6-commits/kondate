@@ -109,6 +109,8 @@ export interface Ingredient {
   pinch?: number;
   /** 辛みのもと。作り方では、子どもの分を取り分けてから入れるので、量は大人の分だけにする。 */
   hot?: true;
+  /** 常備品のうち、家にないことが多い物（ナンプラー・豆板醤など）。「いまある物で作る」で、使うことを料理の札に書く。 */
+  rare?: true;
 }
 
 /**
@@ -165,6 +167,19 @@ export const GENRE_LABEL: Record<Genre, string> = {
 export interface DishIngredient {
   ingredientId: string;
   amount: number; // 大人1人分。単位は Ingredient.unit
+  /** なくても作れる物（薬味・添え野菜など。data/swaps.ts）。「いまある物で作る」で、家になければ入れずに作る。 */
+  optional?: true;
+  /** 代わりに使える食材と、その量（大人1人分。data/swaps.ts）。「いまある物で作る」で、家にあれば代わりに使う。 */
+  instead?: SubstituteUse[];
+}
+
+/** 代わりに使える食材。 */
+export interface SubstituteUse {
+  ingredientId: string;
+  /** 大人1人分の量（代わりの食材の unit で）。 */
+  amount: number;
+  /** 手順の文の言いかえ（食材の名前を替えたあとの文で。「石づきを取ってほぐし」→「手でほぐし」など、下ごしらえが違う物だけ）。 */
+  say?: (readonly [from: string, to: string])[];
 }
 
 export interface Dish {
@@ -186,6 +201,8 @@ export interface Dish {
    * 出さない（前から使っている家族の献立を変えないため）。家族が名前を挙げて頼んだときと、定番に選んだときは出す。
    */
   world?: boolean;
+  /** その日だけ材料を替えた料理（PlannedMeal.swaps。engine/context.ts の withMealSwaps が作る）。「うちの材料メモ」より、この材料を使う。 */
+  adjusted?: true;
 }
 
 /** 作り方の1手順（data/recipes）。 */
@@ -306,6 +323,15 @@ export interface Household {
 
 export type MealStatus = 'planned' | 'cooked' | 'skipped' | 'unconfirmed';
 
+/** その日の献立で、材料を替えたもの（「いまある物で作る」で決める）。 */
+export interface MealSwap {
+  dishId: string;
+  /** もとの材料。 */
+  from: string;
+  /** 代わりの材料と、大人1人分の量。null なら、入れずに作る。 */
+  to: { ingredientId: string; amount: number } | null;
+}
+
 export interface PlannedMeal {
   date: ISODate;
   dishIds: string[]; // 通常：[主菜, 副菜/汁物...]。ラク日：[ラク日用の料理...]
@@ -320,6 +346,8 @@ export interface PlannedMeal {
   changedBy?: 'user' | 'replan' | 'sale' | 'absence';
   /** 国の日（世界の料理）なら、その国。主菜がその国の料理でなくなったら外す。 */
   country?: CountryId;
+  /** 材料を替えて作る・入れずに作る物（「いまある物で作る」で選んだ日）。料理を替えたら、その料理の分は消える。 */
+  swaps?: MealSwap[];
   /**
    * その日が終わったとき（advanceDay で日付を進めたとき）の除外の確認：そのときの献立（dishIds）と、その日に食べる家族の
    * 除外に当たる料理の数（excluded）。試用の記録（trialReport）の「除外の違反」は、過ぎた日をこれで数える（あとから家族や
@@ -344,6 +372,11 @@ export interface InventoryItem {
   level: StockLevel;
   acquiredOn: ISODate;
   frozen: boolean;
+  /**
+   * 家にあると聞いた日（「少しある」と、「いまある物で作る」で選んだとき）。買った日とは別で、日持ちはこれまでどおり acquiredOn から
+   * 数える。これより前の夕食を、あとから「作った」と聞いても、在庫は減らさない（もう減ったあとの量を聞いているため）。
+   */
+  seenOn?: ISODate;
 }
 
 export interface ShoppingItem {

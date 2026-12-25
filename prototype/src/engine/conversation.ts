@@ -2,7 +2,7 @@
 import type { Action, ActionButton, AppState, Catalog, ChatMessage, ISODate, ParsedCommand, Proposal, Reaction, StepResult } from './types';
 import { COUNTRY_LABEL, GENRE_LABEL } from './types';
 import { addDays, formatJa, isISODate, weekStartOf, weekdayOf } from './dates';
-import { eatingMembers, everyoneOut, findDishIn, ingredientsOf, mealOn } from './context';
+import { eatingMembers, everyoneOut, findDishIn, ingredientsOf, mealDishes, mealOn } from './context';
 import {
   SELF_WORDS,
   WORLD_TALK,
@@ -1348,12 +1348,7 @@ function notCooked(s: AppState, catalog: Catalog, date: ISODate): void {
     const after = new Set(forDay(s.shopping).map((i) => i.ingredientId));
     const removed = before.filter((i) => !i.checked && !after.has(i.ingredientId));
     if (removed.length > 0) lines.push(`${dateLabel(s.today, date)}の分は、買い物リストから外しました。`);
-    const ingIds = new Set(
-      meal.dishIds.flatMap((id) => {
-        const d = findDishIn(s.household, catalog, id);
-        return d ? ingredientsOf(s.household, d).map((di) => di.ingredientId) : [];
-      }),
-    );
+    const ingIds = new Set(mealDishes(s.household, catalog, meal).flatMap((d) => ingredientsOf(s.household, d).map((di) => di.ingredientId)));
     const stocked = s.inventory.some((v) => ingIds.has(v.ingredientId) && v.level !== 'none' && !catalog.ingredientById.get(v.ingredientId)?.pantry);
     if (before.some((i) => i.checked) || stocked) lines.push('買ってある食材は、消費期限を確かめて早めに使いましょう。');
   } else {
