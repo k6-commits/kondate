@@ -12,6 +12,8 @@ import type {
   FridgePick,
   FridgeResult,
   ISODate,
+  NoCardReason,
+  NoDishReason,
   StockLevel,
 } from '../engine';
 import {
@@ -26,7 +28,7 @@ import {
   savedText,
   swapSentences,
   weekdayOf,
-  whoCannotEat,
+  whyNoCard,
 } from '../engine';
 import { isRecord } from './drafts';
 import type { Fits } from './drafts';
@@ -138,10 +140,31 @@ export const FOOD_TEXT_EXAMPLE = '豆腐、にんじん少し';
 const listNames = (names: readonly string[], max = 6): string =>
   names.length > max ? `${names.slice(0, max).join('、')}など${names.length}品` : names.join('、');
 
-/** 書いてもらった食材を、札の答えに入れる。reply は、何を足したか・何が読めなかったかの返事（1文ずつ）。 */
+const NO_DISH_WHY: Record<NoDishReason, string> = {
+  safety: '家族の食べられない物が入る',
+  taste: '選んだ国や好みに合わない',
+  season: '季節が違う',
+};
+
+/** 札にない食材を選べないわけ（同じわけの物は、1文にまとめる）。names は「ハム、ベーコン」。 */
+function noCardText(why: NoCardReason, names: string): string {
+  if (why.kind === 'cannot') {
+    const who = why.who.join('・');
+    return why.brand ? `${names}は、${who}の食べられない物が入っている銘柄があるので選べません。` : `${names}は、${who}が食べられないので選べません。`;
+  }
+  if (why.kind === 'none') return `${names}を使う夕食は、まだありません。`;
+  const reason = why.why.map((w) => NO_DISH_WHY[w]).join('か、');
+  return `${names}を使う夕食は、${reason ? `${reason}ので、` : ''}いまは出せません。`;
+}
+
+/**
+ * 書いてもらった食材を、札の答えに入れる。reply は、何を足したか・何が読めなかったかの返事（1文ずつ）。
+ * date・groups は、いま札を出している日と、その札。
+ */
 export function addFoodText(
   state: AppState,
   catalog: Catalog,
+  date: ISODate,
   groups: readonly FridgeGroup[],
   edits: FridgeEdits,
   text: string,
@@ -152,8 +175,7 @@ export function addFoodText(
   const added: { id: string; label: string }[] = [];
   const removed: string[] = [];
   const always: string[] = [];
-  const nowhere: string[] = [];
-  const cannot = new Map<string, string[]>();
+  const noCard = new Map<string, { why: NoCardReason; names: string[] }>();
   for (const { id, name, level } of read.foods) {
     const food = foods.get(id);
     if (food) {
@@ -163,17 +185,17 @@ export function addFoodText(
       else added.push({ id, label: now === 'some' ? `${name}（少し）` : name });
     } else if (catalog.ingredientById.get(id)?.pantry) always.push(name);
     else {
-      const who = whoCannotEat(state, catalog, id);
-      if (who.length > 0) cannot.set(who.join('・'), [...(cannot.get(who.join('・')) ?? []), name]);
-      else nowhere.push(name);
+      const why = whyNoCard(state, catalog, date, id);
+      const same = noCard.get(JSON.stringify(why));
+      if (same) same.names.push(name);
+      else noCard.set(JSON.stringify(why), { why, names: [name] });
     }
   }
   const reply = [
     added.length > 0 ? `${listNames(added.map((x) => x.label))}を足しました。` : '',
     removed.length > 0 ? `${listNames(removed)}を外しました。` : '',
     always.length > 0 ? `${listNames(always)}は、いつも家にあるものとして数えています。` : '',
-    ...[...cannot].map(([who, names]) => `${listNames(names)}は、${who}が食べられないので選べません。`),
-    nowhere.length > 0 ? `${listNames(nowhere)}を使う料理は、まだありません。` : '',
+    ...[...noCard.values()].map(({ why, names }) => noCardText(why, listNames(names))),
     read.dishes.length > 0 ? `${read.dishes.map((d) => `「${d}」`).join('')}は料理の名前なので、食材として数えられません。` : '',
     read.unknown.length > 0 ? `${read.unknown.slice(0, 4).map((w) => `「${w}」`).join('')}は見つかりませんでした。別の呼び方で書いてみてください。` : '',
   ].filter((x) => x);

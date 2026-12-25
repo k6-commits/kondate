@@ -119,7 +119,7 @@ function FoodsStep({ state, catalog, tools, date, groups, onOpen, onBack }: Step
     >
       <p className="hint">家にある食材を選ぶと、{dayText(state.today, date)}の夕食に作れる料理が出ます。</p>
       <Shelves chosen={chosen} />
-      <AddBox tools={tools} catalog={catalog} groups={groups} />
+      <AddBox tools={tools} catalog={catalog} date={date} groups={groups} />
       <nav className="toc fr-toc" aria-label="食材の目次">
         {groups.map((g) => (
           <button
@@ -195,14 +195,14 @@ function Shelves({ chosen }: { chosen: { food: FridgeFood; level: StockLevel }[]
 }
 
 /** 書いて足す欄（「キャベツ、にんじん少し」）。返事は、欄のすぐ下に出す。 */
-function AddBox({ tools, catalog, groups }: { tools: FridgeTools; catalog: Catalog; groups: FridgeGroup[] }) {
+function AddBox({ tools, catalog, date, groups }: { tools: FridgeTools; catalog: Catalog; date: ISODate; groups: FridgeGroup[] }) {
   const [text, setText] = useDraftText('fridge-text');
   // さいごの返事は、次に書くまで残す（札を押すたびに消すと、押した札の場所が動く）。
   const [reply, setReply] = useState<string[]>([]);
   const composing = useRef(false);
   const send = () => {
     if (text.trim() === '') return;
-    setReply(tools.addText(catalog, groups, text));
+    setReply(tools.addText(catalog, date, groups, text));
     setText('');
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

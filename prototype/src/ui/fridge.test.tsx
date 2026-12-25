@@ -194,7 +194,7 @@ describe('言い方', () => {
     const s = shopped();
     const groups = fridgeFoods(s, defaultCatalog, s.today);
     const child = s.household.members.find((m) => m.exclusions.length > 0)!.nickname;
-    const add = (text: string, edits: FridgeEdits = {}) => addFoodText(s, defaultCatalog, groups, edits, text);
+    const add = (text: string, edits: FridgeEdits = {}) => addFoodText(s, defaultCatalog, s.today, groups, edits, text);
     const r = add('キャベツ、にんじん少し、醤油、卵、ぶり大根、グァバ');
     expect(r.reply).toEqual([
       'キャベツ、にんじん（少し）を足しました。',
@@ -205,8 +205,14 @@ describe('言い方', () => {
     ]);
     expect(r.edits).toEqual({ cabbage: 'plenty', carrot: 'some' });
     expect(add('キャベツはもうない', r.edits)).toMatchObject({ edits: { carrot: 'some' }, reply: ['キャベツを外しました。'] });
-    // 使う料理がまだない食材は、そう答える
-    expect(add('みょうが').reply).toEqual(['みょうがを使う料理は、まだありません。']);
+    // 札にない食材は、わけを答える：使う夕食がまだない・銘柄によっては食べられない・料理はあるがいまは出せない（同じわけは、まとめる）
+    expect(add('みょうが、オクラ').reply).toEqual(['みょうが、オクラを使う夕食は、まだありません。']);
+    expect(add('ベーコン、ウインナー').reply).toEqual([`ベーコン、ウインナーは、${child}の食べられない物が入っている銘柄があるので選べません。`]);
+    expect(add('さんま、牛乳、アボカド').reply).toEqual([
+      'さんまを使う夕食は、季節が違うので、いまは出せません。',
+      '牛乳を使う夕食は、家族の食べられない物が入るか、選んだ国や好みに合わないので、いまは出せません。',
+      'アボカドを使う夕食は、選んだ国や好みに合わないので、いまは出せません。',
+    ]);
     expect(add('こんにちは').edits).toEqual({});
     expect(add('、').reply).toEqual(['食材の名前が見つかりませんでした。「キャベツ、豚こま」のように書いてください。']);
   });

@@ -21,7 +21,7 @@ import {
   recipesOfMeal,
   renderCardText,
   savedText,
-  whoCannotEat,
+  whyNoCard,
 } from './index';
 import { everyoneOut, ingredientsOf, mealDishes } from './context';
 import { rebuildMeal } from './planner';
@@ -367,12 +367,41 @@ describe('画面に出す言い方', () => {
     expect([putBackText(s, [], true), savedText([], true)]).toEqual(['', '']);
   });
 
-  it('食べられない食材のわけに、その家族の名前を出す', () => {
-    const s = plan({});
-    const child = s.household.members.find((m) => m.exclusions.length > 0)!.nickname;
-    expect(whoCannotEat(s, catalog, 'egg')).toEqual([child]);
-    expect(whoCannotEat(s, catalog, 'tofu')).toEqual([]);
-    expect(whoCannotEat(s, catalog, 'no_such_food')).toEqual([]);
+  it('札にない食材のわけ：食べられない家族・使う夕食がない・料理はあるがいまは出せない', () => {
+    const s = plan(WEEK);
+    const child = s.household.members.find((m) => m.exclusions.length > 0)!;
+    const why = (id: string, state = s, cat = catalog) => whyNoCard(state, cat, state.today, id);
+    expect(why('egg')).toEqual({ kind: 'cannot', who: [child.nickname], brand: false });
+    // 入っているかどうかが銘柄で違う物は、そう言う
+    expect(why('frozen_gyoza')).toEqual({ kind: 'cannot', who: [child.nickname], brand: true });
+    expect(why('no_such_food')).toEqual({ kind: 'none' });
+    // 11月のさんま・ハンバーグ（卵が入る）だけで使う合いびき肉
+    expect(why('sanma')).toEqual({ kind: 'unfit', why: ['season'] });
+    expect(why('ground_mix')).toEqual({ kind: 'unfit', why: ['safety'] });
+    // 洋食を「出さない」にした家族の牛乳は、わけが2つ（クリーム煮は洋食、ハンバーグは卵も）
+    const noYo = { ...s, household: { ...s.household, settings: { ...s.household.settings, cuisines: { yo: 'never' as const } } } };
+    expect(why('milk', noYo)).toEqual({ kind: 'unfit', why: ['safety', 'taste'] });
+    // 代わりにしか使わない物も、使う料理があると数える（油揚げを使う味噌汁を、出せない月だけの料理にしてみる）
+    const only = makeCatalog(marked.filter((d) => !d.ingredients.some((x) => x.ingredientId === 'aburaage')).map((d) => (d.id === 'miso_tofu_wakame' ? { ...d, seasonMonths: [1] } : d)));
+    expect(why('aburaage', s, only)).toEqual({ kind: 'unfit', why: ['season'] });
+    // その子が家で食べない日は、卵は札に出る。使う夕食のない物は、食べられない人ではなく、料理のほうを答える
+    const out = { ...s, meals: s.meals.map((m) => (m.date === s.today ? { ...m, absentMemberIds: [child.id] } : m)) };
+    expect(fridgeFoods(out, catalog, out.today).flatMap((g) => g.foods).some((f) => f.id === 'egg')).toBe(true);
+    const noEgg = makeCatalog(marked.filter((d) => !d.ingredients.some((x) => x.ingredientId === 'egg' || x.instead?.some((y) => y.ingredientId === 'egg'))));
+    expect(why('egg', out, noEgg)).toEqual({ kind: 'none' });
+    expect(why('egg', s, noEgg)).toEqual({ kind: 'cannot', who: [child.nickname], brand: false });
+  });
+
+  it('札にない食材には、かならずわけがある（どの月でも）', () => {
+    for (const today of ['2026-01-13', '2026-04-14', '2026-07-14', '2026-11-10']) {
+      const s = createInitialState(demoInput(), catalog, today);
+      const shown = new Set(fridgeFoods(s, catalog, today).flatMap((g) => g.foods).map((f) => f.id));
+      for (const ing of catalog.ingredients) {
+        if (ing.pantry || shown.has(ing.id)) continue;
+        const r = whyNoCard(s, catalog, today, ing.id);
+        if (r.kind === 'unfit') expect(r.why.length, `${today} ${ing.name}`).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

@@ -22,12 +22,26 @@ import type {
 } from './types';
 import { ACCESS_LABEL } from './types';
 import { addDays, diffDays, formatJa, weekdayOf } from './dates';
-import { eatingMembers, everyoneOut, findDishIn, ingredientsOf, mealDishes, mealOn, servingsFor, withMealSwaps } from './context';
+import { everyoneOut, findDishIn, ingredientsOf, mealDishes, mealOn, servingsFor, withMealSwaps } from './context';
 import { extrasOn } from './extras';
 import { ingredientCost } from './cost';
 import { BTN_SHOPPING, mealActions } from './messages';
 import type { PlanEnv, Slot } from './planner';
-import { allowedOn, makeEnv, makeSlot, nearestGap, pickSides, rebuildMeal, repeatsMain, safetyFor, scoreMain, scoreRaku } from './planner';
+import {
+  allowedOn,
+  fitsAccess,
+  fitsTaste,
+  inSeason,
+  makeEnv,
+  makeSlot,
+  nearestGap,
+  pickSides,
+  rebuildMeal,
+  repeatsMain,
+  safetyFor,
+  scoreMain,
+  scoreRaku,
+} from './planner';
 import { amountText } from './recipe';
 import { dropProposalsFor, refreshShopping, replaceMeal } from './replan';
 import { seedFrom } from './rng';
@@ -746,15 +760,41 @@ export function savedText(saved: readonly string[], before = false): string {
   return saved.length > 0 ? `${listNames(saved)}は、買わなくてよくなり${before ? 'ます' : 'ました'}。` : '';
 }
 
-/** 公開API：この食材を食べられない家族の名前（アレルギーと、食べない物。家で夕食を食べる人だけ）。選べない食材のわけを言うのに使う。 */
-export function whoCannotEat(state: AppState, catalog: Catalog, ingredientId: string): string[] {
-  const ing = catalog.ingredientById.get(ingredientId);
-  if (!ing) return [];
+/** 料理はあるのに、その日の家族には出せないわけ。safety：食べられない物が入る、taste：選んだ国や好みと違う、season：季節が違う。 */
+export type NoDishReason = 'safety' | 'taste' | 'season';
+
+/** 食材の札にない食材（調味料のほか）の、選べないわけ。 */
+export type NoCardReason =
+  /** その日に食べる人に、食べられない人がいる。brand：入っているかどうかが、銘柄で違う物（要確認）。 */
+  | { kind: 'cannot'; who: string[]; brand: boolean }
+  /** この食材を使う夕食が、料理の一覧にない。 */
+  | { kind: 'none' }
+  /** 使う夕食はあるが、いまは出せない（わけは、当てはまるだけ全部）。 */
+  | { kind: 'unfit'; why: NoDishReason[] };
+
+/** 公開API：fridgeFoods の札にない食材を、なぜ選べないか。書いてもらった食材に、わけを添えて答えるのに使う。 */
+export function whyNoCard(state: AppState, catalog: Catalog, date: ISODate, ingredientId: string): NoCardReason {
+  const { env, slot } = kitOf(state, catalog, date, []);
   const { household } = state;
+  const ing = catalog.ingredientById.get(ingredientId);
+  if (!ing) return { kind: 'none' };
   const probe: Dish = { ...PROBE, name: ing.name, ingredients: [{ ingredientId, amount: 1 }] };
-  return eatingMembers(household)
-    .filter((m) => !isAllowed(checkDishSafetyFor(probe, [m], household, catalog), household))
-    .map((m) => m.nickname);
+  const cannot = slot.eaters
+    .map((m) => ({ who: m.nickname, result: checkDishSafetyFor(probe, [m], household, catalog) }))
+    .filter((x) => !isAllowed(x.result, household));
+  if (cannot.length > 0) return { kind: 'cannot', who: cannot.map((x) => x.who), brand: cannot.every((x) => x.result.status === 'uncertain') };
+  const using = [...env.mains, ...env.sides, ...env.rakus].filter(
+    (d) =>
+      ingredientsOf(household, d).some((di) => di.ingredientId === ingredientId) ||
+      catalog.dishById.get(d.id)?.ingredients.some((di) => di.instead?.some((x) => x.ingredientId === ingredientId)),
+  );
+  if (using.length === 0) return { kind: 'none' };
+  const rules: [NoDishReason, (d: Dish) => boolean][] = [
+    ['safety', (d) => isAllowed(safetyFor(env, d, slot.eaters), household)],
+    ['taste', (d) => fitsTaste(env, d, slot.genre) && fitsAccess(env, d)],
+    ['season', (d) => inSeason(d, date)],
+  ];
+  return { kind: 'unfit', why: rules.filter(([, fits]) => using.some((d) => !fits(d))).map(([why]) => why) };
 }
 
 /**

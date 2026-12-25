@@ -16,8 +16,8 @@ export interface FridgeTools {
   dishId: string | null;
   buyId: string | null;
   setLevel: (food: FridgeFood, level: StockLevel) => void;
-  /** 書いてもらった食材を足す。返事（1文ずつ）を返す。 */
-  addText: (catalog: Catalog, groups: readonly FridgeGroup[], text: string) => string[];
+  /** 書いてもらった食材を足す（date・groups は、いま札を出している日と、その札）。返事（1文ずつ）を返す。 */
+  addText: (catalog: Catalog, date: ISODate, groups: readonly FridgeGroup[], text: string) => string[];
   pickDate: (date: ISODate | null) => void;
   pickDish: (dishId: string | null) => void;
   /** 買う物を選ぶ。now は、いま選んでいる料理：ほかの物を買う料理なら、画面から消えるので、この物の料理に移る。 */
@@ -77,8 +77,8 @@ export function useFridge({
     dishId,
     buyId,
     setLevel: (food, level) => setEdits((cur) => withLevel(cur, food, level)),
-    addText: (catalog, groups, text) => {
-      const r = addFoodText(state, catalog, groups, edits, text);
+    addText: (catalog, date, groups, text) => {
+      const r = addFoodText(state, catalog, date, groups, edits, text);
       setEdits(r.edits);
       return r.reply;
     },
