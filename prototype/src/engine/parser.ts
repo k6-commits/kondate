@@ -298,6 +298,11 @@ export function foodSpans(t: string, catalog: Catalog): (Span & { kind: Term['ki
   return findSpans(t, vocabOf(catalog).dishFirst);
 }
 
+/** foodSpans と同じ。同じ長さの語なら、料理の名前より食材を先に読む（家にある物を書いてもらったとき。fridge-words.ts）。 */
+export function pantrySpans(t: string, catalog: Catalog): (Span & { kind: Term['kind'] })[] {
+  return findSpans(t, vocabOf(catalog).ingFirst);
+}
+
 /** 料理の名前が書いてあるか（「さばの味噌煮作った」「カレー作ったよ」）。作った・作らなかったの答えの見分けに使う。 */
 export function mentionsDish(text: string, catalog: Catalog): boolean {
   return findSpans(n(text), vocabOf(catalog).dishFirst).some((s) => s.kind === 'dish');

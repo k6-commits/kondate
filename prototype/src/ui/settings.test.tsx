@@ -629,6 +629,7 @@ describe('今週の献立：夕食のほかの食事と、食費の目安', () =
     onAction: noop,
     onCook: noop,
     onOpenOsusume: noop,
+    onOpenFridge: noop,
     onOpenWorld: noop,
     onOpenPassport: noop,
     onBack: noop,

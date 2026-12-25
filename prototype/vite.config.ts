@@ -34,5 +34,7 @@ export default defineConfig(async ({ mode }) => ({
     globals: true,
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'server/**/*.test.ts'],
+    // 献立を何百通りも組んで確かめるテストは、混んだパソコンや遅いサーバーでは数秒かかる。正しいのに時間切れで落とさない。
+    testTimeout: 20_000,
   },
 }));

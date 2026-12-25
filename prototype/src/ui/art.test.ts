@@ -13,7 +13,7 @@ const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
 const FINISHED = new Set(['karaage', 'hamburg', 'gyoza', 'pork_cutlet', 'potato_salad', 'toast']);
 
 /** 食材ではない絵（メニュー・見出し・案内）。 */
-const SCENES = ['hero', 'talk', 'dinner', 'calendar', 'basket', 'cups', 'purse', 'timer', 'notebook', 'bento', 'toast', 'eatout', 'pot'];
+const SCENES = ['hero', 'talk', 'dinner', 'calendar', 'basket', 'cups', 'purse', 'timer', 'notebook', 'bento', 'toast', 'eatout', 'pot', 'fridge'];
 
 const custom = (name: string): Dish => ({ ...ALL_DISHES[0], id: 'custom_1', name, ingredients: [], custom: true });
 

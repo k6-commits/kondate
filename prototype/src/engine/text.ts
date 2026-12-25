@@ -2,6 +2,7 @@
 import type { AppState, Catalog, Dish, ISODate, PlannedMeal } from './types';
 import { WEEKDAY_JA, addDays, diffDays, formatJa, weekdayOf } from './dates';
 import { eatingMembers, everyoneOut, findDishIn, memberName } from './context';
+import { uniq } from './util';
 
 /** みんな外で食べる日（家で食べる人がいない日）の表示。画面と同じ文。 */
 export const NO_DINNER_TEXT = '夕食なし（みんな外で食べる）';
@@ -95,6 +96,26 @@ export function newDishHint(state: AppState, catalog: Catalog, meal: PlannedMeal
   const names = meal.dishIds.filter((id) => meal.newDishIds.includes(id)).map((id) => dishName(state, catalog, id));
   if (names.length === 0) return '';
   return `${names.map((n) => `「${n}」`).join('')}ははじめての料理です。作り方は、料理名でレシピを探してください。`;
+}
+
+/** 材料を替えること・入れない物の言い方（「長ねぎのかわりに、小ねぎを使います。」「キャベツは、なしで作ります。」）。 */
+export function swapSentences(foods: readonly { name: string; insteadOf?: string }[], without: readonly string[]): string[] {
+  return [
+    ...foods.filter((f) => f.insteadOf).map((f) => `${f.insteadOf}のかわりに、${f.name}を使います。`),
+    ...(without.length > 0 ? [`${without.join('・')}は、なしで作ります。`] : []),
+  ];
+}
+
+/** その日の献立で、家にある物に合わせて替えた材料の言い方（「いまある物で作る」で決めた日。替えていなければ空）。 */
+export function mealSwapSentences(catalog: Catalog, meal: Pick<PlannedMeal, 'dishIds' | 'swaps'>): string[] {
+  const nameOf = (id: string) => catalog.ingredientById.get(id)?.name ?? id;
+  const swaps = (meal.swaps ?? []).filter((x) => meal.dishIds.includes(x.dishId));
+  const from = new Map<string, string[]>();
+  for (const { from: id, to } of swaps) if (to) from.set(to.ingredientId, uniq([...(from.get(to.ingredientId) ?? []), nameOf(id)]));
+  return swapSentences(
+    [...from].map(([id, names]) => ({ name: nameOf(id), insteadOf: names.join('・') })),
+    uniq(swaps.filter((x) => !x.to).map((x) => nameOf(x.from))),
+  );
 }
 
 export function absentText(state: AppState, meal: PlannedMeal): string {

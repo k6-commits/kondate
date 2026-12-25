@@ -3,7 +3,7 @@ import type { ActionButton, AppState, Catalog, ChatMessage, ISODate, PlannedMeal
 import { addDays, formatJa, weekStartOf } from './dates';
 import { eatingMembers, everyoneOut, mealOn } from './context';
 import { addBotMessage } from './util';
-import { NO_DINNER_TEXT, backHomeHint, dateLabel, mealMinutes, mealTitle, namesLine } from './text';
+import { NO_DINNER_TEXT, backHomeHint, dateLabel, mealMinutes, mealSwapSentences, mealTitle, namesLine } from './text';
 import { summaryText, summaryWeekFor, weeklySummary } from './summary';
 
 export const BTN_WEEK: ActionButton = { label: '今週の献立', action: { type: 'open_week' } };
@@ -69,6 +69,7 @@ export function mealText(s: AppState, catalog: Catalog, meal: PlannedMeal): stri
     const reason = meal.reasons[0];
     lines.push(`${when}は${namesLine(s, catalog, meal.dishIds)}（${minutes}分）。${reason ? `${reason}。` : ''}`);
   }
+  lines.push(...mealSwapSentences(catalog, meal));
   if (meal.warnings.length > 0) lines.push(`注意：${meal.warnings[0]}`);
   const freeze = meal.notes.find((n) => n.startsWith('冷凍の') || n.includes('買ったら冷凍'));
   if (freeze) lines.push(freeze);

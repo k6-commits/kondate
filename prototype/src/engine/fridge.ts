@@ -22,7 +22,7 @@ import type {
 } from './types';
 import { ACCESS_LABEL } from './types';
 import { addDays, diffDays, formatJa, weekdayOf } from './dates';
-import { everyoneOut, findDishIn, ingredientsOf, mealDishes, mealOn, servingsFor, withMealSwaps } from './context';
+import { eatingMembers, everyoneOut, findDishIn, ingredientsOf, mealDishes, mealOn, servingsFor, withMealSwaps } from './context';
 import { extrasOn } from './extras';
 import { ingredientCost } from './cost';
 import { BTN_SHOPPING, mealActions } from './messages';
@@ -31,9 +31,9 @@ import { allowedOn, makeEnv, makeSlot, nearestGap, pickSides, rebuildMeal, repea
 import { amountText } from './recipe';
 import { dropProposalsFor, refreshShopping, replaceMeal } from './replan';
 import { seedFrom } from './rng';
-import { isAllowed } from './safety';
+import { checkDishSafetyFor, isAllowed } from './safety';
 import { packCount, quantityText, releaseBought, roundAmount } from './shopping';
-import { dateLabel, dayWord, namesLine } from './text';
+import { dateLabel, dayWord, namesLine, swapSentences } from './text';
 import { addBotMessage, addUserMessage, chatIds, clone, compareJa, newBotMessages, uniq } from './util';
 
 // ---------------------------------------------------------------------------
@@ -227,6 +227,9 @@ function usesBefore(state: AppState, catalog: Catalog, date: ISODate): string[] 
 
 type Levels = ReadonlyMap<string, StockLevel>;
 
+/** 食材1つを、今の家族に出せるか確かめるための、名前だけの料理。 */
+const PROBE: Dish = { id: '__fridge', name: '', role: 'side', protein: 'none', genre: 'other', minutes: 1, ingredients: [], kidFriendly: true, spicy: false, tags: [], adjusted: true };
+
 interface Kit {
   /** 家にある物を、選んだとおりに入れた状態（在庫だけが違う）。 */
   state: AppState;
@@ -259,7 +262,6 @@ function kitOf(state: AppState, catalog: Catalog, date: ISODate, picks: readonly
   }
   for (const id of usesBefore(state, catalog, date)) if (levels.has(id)) levels.set(id, lower(levels.get(id)!));
   const safety = new Map<string, boolean>();
-  const probe: Dish = { id: '__fridge', name: '', role: 'side', protein: 'none', genre: 'other', minutes: 1, ingredients: [], kidFriendly: true, spicy: false, tags: [], adjusted: true };
   return {
     state: s,
     catalog,
@@ -272,7 +274,7 @@ function kitOf(state: AppState, catalog: Catalog, date: ISODate, picks: readonly
     safe: (ing) => {
       let ok = safety.get(ing.id);
       if (ok === undefined) {
-        const res = safetyFor(env, { ...probe, name: ing.name, ingredients: [{ ingredientId: ing.id, amount: 1 }] }, slot.eaters);
+        const res = safetyFor(env, { ...PROBE, name: ing.name, ingredients: [{ ingredientId: ing.id, amount: 1 }] }, slot.eaters);
         safety.set(ing.id, (ok = isAllowed(res, state.household)));
       }
       return ok;
@@ -728,20 +730,31 @@ export function fridgeMeal(state: AppState, catalog: Catalog, choice: FridgeChoi
 /** 名前を並べる（4つ以上なら、3つまでにして数を添える）。 */
 const listNames = (names: readonly string[]): string => (names.length > 3 ? `${names.slice(0, 3).join('・')}など${names.length}品` : names.join('・'));
 
-/** ほかの日の分だった物を、買い物リストに入れ直した知らせ（「明日の分の玉ねぎは、買い物リストに入れ直しました。」）。なければ空。 */
-export function putBackText(state: AppState, putBack: FridgeMeal['putBack']): string {
+/**
+ * ほかの日の分だった物を、買い物リストに入れ直した知らせ（「明日の分の玉ねぎは、買い物リストに入れ直しました。」）。なければ空。
+ * before：決める前に見せるとき（「…入れ直します。」）。
+ */
+export function putBackText(state: AppState, putBack: FridgeMeal['putBack'], before = false): string {
   if (putBack.length === 0) return '';
   const days = uniq(putBack.flatMap((x) => x.dates)).sort();
   const whose = days.length === 1 ? `${dayWord(state.today, days[0])}の分の` : 'ほかの日に使う';
-  return `${whose}${listNames(putBack.map((x) => x.name))}は、買い物リストに入れ直しました。`;
+  return `${whose}${listNames(putBack.map((x) => x.name))}は、買い物リストに入れ直し${before ? 'ます' : 'ました'}。`;
 }
 
-/** 材料を替えること・入れない物の言い方（「長ねぎのかわりに、小ねぎを使います。」「キャベツは、なしで作ります。」）。 */
-export function swapSentences(foods: readonly { name: string; insteadOf?: string }[], without: readonly string[]): string[] {
-  return [
-    ...foods.filter((f) => f.insteadOf).map((f) => `${f.insteadOf}のかわりに、${f.name}を使います。`),
-    ...(without.length > 0 ? [`${without.join('・')}は、なしで作ります。`] : []),
-  ];
+/** 買わなくてよくなる物の知らせ。なければ空。before は putBackText と同じ。 */
+export function savedText(saved: readonly string[], before = false): string {
+  return saved.length > 0 ? `${listNames(saved)}は、買わなくてよくなり${before ? 'ます' : 'ました'}。` : '';
+}
+
+/** 公開API：この食材を食べられない家族の名前（アレルギーと、食べない物。家で夕食を食べる人だけ）。選べない食材のわけを言うのに使う。 */
+export function whoCannotEat(state: AppState, catalog: Catalog, ingredientId: string): string[] {
+  const ing = catalog.ingredientById.get(ingredientId);
+  if (!ing) return [];
+  const { household } = state;
+  const probe: Dish = { ...PROBE, name: ing.name, ingredients: [{ ingredientId, amount: 1 }] };
+  return eatingMembers(household)
+    .filter((m) => !isAllowed(checkDishSafetyFor(probe, [m], household, catalog), household))
+    .map((m) => m.nickname);
 }
 
 /**
@@ -767,7 +780,7 @@ export function decideFridge(state: AppState, catalog: Catalog, choice: FridgeCh
     buy ? `${buy.name}を買えば、あとは家にある物で作れます。買い物リストに入れました。` : '家にある物だけで作れます。',
     swapSentences(foods, without).join(''),
     putBackText(s, putBack),
-    saved.length > 0 ? `${listNames(saved)}は、買わなくてよくなりました。` : '',
+    savedText(saved),
   ].filter((x) => x);
   addBotMessage(s, lines.join('\n'), { card: { kind: 'meal', date: choice.date }, actions: [...mealActions(s, choice.date), ...(buy ? [BTN_SHOPPING] : [])] });
   return { state: s, replies: newBotMessages(s, before), ok: true };

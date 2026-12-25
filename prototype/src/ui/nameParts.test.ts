@@ -56,6 +56,11 @@ describe('nameParts', () => {
     expect(split('グリーンカレーペースト')).toBe('グリーン|カレー|ペースト');
     expect(split('豚バラ薄切り肉')).toBe('豚バラ|薄切り肉');
     expect(split('鶏ガラスープの素')).toBe('鶏ガラ|スープの素');
+    // 「いまある物で作る」の札（1行に5〜6字）でも、語の途中で折れない
+    expect(split('牛こま切れ肉')).toBe('牛こま|切れ肉');
+    expect(split('スナップえんどう')).toBe('スナップ|えんどう');
+    expect(split('冷凍ミックスベジタブル')).toBe('冷凍|ミックス|ベジタブル');
+    expect(split('ライスペーパー')).toBe('ライス|ペーパー');
     for (const i of defaultCatalog.ingredients) {
       const parts = nameParts(i.name);
       expect(parts.join(''), i.name).toBe(i.name);

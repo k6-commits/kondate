@@ -1,6 +1,6 @@
 // 1日の献立の中身（トークのカードと「今週の献立」で共通）。すべて今の state から描く。
 import type { AppState, Catalog, PlannedMeal } from '../../engine';
-import { findDish } from '../../engine';
+import { findDish, mealSwapSentences } from '../../engine';
 import { dishArt, mealArt } from '../art';
 import {
   NO_DINNER_TEXT,
@@ -87,6 +87,7 @@ export function MealDetails({
   }
   const minutes = mealMinutes(state, catalog, meal);
   const absent = absentNames(state, meal);
+  const swapped = mealSwapSentences(catalog, meal).join('');
   return (
     <div className="meal">
       <div className="meal-top">
@@ -130,6 +131,12 @@ export function MealDetails({
         <p className="meal-line">
           <span className="meal-key">理由</span>
           <span>{meal.reasons.join('／')}</span>
+        </p>
+      ) : null}
+      {swapped ? (
+        <p className="meal-line">
+          <span className="meal-key">材料</span>
+          <span>{swapped}</span>
         </p>
       ) : null}
       {meal.notes.length > 0 ? (

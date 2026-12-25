@@ -10,6 +10,7 @@ import {
   dishName,
   mealLine,
   mealMinutes,
+  mealSwapSentences,
   namesLine,
   newDishHint,
   servingsText,
@@ -154,6 +155,8 @@ export function renderCardText(state: AppState, catalog: Catalog, card: Card): s
       const absent = absentText(state, meal);
       lines.push(`${mealMinutes(state, catalog, meal)}分・${servingsText(state, meal)}${absent ? `（${absent}）` : ''}`);
       if (meal.reasons.length > 0) lines.push(`理由：${meal.reasons.join('／')}`);
+      const swapped = mealSwapSentences(catalog, meal);
+      if (swapped.length > 0) lines.push(`材料：${swapped.join('')}`);
       // 新しい料理には、作り方の手がかりを添える（画面のカードの「作り方」と同じ文）。
       const hint = newDishHint(state, catalog, meal);
       if (hint) lines.push(`作り方：${hint}`);

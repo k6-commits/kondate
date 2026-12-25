@@ -372,6 +372,65 @@ def notebook():
     group(obs, rot=(0, 0, 16))
 
 
+@food('fridge', elev=13, light=1.06, fill=0.97)
+def fridge():
+    """扉の開いた冷蔵庫（「いまある物で作る」）。棚に野菜、扉に麦茶と調味料。文字は入れない。アレルギーの多い卵・牛乳は置かない。"""
+    shell = material('shell', KAKI, rough=0.24, coat=0.75, coat_rough=0.07)
+    dark = material('gasket', '#b9572a', rough=0.45, coat=0.2)
+    liner = material('liner', '#fdfbf4', rough=0.42, coat=0.25, coat_rough=0.2, sss=0.05)
+    glass = material('glass', '#dfeff0', rough=0.12, coat=0.6, alpha=0.62)
+    edge = material('edge', '#ffffff', rough=0.3, coat=0.5)
+    metal = material('grip', '#efe7d8', rough=0.28, metal=0.2, coat=0.6, coat_rough=0.08)
+    lamp = material('lamp', '#fff1cf', rough=0.5, emit=5.0)
+    W, D, H, Z = 2.30, 1.30, 3.20, 0.98  # 幅、奥行き、高さ、引き出しの上の高さ
+    f, b = -D / 2, D / 2
+    obs = [box('side', (0.13, D, H), shell, 0.055, center=(x, 0, H / 2)) for x in (-W / 2 + 0.065, W / 2 - 0.065)]
+    obs += [box('top', (W, D, 0.15), shell, 0.06, center=(0, 0, H - 0.075)), box('bottom', (W, D, 0.15), shell, 0.06, center=(0, 0, 0.075)),
+            box('back', (W - 0.1, 0.12, H - 0.1), shell, 0.04, center=(0, b - 0.06, H / 2)), box('mid', (W - 0.1, D - 0.02, 0.12), shell, 0.03, center=(0, 0.01, Z - 0.06))]
+    # 内がわ（白）
+    top = H - 0.16
+    obs += [box('lb', (W - 0.28, 0.05, top - Z), liner, 0.02, center=(0, b - 0.14, (top + Z) / 2)),
+            box('lt', (W - 0.28, D - 0.20, 0.05), liner, 0.02, center=(0, -0.02, top - 0.02)), box('lf', (W - 0.28, D - 0.20, 0.05), liner, 0.02, center=(0, -0.02, Z + 0.02))]
+    obs += [box('ls', (0.05, D - 0.20, top - Z), liner, 0.02, center=(x, -0.02, (top + Z) / 2)) for x in (-W / 2 + 0.155, W / 2 - 0.155)]
+    obs.append(box('lamp', (0.9, 0.16, 0.05), lamp, 0.02, center=(0, 0.18, top - 0.055)))
+    # 下の引き出し
+    obs += [box('drawer', (W - 0.10, 0.13, Z - 0.26), shell, 0.055, center=(0, f - 0.02, 0.13 + (Z - 0.20) / 2)),
+            tube('dgrip', [(-0.42, f - 0.10, 0.70), (-0.42, f - 0.17, 0.70), (0.42, f - 0.17, 0.70), (0.42, f - 0.10, 0.70)], 0.036, metal, seg=16, rows=60)]
+    # 棚（ガラス）
+    z1, z2 = Z + 0.045, Z + 1.10
+    obs += [box('shelf', (W - 0.33, D - 0.34, 0.045), glass, 0.015, center=(0, 0.04, z2)), box('sedge', (W - 0.33, 0.05, 0.075), edge, 0.02, center=(0, f + 0.20, z2))]
+    # 扉：左がわを軸に開く。内がわに、ポケットが2段
+    dh = H - Z + 0.02
+    door = [box('door', (W, 0.15, dh), shell, 0.06, center=(W / 2, 0, dh / 2)), box('dseal', (W - 0.16, 0.05, dh - 0.16), dark, 0.02, center=(W / 2, 0.085, dh / 2)),
+            box('dliner', (W - 0.28, 0.05, dh - 0.28), liner, 0.03, center=(W / 2, 0.11, dh / 2))]
+    for z, h in ((0.20, 0.34), (1.26, 0.26)):
+        door += [box('pfloor', (W - 0.40, 0.44, 0.04), liner, 0.015, center=(W / 2, 0.33, z)), box('pfront', (W - 0.40, 0.045, h), glass, 0.015, center=(W / 2, 0.54, z + h / 2)),
+                 box('pedge', (W - 0.40, 0.06, 0.05), edge, 0.02, center=(W / 2, 0.54, z + h))]
+        door += [box('pside', (0.045, 0.44, h), liner, 0.015, center=(x, 0.33, z + h / 2)) for x in (0.22, W - 0.22)]
+    door.append(tube('grip', [(W - 0.20, -0.06, 0.55), (W - 0.20, -0.17, 0.55), (W - 0.20, -0.17, 1.55), (W - 0.20, -0.06, 1.55)], 0.04, metal, seg=16, rows=70))
+
+    def juice():
+        """トマトジュースの紙パック。"""
+        meat.carton('#fdf8ee', '#d9452f', '#d9452f', '#e2452f', drop=False)
+
+    def tea(x, z, s):
+        """麦茶のポット。"""
+        body = material('tea', None, rough=0.12, coat=0.9, coat_rough=0.04, sss=0.15)
+        cap = material('teacap', INDIGO, rough=0.3, coat=0.6, coat_rough=0.1)
+        a, c, e = rgb('#8a4413'), rgb('#b9682a'), rgb('#f3ece0')
+        pot = lathe('tea', [(0.0, 0.0), (0.42, 0.0), (0.47, 0.05), (0.47, 1.70), (0.42, 1.82), (0.0, 1.82)][::-1], body, seg=80, rows=80, paint=lambda p, u, v: e if p.z > 1.50 else mix(a, c, clamp(p.z / 1.5)))
+        lid = lathe('lid', [(0.0, 2.08), (0.36, 2.07), (0.45, 1.98), (0.47, 1.80), (0.0, 1.80)], cap, seg=80, rows=40)
+        return group([pot, lid], (x, 0.32, z), (0, 0, 0), s)
+    door += [tea(0.56, 0.22, 0.50), made(pantry.vinegar, (1.06, 0.32, 0.22), (0, 0, 180), 0.34), made(pantry.ketchup, (1.48, 0.32, 0.22), (0, 0, 180), 0.36)]
+    door += [made(pantry.jam, (0.60, 0.32, 1.28), scale=0.25), made(pantry.soy_sauce, (1.14, 0.32, 1.28), (0, 0, 180), 0.29), made(pantry.miso, (1.66, 0.32, 1.28), scale=0.22)]
+    d = group(door, (-W / 2 + 0.02, f - 0.07, Z), (0, 0, -112))
+    # 中の食べもの
+    inside = [made(veg.cabbage, (-0.50, -0.06, z1 + 0.50), scale=0.44), made(veg.broccoli, (0.52, 0.02, z1 + 0.28), (0, 0, 20), 0.36),
+              tomato_at((0.05, -0.28, z1 + 0.02), 0.20, (0, 8, 0), 1), tomato_at((0.86, -0.30, z1 + 0.02), 0.19, (10, 0, 0), 2),
+              made(juice, (-0.62, 0.02, z2 + 0.03), scale=0.32), made(veg.green_pepper, (-0.06, -0.10, z2 + 0.04), scale=0.24), made(pantry.miso, (0.54, -0.04, z2 + 0.03), scale=0.32)]
+    group(obs + [d] + inside, rot=(0, 0, 14))
+
+
 @food('hero', elev=17, fill=0.98, aspect=1.6, shadow=0.42, floor=0.0)
 def hero():
     """週の買い物の野菜。奥は大きく高く、手前は小さく低く。横長に広がるように並べる。"""

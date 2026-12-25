@@ -131,6 +131,11 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isStrArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
 
+/** その日だけ替えた材料（PlannedMeal.swaps）の形か。 */
+const isSwaps = (v: unknown): boolean =>
+  Array.isArray(v) &&
+  v.every((x) => isRecord(x) && isStr(x.dishId) && isStr(x.from) && (x.to === null || (isRecord(x.to) && isStr(x.to.ingredientId) && isNum(x.to.amount))));
+
 /** AppState として使えるか。使えなければ、わけを返す。 */
 export function checkAppState(d: unknown): string | null {
   if (!isRecord(d)) return 'データの形が違います';
@@ -176,6 +181,7 @@ export function checkAppState(d: unknown): string | null {
     ) {
       return '献立（meals）のデータが正しくありません';
     }
+    if (m.swaps !== undefined && !isSwaps(m.swaps)) return '献立（meals）の替えた材料のデータが正しくありません';
   }
   for (const r of d.history as unknown[]) {
     if (!isRecord(r) || !isStr(r.date) || !isStrArray(r.dishIds) || !Array.isArray(r.reactions)) return '記録（history）のデータが正しくありません';

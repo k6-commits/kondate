@@ -8,9 +8,10 @@ import type { ClockMode } from '../storage';
 import { aiStatusText } from './HouseholdSheet';
 import { Icon } from './Icon';
 
-/** 今週のおすすめ・世界の料理・作り方の案内（どちらの版にも出す）。 */
+/** 今週のおすすめ・いまある物で作る・世界の料理・作り方の案内（どちらの版にも出す）。 */
 const NEW_THESE: { action: string; result: string }[] = [
   { action: '今週の献立の［今週のおすすめ］を押す', result: '予算や国を選ぶと、1週間の案が3つ出ます。選ぶだけで、献立と買い物リストが決まります。' },
+  { action: '今週の献立の［いまある物で作る］を押す', result: '家にある食材を選ぶと、作れる料理と、あと1品買えば作れる料理が出ます。' },
   { action: '献立の［作り方を見る］を押す', result: '大きな字の手順が、1つずつ出ます。タイマーつきです。' },
   { action: '今週の献立の［世界の料理］を押す', result: '国をえらぶと、その国の料理の日が入ります。作ると、料理パスポートのスタンプが増えます。' },
 ];

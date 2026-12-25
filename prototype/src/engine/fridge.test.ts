@@ -16,7 +16,12 @@ import {
   fridgeFoods,
   fridgeMeal,
   handleUserText,
+  mealSwapSentences,
+  putBackText,
   recipesOfMeal,
+  renderCardText,
+  savedText,
+  whoCannotEat,
 } from './index';
 import { everyoneOut, ingredientsOf, mealDishes } from './context';
 import { rebuildMeal } from './planner';
@@ -350,6 +355,27 @@ describe('その日の夕食に決める', () => {
   });
 });
 
+describe('画面に出す言い方', () => {
+  it('買い物リストに入れ直す物・買わなくてよくなる物：決める前（〜ます）と、決めたあと（〜ました）', () => {
+    const s = plan(WEEK);
+    const back = [{ name: '長ねぎ', dates: [TUE] }];
+    expect(putBackText(s, back)).toBe('明日の分の長ねぎは、買い物リストに入れ直しました。');
+    expect(putBackText(s, back, true)).toBe('明日の分の長ねぎは、買い物リストに入れ直します。');
+    expect(putBackText(s, [...back, { name: 'もやし', dates: [WED] }], true)).toBe('ほかの日に使う長ねぎ・もやしは、買い物リストに入れ直します。');
+    expect(savedText(['ぶり'])).toBe('ぶりは、買わなくてよくなりました。');
+    expect(savedText(['ぶり'], true)).toBe('ぶりは、買わなくてよくなります。');
+    expect([putBackText(s, [], true), savedText([], true)]).toEqual(['', '']);
+  });
+
+  it('食べられない食材のわけに、その家族の名前を出す', () => {
+    const s = plan({});
+    const child = s.household.members.find((m) => m.exclusions.length > 0)!.nickname;
+    expect(whoCannotEat(s, catalog, 'egg')).toEqual([child]);
+    expect(whoCannotEat(s, catalog, 'tofu')).toEqual([]);
+    expect(whoCannotEat(s, catalog, 'no_such_food')).toEqual([]);
+  });
+});
+
 describe('その日だけ材料を替えた献立（PlannedMeal.swaps）', () => {
   /** 水曜の麻婆豆腐を、豚ひき肉のかわりに合いびき肉で、長ねぎなしで作ることにした状態。 */
   const SWAPS = [
@@ -376,6 +402,23 @@ describe('その日だけ材料を替えた献立（PlannedMeal.swaps）', () =>
     const other = applyAction(s, catalog, { type: 'choose_alternative', date: WED, dishIds: ['tofu_steak'] }).state;
     expect(on(other, WED)!.swaps).toBeUndefined();
     expect(toBuy(other, WED)).toEqual(['tofu']);
+  });
+
+  it('替えたことを、トークの返事・配信のメッセージ・LINE のカードの文でも言う。替えていない日には言わない', () => {
+    const s = swapped();
+    const words = '豚ひき肉のかわりに、合いびき肉を使います。';
+    expect(mealSwapSentences(catalog, on(s, WED)!)).toEqual([words, '長ねぎは、なしで作ります。']);
+    expect(textOf(handleUserText(s, catalog, '水曜の夕飯なに？'))).toContain(`${words}\n長ねぎは、なしで作ります。`);
+    expect(renderCardText(s, catalog, { kind: 'meal', date: WED })).toContain(`材料：${words}長ねぎは、なしで作ります。`);
+    expect(mealSwapSentences(catalog, on(s, MONDAY)!)).toEqual([]);
+    expect(renderCardText(s, catalog, { kind: 'meal', date: MONDAY })).not.toContain('材料：');
+    // 2つの材料を同じ物に替えたら、1つの文にする。ほかの料理に付いた物は数えない。
+    expect(
+      mealSwapSentences(catalog, {
+        dishIds: ['mapo_tofu'],
+        swaps: [SWAPS[0], { dishId: 'mapo_tofu', from: 'onion', to: { ingredientId: 'ground_mix', amount: 10 } }, { ...SWAPS[1], dishId: 'gyudon' }],
+      }),
+    ).toEqual(['豚ひき肉・玉ねぎのかわりに、合いびき肉を使います。']);
   });
 
   it('家族が替えた材料を食べられなくなったら、その日の献立を作り直す（もとの料理なら出せるときも）', () => {

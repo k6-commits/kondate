@@ -14,6 +14,7 @@ import {
   extrasOn,
   findDish,
   formatJa,
+  fridgeDays,
   mealsOf,
   passportOf,
   weekCost,
@@ -58,6 +59,7 @@ export function WeekSheet({
   onAction,
   onCook,
   onOpenOsusume,
+  onOpenFridge,
   onOpenWorld,
   onOpenPassport,
   onBack,
@@ -73,6 +75,8 @@ export function WeekSheet({
   onCook: (date: ISODate) => void;
   /** 「今週のおすすめ」（3つの案から選んで、1週間をまとめて決める）を開く。 */
   onOpenOsusume: () => void;
+  /** 「いまある物で作る」（家にある食材から、作れる料理を選ぶ）を開く。date は、その日の夕食を選ぶとき。 */
+  onOpenFridge: (date: ISODate | null) => void;
   onOpenWorld: () => void;
   onOpenPassport: () => void;
   onBack: () => void;
@@ -101,6 +105,7 @@ export function WeekSheet({
   const shownDone = meals.length > 0 && meals.every((m) => m.date < state.today);
   const when = shown === nextWeek ? '来週' : shown === lastWeek ? '先週' : '今週';
   const title = `${when}の献立`;
+  const fridge = fridgeDays(state);
 
   // 開いたときだけ（日を変えた・作ったを押したあとには動かさない）。
   useEffect(() => {
@@ -139,6 +144,14 @@ export function WeekSheet({
         </span>
         <Icon name="next" size={20} />
       </button>
+      <button type="button" className="link-row" onClick={() => onOpenFridge(null)}>
+        <Art name="fridge" size={44} />
+        <span className="link-text">
+          <span className="link-name">いまある物で作る</span>
+          <span className="link-note">家にある食材から、作れる料理を探します</span>
+        </span>
+        <Icon name="next" size={20} />
+      </button>
       <WorldLinks state={state} catalog={catalog} onOpenWorld={onOpenWorld} onOpenPassport={onOpenPassport} />
       {meals.length > 0 ? (
         <ol className="days">
@@ -150,6 +163,7 @@ export function WeekSheet({
               meal={m}
               onAction={onAction}
               onCook={() => onCook(m.date)}
+              onFridge={fridge.includes(m.date) ? () => onOpenFridge(m.date) : undefined}
             />
           ))}
         </ol>
@@ -306,12 +320,15 @@ function DayCard({
   meal,
   onAction,
   onCook,
+  onFridge,
 }: {
   state: AppState;
   catalog: Catalog;
   meal: PlannedMeal;
   onAction: (a: Action) => void;
   onCook: () => void;
+  /** この日の夕食を、いまある物から選ぶ（選べない日は undefined）。 */
+  onFridge?: () => void;
 }) {
   const [alts, setAlts] = useState<string[][] | null>(null);
   const today = state.today;
@@ -394,6 +411,13 @@ function DayCard({
               );
             })
           )}
+          {onFridge ? (
+            <button type="button" className="alt-fridge" onClick={onFridge}>
+              <Art name="fridge" size={48} />
+              <span>いまある物から選ぶ</span>
+              <Icon name="next" size={18} />
+            </button>
+          ) : null}
           <button type="button" className="text-btn" onClick={() => setAlts(null)}>
             やめる
           </button>

@@ -7,13 +7,26 @@
 // 日付はいつも本物の日付で進める。
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import type { Action, AppState, Catalog, CountryId, Household, ISODate, OnboardingInput, PlannedMeal, WorldSettings } from '../engine';
+import type {
+  Action,
+  AppState,
+  Catalog,
+  CountryId,
+  FridgeChoice,
+  FridgeDish,
+  Household,
+  ISODate,
+  OnboardingInput,
+  PlannedMeal,
+  WorldSettings,
+} from '../engine';
 import {
   addDays,
   advanceDay,
   applyAction,
   buildShoppingLists,
   createInitialState,
+  decideFridge,
   droppedMealsText,
   formatJa,
   handleUserText,
@@ -55,8 +68,11 @@ import { STORAGE_KEY, clearStored, parseStoredState, readStoredRaw, readUiPrefs,
 import type { ClockMode, UiPrefs } from './storage';
 import { defaultCookTarget, goToTimer, openCook, readCook, stopTimer, writeCook } from './cook';
 import type { CookSession, CookTarget, CookTimer } from './cook';
+import { REFUSED_TEXT, decidedText } from './fridge';
+import type { FridgeStep } from './fridge';
 import type { OsusumeStep } from './osusume';
 import { useAlarm } from './useCook';
+import { useFridge } from './useFridge';
 import { useOsusume } from './useOsusume';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
@@ -68,6 +84,7 @@ import { Hanko, Icon } from './components/Icon';
 import { Nav } from './components/Nav';
 import type { NavScreen } from './components/Nav';
 import { Onboarding } from './components/Onboarding';
+import { FridgeSheet } from './components/FridgeSheet';
 import { OsusumeSheet } from './components/OsusumeSheet';
 import { PassportSheet } from './components/PassportSheet';
 import { ShoppingSheet } from './components/ShoppingSheet';
@@ -86,6 +103,8 @@ export type Route =
   | 'osusume'
   | 'osusume-cards'
   | 'osusume-week'
+  | 'fridge'
+  | 'fridge-dishes'
   | 'world'
   | 'passport'
   | 'cook'
@@ -98,6 +117,8 @@ export const ROUTES: readonly Route[] = [
   'osusume',
   'osusume-cards',
   'osusume-week',
+  'fridge',
+  'fridge-dishes',
   'world',
   'passport',
   'cook',
@@ -162,11 +183,20 @@ type OsusumeRoute = keyof typeof OSUSUME_STEPS;
 const isOsusume = (r: Route): r is OsusumeRoute => r in OSUSUME_STEPS;
 const osusumeRoute = (step: OsusumeStep): OsusumeRoute => (step === 'wish' ? 'osusume' : step === 'cards' ? 'osusume-cards' : 'osusume-week');
 
-/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（今週のおすすめ・世界の料理・料理パスポート・料理モード）。 */
-type OverRoute = OsusumeRoute | 'world' | 'passport' | 'cook';
-const isOver = (r: Route): r is OverRoute => isOsusume(r) || r === 'world' || r === 'passport' || r === 'cook';
+/** 「いまある物で作る」の2つの画面（家にある食材を選ぶ → 作れる料理）。 */
+const FRIDGE_STEPS = { fridge: 'foods', 'fridge-dishes': 'dishes' } as const satisfies Partial<Record<Route, FridgeStep>>;
+type FridgeRoute = keyof typeof FRIDGE_STEPS;
+const isFridge = (r: Route): r is FridgeRoute => r in FRIDGE_STEPS;
+
+/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（今週のおすすめ・いまある物で作る・世界の料理・料理パスポート・料理モード）。 */
+type OverRoute = OsusumeRoute | FridgeRoute | 'world' | 'passport' | 'cook';
+const isOver = (r: Route): r is OverRoute => isOsusume(r) || isFridge(r) || r === 'world' || r === 'passport' || r === 'cook';
 /** ［戻る］の行き先が決まっている画面（開いた道すじによらない）。 */
-const PARENT: Partial<Record<Route, OsusumeRoute>> = { 'osusume-cards': 'osusume', 'osusume-week': 'osusume-cards' };
+const PARENT: Partial<Record<Route, OsusumeRoute | FridgeRoute>> = {
+  'osusume-cards': 'osusume',
+  'osusume-week': 'osusume-cards',
+  'fridge-dishes': 'fridge',
+};
 
 const NO_TIMERS: readonly CookTimer[] = [];
 
@@ -577,6 +607,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     aiReady: ai.canSuggest,
     watching: route === 'osusume-cards' || route === 'osusume-week',
   });
+  /** 「いまある物で作る」：選んだ食材・日・料理（決めるまで、ほかの画面へ移っても残る）。 */
+  const fridge = useFridge({ state, epochRef });
   /** カードと1週間の画面に、出すもの（作った案か、作っているところ）があるか。 */
   const hasPlans = osusume.desk !== null || osusume.busy !== null;
   const hasPlansRef = useRef(hasPlans);
@@ -1148,6 +1180,21 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     openWeek(r.wish.weekStart, r.plan.meals[0]?.date ?? null);
     showToast(`「${r.plan.title}」に決めました。買い物リストも、できています。`);
   };
+  /** 「いまある物で作る」の料理に決める：選んだ物を在庫に入れ、その日の献立と買い物リストを直して、その日を見せる。 */
+  const decideFromFridge = (choice: FridgeChoice, dish: FridgeDish) => {
+    const prev = stateRef.current;
+    const r = decideFridge(prev, catalog, choice);
+    recordSenders(prev, r.state);
+    commit(r.state);
+    if (!r.ok) {
+      fridge.pickDish(null);
+      showToast(REFUSED_TEXT);
+      return;
+    }
+    fridge.clear();
+    openWeek(weekStartOf(choice.date), choice.date);
+    showToast(decidedText(prev.today, choice.date, dish));
+  };
   /** 料理パスポートですすめた料理を、献立に入れて、その日を見せる。 */
   const planFromPassport = (dishId: string, date: ISODate) => {
     runAction({ type: 'plan_dish', dishId }, { toast: true });
@@ -1309,6 +1356,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       onAction={(a) => runAction(a, { toast: true })}
                       onCook={(date) => startCook({ date, dishId: null })}
                       onOpenOsusume={() => openOver('osusume')}
+                      onOpenFridge={(date) => {
+                        fridge.pickDate(date);
+                        openOver('fridge');
+                      }}
                       onOpenWorld={() => openOver('world')}
                       onOpenPassport={() => openOver('passport')}
                       onBack={() => navigate('talk')}
@@ -1322,6 +1373,17 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       tools={osusume}
                       onOpen={(step) => openOver(osusumeRoute(step))}
                       onDecide={decideWeek}
+                      onBack={goBack}
+                    />
+                  ) : null}
+                  {isFridge(base) ? (
+                    <FridgeSheet
+                      step={FRIDGE_STEPS[base]}
+                      state={state}
+                      catalog={catalog}
+                      tools={fridge}
+                      onOpen={(step) => openOver(step === 'foods' ? 'fridge' : 'fridge-dishes')}
+                      onDecide={decideFromFridge}
                       onBack={goBack}
                     />
                   ) : null}

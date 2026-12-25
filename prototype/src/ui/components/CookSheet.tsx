@@ -2,7 +2,7 @@
 // 主菜・副菜・汁物は上の札で行き来でき、進んだ所は料理ごとに覚えている。タイマーは、画面を移っても動き続ける（App が持つ）。
 import { Fragment, useEffect, useRef } from 'react';
 import type { AppState, Catalog, CookingRecipe, CookingStep, ISODate, PlannedMeal, RecipeAmount } from '../../engine';
-import { dishWarnings, findDish, formatJa } from '../../engine';
+import { dishWarnings, findDish, formatJa, swapSentences } from '../../engine';
 import { unlock } from '../alarm';
 import { dishArt, ingredientArt } from '../art';
 import type { CookSession, CookTimer } from '../cook';
@@ -356,6 +356,11 @@ function ReadyPage({
   const basics = recipe.ingredients.filter(pantry);
   const members = state.household.members;
   const eaters = meal ? eatersOf(state, meal).length : members.filter((m) => m.ageBand !== 'infant').length;
+  // 「いまある物で作る」で、材料を替えた料理：何を、何のかわりに使うか（分量と手順は、もう替えた材料で出ている）。
+  const swapped = swapSentences(
+    (recipe.swaps ?? []).flatMap((x) => (x.to ? [{ name: x.to, insteadOf: x.from }] : [])),
+    (recipe.swaps ?? []).filter((x) => !x.to).map((x) => x.from),
+  ).join('');
   return (
     <div className="cook-ready">
       <div className="cook-ready-head">
@@ -368,6 +373,7 @@ function ReadyPage({
         </div>
       </div>
       <Warnings lines={meal ? meal.warnings : dishWarnings(state, catalog, recipe.dishId)} />
+      {swapped ? <p className="cook-swap">{swapped}</p> : null}
       <Amounts title="材料" items={foods} />
       <Amounts title="調味料など" items={basics} />
       {recipe.steps.length === 0 ? <p className="hint">この料理の手順は、まだありません。家の作り方で作ってください。</p> : null}
