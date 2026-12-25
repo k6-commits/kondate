@@ -280,7 +280,7 @@ describe('その日の夕食に決める', () => {
     expect(r.replies.at(-1)!.actions?.at(-1)?.label).toContain('買い物');
   });
 
-  it('ほかの日の分を使ったら、買い物リストに入れ直す。前の日の買い物リストで買った物でも', () => {
+  it('ほかの日の分を使ったら、買い物リストに入れる。前の日の買い物リストで買った物でも', () => {
     let s = plan({ [MONDAY]: ['buri_teri'], [TUE]: ['saba_miso'], [WED]: ['shogayaki'] }, [], catalog, [1]);
     for (const i of s.shopping[0].items) {
       s = applyAction(s, catalog, { type: 'check_item', shoppingDate: MONDAY, ingredientId: i.ingredientId, checked: true }).state;
@@ -290,7 +290,7 @@ describe('その日の夕食に決める', () => {
     const r = decideFridge(s, catalog, { date: TUE, dishId: 'shogayaki', picks: [pick('pork_loin'), pick('onion')] });
     // 玉ねぎは、1袋のうち0.8個ずつなので、2回使っても足りる。
     expect(toBuy(r.state, WED)).toEqual(['pork_loin']);
-    expect(textOf(r)).toContain('明日の分の豚ロース肉は、買い物リストに入れ直しました。');
+    expect(textOf(r)).toContain('豚ロース肉は、明日の分が足りないので、買い物リストに入れました。');
   });
 
   it('「もうない」と外した物は、使う日の買い物リストに戻る', () => {
@@ -356,12 +356,12 @@ describe('その日の夕食に決める', () => {
 });
 
 describe('画面に出す言い方', () => {
-  it('買い物リストに入れ直す物・買わなくてよくなる物：決める前（〜ます）と、決めたあと（〜ました）', () => {
+  it('買い物リストに入れる物・買わなくてよくなる物：決める前（〜ます）と、決めたあと（〜ました）', () => {
     const s = plan(WEEK);
     const back = [{ name: '長ねぎ', dates: [TUE] }];
-    expect(putBackText(s, back)).toBe('明日の分の長ねぎは、買い物リストに入れ直しました。');
-    expect(putBackText(s, back, true)).toBe('明日の分の長ねぎは、買い物リストに入れ直します。');
-    expect(putBackText(s, [...back, { name: 'もやし', dates: [WED] }], true)).toBe('ほかの日に使う長ねぎ・もやしは、買い物リストに入れ直します。');
+    expect(putBackText(s, back)).toBe('長ねぎは、明日の分が足りないので、買い物リストに入れました。');
+    expect(putBackText(s, back, true)).toBe('長ねぎは、明日の分が足りないので、買い物リストに入れます。');
+    expect(putBackText(s, [...back, { name: 'もやし', dates: [WED] }], true)).toBe('長ねぎ・もやしは、ほかの日の分が足りないので、買い物リストに入れます。');
     expect(savedText(['ぶり'])).toBe('ぶりは、買わなくてよくなりました。');
     expect(savedText(['ぶり'], true)).toBe('ぶりは、買わなくてよくなります。');
     expect([putBackText(s, [], true), savedText([], true)]).toEqual(['', '']);

@@ -181,7 +181,7 @@ export type { OsusumeAiChanges, OsusumeAiPlans, OsusumeAiRequest } from './osusu
  * decideFridge(state, catalog, choice): FridgeDecision — その日の夕食に決める（選んだ物を在庫に入れ、献立と買い物リストを直す）。
  * readFoodText(text, catalog): FoodText — 書いてもらった食材（「キャベツ、にんじん少し」）。whoCannotEat(…) — その食材を食べられない家族。
  * swapSentences(foods, without) / mealSwapSentences(catalog, meal) — 替えた材料・入れない物の言い方（返事・カード・画面で同じ文）。
- * putBackText(…) / savedText(…) — 買い物リストに入れ直した物・買わなくてよくなった物の言い方。
+ * putBackText(…) / savedText(…) — ほかの日の分が足りなくて買い物リストに入れた物・買わなくてよくなった物の言い方。
  */
 export { decideFridge, fridgeDays, fridgeDishes, fridgeFoods, fridgeMeal, putBackText, savedText, whoCannotEat } from './fridge';
 export { readFoodText } from './fridge-words';

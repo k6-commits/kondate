@@ -102,7 +102,7 @@ const agoText = (days: number): string => (days <= 0 ? '今日' : days === 1 ? '
 
 /**
  * 札の名前の下に書くこと。old は、買ってから日がたっている物（色を変えて出す）。
- * ほかの日に使うことになっている物は、その日を書く（先に使うと、買い物リストに入れ直しになるため）。
+ * ほかの日に使うことになっている物は、その日を書く（先に使うと、その日の分を買い足すことになるため）。
  */
 export function foodNotes(state: Pick<AppState, 'today'>, food: FridgeFood): { text: string; old?: true }[] {
   if (food.ranOut) return [{ text: '切れた' }];

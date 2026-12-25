@@ -137,7 +137,7 @@ export interface FridgeMeal {
   without: string[];
   buy: FridgeNeed | null;
   notices: string[];
-  /** ほかの日の分だった物を使うので、買い物リストに入れ直す物。 */
+  /** ほかの日の分が足りなくなるので、買い物リストに入れる物（その日の分を先に使う・残りは少しと答えた）。 */
   putBack: { name: string; dates: ISODate[] }[];
   /** 買わなくてよくなる物の名前。 */
   saved: string[];
@@ -731,14 +731,14 @@ export function fridgeMeal(state: AppState, catalog: Catalog, choice: FridgeChoi
 const listNames = (names: readonly string[]): string => (names.length > 3 ? `${names.slice(0, 3).join('・')}など${names.length}品` : names.join('・'));
 
 /**
- * ほかの日の分だった物を、買い物リストに入れ直した知らせ（「明日の分の玉ねぎは、買い物リストに入れ直しました。」）。なければ空。
- * before：決める前に見せるとき（「…入れ直します。」）。
+ * ほかの日の分が足りなくなって、買い物リストに入れた物の知らせ（「玉ねぎは、明日の分が足りないので、買い物リストに入れました。」）。
+ * なければ空。決めた料理に使わない物（残りは少しと答えた物）も入るので、わけを添える。before：決める前に見せるとき（「…入れます。」）。
  */
 export function putBackText(state: AppState, putBack: FridgeMeal['putBack'], before = false): string {
   if (putBack.length === 0) return '';
   const days = uniq(putBack.flatMap((x) => x.dates)).sort();
-  const whose = days.length === 1 ? `${dayWord(state.today, days[0])}の分の` : 'ほかの日に使う';
-  return `${whose}${listNames(putBack.map((x) => x.name))}は、買い物リストに入れ直し${before ? 'ます' : 'ました'}。`;
+  const whose = days.length === 1 ? dayWord(state.today, days[0]) : 'ほかの日';
+  return `${listNames(putBack.map((x) => x.name))}は、${whose}の分が足りないので、買い物リストに入れ${before ? 'ます' : 'ました'}。`;
 }
 
 /** 買わなくてよくなる物の知らせ。なければ空。before は putBackText と同じ。 */
