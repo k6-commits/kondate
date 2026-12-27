@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- スマホのバックアップと、機種変更のときの引っ越し（Android 12 から）。家族と記録の控え（src/device.ts の mirrorStore）だけを
+     入れる。新しいスマホでは、起動のときに、この控えから戻る（../prototype/src/device/mirror.ts）。 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="CapacitorStorage.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="CapacitorStorage.xml" />
+    </device-transfer>
+</data-extraction-rules>

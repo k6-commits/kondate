@@ -2,7 +2,7 @@
 import type { AppState } from '../engine';
 import { addDays, advanceDay, createInitialState, handleUserText, listCost, mealLine, yenText } from '../engine';
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
-import { readNoticeTarget } from '../device';
+import { TIMER_NOTICE_ID, noticeKind, readNoticeTarget } from '../device';
 import type { CookTimer } from './cook';
 import {
   NOTICE_DAYS,
@@ -206,8 +206,10 @@ describe('料理のタイマー', () => {
     ]);
     expect(list[1].target).toEqual({ open: 'timer', date: MON, dishId: 'd1', step: 2 });
     expect(new Set(list.map((n) => n.id)).size).toBe(2);
-    // 今日の夕食・買い物の日の番号とは、重ならない。
+    // 今日の夕食・買い物の日の番号とは、重ならない。番号だけから、種類が分かる（もう出ている通知を片づけるとき）。
     expect(Math.min(...list.map((n) => n.id))).toBeGreaterThan(Math.max(...all(demo()).map((n) => n.id)));
+    for (const n of [...list, ...all(demo())]) expect(noticeKind(n.id)).toBe(n.kind);
+    expect([noticeKind(TIMER_NOTICE_ID - 1), noticeKind(TIMER_NOTICE_ID)]).toEqual(['daily', 'timer']);
   });
 });
 

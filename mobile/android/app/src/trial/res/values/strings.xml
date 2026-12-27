@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 試し用のアプリの名前（ストアのアプリと見分ける）。 -->
+    <string name="app_name">きめとくβ</string>
+</resources>

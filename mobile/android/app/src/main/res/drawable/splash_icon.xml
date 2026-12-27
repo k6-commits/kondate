@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scripts/make-assets.mjs が作る（手で直さない）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path android:fillColor="#b8511c" android:pathData="M108,80h72a28,28 0 0 1 28,28v72a28,28 0 0 1 -28,28h-72a28,28 0 0 1 -28,-28v-72a28,28 0 0 1 28,-28Z" />
+    <group android:scaleX="0.25" android:scaleY="0.25" android:translateX="80" android:translateY="80">
+        <path android:fillColor="#fbf8f1" android:pathData="M129.04,225A56,56 0 1 1 240.96,225Z" />
+        <path android:fillColor="#fbf8f1" android:pathData="M187.07,225A76,76 0 1 1 324.93,225Z" />
+        <path android:fillColor="#fbf8f1" android:pathData="M271.04,225A56,56 0 1 1 382.96,225Z" />
+        <path android:fillColor="#fbf8f1" android:pathData="M92,247H420A164,138 0 0 1 92,247Z" />
+        <path android:fillColor="#fbf8f1" android:pathData="M202,376H310L299,406H213Z" />
+    </group>
+</vector>

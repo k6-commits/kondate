@@ -14,7 +14,7 @@ export const NOTICE_WAIT_MS = 1500;
 /** 通知を断ってあるとき（押しても出せない）の知らせ。 */
 export const NOTICE_DENIED_TOAST = '通知が許可されていないので、知らせられません。スマホの設定で変えられます。';
 
-/** 動いているタイマーの知らせ方。app：アプリを開いているあいだだけ／late：閉じていても知らせるが、少し遅れることがある／on：閉じていても知らせる。 */
+/** 動いているタイマーの知らせ方。app：アプリを開いているあいだだけ／late：閉じていても知らせるが、遅れることがある（短くて、はかった時間の4分の3まで）／on：閉じていても知らせる。 */
 export type TimerNotice = 'app' | 'late' | 'on';
 
 export interface NoticeTools {
@@ -36,6 +36,7 @@ export interface NoticeTools {
   /** 料理のタイマーを動かしたとき：まだ聞いていなければ、通知を出してよいかを聞く。 */
   timerStarted: () => void;
   openSettings: () => void;
+  /** スマホの設定の、時刻どおりに知らせてよいかを決める画面（アラームとリマインダー）を開く。 */
   openExact: () => void;
 }
 
@@ -149,7 +150,8 @@ export function useNotices({
       const lead = hidden() ? 0 : TIMER_LEAD_MS;
       const now = Date.now();
       const list = timerOn ? timerNotices(timers, now + lead) : [];
-      const key = JSON.stringify(list);
+      // 時間どおりに出してよくなったら（スマホの設定を変えて戻ったとき）、動いているタイマーも頼み直す。
+      const key = list.length > 0 ? JSON.stringify([exact, list]) : '[]';
       if (key !== sentTimer.current) {
         sentTimer.current = key;
         api.replace('timer', list).catch(() => {
@@ -173,7 +175,7 @@ export function useNotices({
       window.clearTimeout(t);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [api, permission, timerOn, timers]);
+  }, [api, permission, timerOn, timers, exact]);
 
   const open = useRef(onOpen);
   open.current = onOpen;

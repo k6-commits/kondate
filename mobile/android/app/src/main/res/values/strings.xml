@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">きめとく</string>
+    <!-- Capacitor の文（端末に WebView がないとき）。日本語にする。 -->
+    <string name="no_webview_text">この端末には、画面を出す部品（Android システムの WebView）がないため、きめとくを開けません。Google Play で「Android System WebView」を入れてから、もう一度開いてください。</string>
+</resources>

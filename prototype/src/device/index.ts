@@ -27,6 +27,14 @@ export type NoticePermission = 'granted' | 'prompt' | 'denied';
 /** daily：今日の夕食・買い物の日。timer：料理のタイマー（できるだけ時刻どおりに、音を出して）。 */
 export type NoticeKind = 'daily' | 'timer';
 
+/** 料理のタイマーの通知の、はじめの番号。これより小さい番号は、毎日の知らせ（daily）。 */
+export const TIMER_NOTICE_ID = 3_000_000;
+
+/** 番号から、通知の種類を知る（もう出ている通知は、番号しか分からないことがある）。 */
+export function noticeKind(id: number): NoticeKind {
+  return id >= TIMER_NOTICE_ID ? 'timer' : 'daily';
+}
+
 /** 通知を押したときに開く所。timer は、そのタイマーを動かした料理の手順。 */
 export type NoticeTarget =
   | { open: 'dinner' | 'shopping'; date: string }
@@ -34,7 +42,7 @@ export type NoticeTarget =
 
 /** 端末に頼む通知1つ。 */
 export interface DeviceNotice {
-  /** 決まった番号（同じ番号で頼み直すと、置き換わる）。 */
+  /** 決まった番号（同じ番号で頼み直すと、置き換わる）。種類ごとの範囲は noticeKind。 */
   id: number;
   /** 知らせる時刻（ミリ秒）。 */
   at: number;

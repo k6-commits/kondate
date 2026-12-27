@@ -6,6 +6,7 @@
 import type { AppState, Catalog, ISODate } from '../engine';
 import { addDays, advanceDay, listCost, mealLine, thawText, yenText } from '../engine';
 import type { DeviceNotice } from '../device';
+import { TIMER_NOTICE_ID } from '../device';
 import type { CookTimer } from './cook';
 import { leftCount, nobodyEats } from './lib';
 
@@ -32,10 +33,9 @@ export const NOTICE_DAYS = 14;
  */
 export const TIMER_LEAD_MS = 3000;
 
-/** 通知の番号（スマホの中で決まった番号。同じ番号で頼み直すと、置き換わる）。 */
+/** 通知の番号（スマホの中で決まった番号。同じ番号で頼み直すと、置き換わる）。タイマーは TIMER_NOTICE_ID から。 */
 const DINNER_ID = 1_000_000;
 const SHOPPING_ID = 2_000_000;
-const TIMER_ID = 3_000_000;
 
 /** 1970年からの日数（日付ごとに決まった番号にするため）。 */
 const dayNumber = (date: ISODate): number => Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
@@ -123,7 +123,7 @@ export function timerNotices(timers: readonly CookTimer[], after: number): Devic
     .filter((t) => t.endsAt > after)
     .sort((a, b) => a.endsAt - b.endsAt)
     .map((t, i) => ({
-      id: TIMER_ID + i,
+      id: TIMER_NOTICE_ID + i,
       at: t.endsAt,
       title: '時間です',
       body: `${t.name}のタイマーが終わりました。`,

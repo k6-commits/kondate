@@ -1,0 +1,82 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+
+// アプリの版は、mobile/package.json の version だけに書く。ストアが新しさを比べる番号（versionCode）も、そこから決める
+// （1.2.3 → 10203）。ストアに出すたびに、version を上げる。
+def appVersion = new JsonSlurper().parse(rootProject.file('../package.json')).version
+def digits = appVersion.tokenize('.').collect { it.toInteger() }
+
+// ストアに出すアプリの鍵。android/keystore.properties（リポジトリには入れない）に、storeFile・storePassword・keyAlias・keyPassword を
+// 書いておくと、release に付ける。なければ、release は鍵なしで組み立てる（そのままでは、ストアにも端末にも入らない）。
+def keyFile = rootProject.file('keystore.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace = 'app.netlify.kimetoku'
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId = 'app.netlify.kimetoku'
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionCode = digits[0] * 10000 + digits[1] * 100 + digits[2]
+        versionName = appVersion
+    }
+
+    androidResources {
+        // 部品が持っている、ほかの言語の文を入れない。
+        localeFilters += ['ja', 'en']
+        // 画面のファイルのうち、アプリに入れない物（元の Capacitor のひな型と同じ）。
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+
+    signingConfigs {
+        // 試し用のアプリ（trial）の鍵。だれでも見られる所にあり、秘密ではない。ストアに出すアプリには、使わない。
+        trial {
+            storeFile = file('trial.keystore')
+            storePassword = 'kimetoku-trial'
+            keyAlias = 'trial'
+            keyPassword = 'kimetoku-trial'
+        }
+        if (keyFile.exists()) {
+            store {
+                storeFile = rootProject.file(key['storeFile'])
+                storePassword = key['storePassword']
+                keyAlias = key['keyAlias']
+                keyPassword = key['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        // ストアに出すアプリ。
+        release {
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keyFile.exists()) signingConfig = signingConfigs.store
+        }
+        // ストアを通さずに、スマホに入れて試すアプリ（APK）。中身は release と同じで、名前（きめとくβ）と番号（.trial）だけが違う。
+        // ストアのアプリと、同じスマホに並べて入れられる。
+        trial {
+            initWith release
+            applicationIdSuffix = '.trial'
+            signingConfig = signingConfigs.trial
+            matchingFallbacks = ['release']
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

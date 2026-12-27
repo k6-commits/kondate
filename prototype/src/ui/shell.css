@@ -37,6 +37,11 @@
     overflow: hidden;
     box-shadow: 0 -6px 18px -14px var(--shadow);
   }
+  /* 重ねる画面も、メモ紙と同じ丸みで切る（四角いままだと、画面の細かさによって角の外が黒く出ることがある）。 */
+  .shell--pwa .sheet {
+    border-radius: 20px 20px 0 0;
+    overflow: hidden;
+  }
   .shell--pwa .talk,
   .shell--pwa .log {
     background: none;
@@ -472,6 +477,13 @@
   margin: 0;
   font-size: 14px;
   line-height: 1.55;
+}
+
+/* 料理のタイマーの下：時間どおりに知らせるための、スマホの設定へ（Android だけ）。 */
+.cook-timer-exact {
+  align-self: flex-start;
+  padding: 0;
+  text-align: left;
 }
 
 /* ------------------------------------------------------------------ あとから足した設定（食事・買い物のしかた・好み・予算・調理時間） */

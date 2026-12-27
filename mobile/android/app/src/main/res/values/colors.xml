@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 画面の地の色（../prototype/src/ui/styles.css の door と同じ）。起動の絵のうしろと、上下のバーのうしろにも使う。 -->
+    <color name="window">#E7E3DB</color>
+    <!-- アイコンの地の柿色。 -->
+    <color name="accent">#B8511C</color>
+</resources>

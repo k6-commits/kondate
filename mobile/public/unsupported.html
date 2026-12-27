@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>きめとく</title>
+    <!-- 端末の WebView（アプリの中で画面を出す部品）が古すぎるときに出すページ。古い部品でも崩れない書き方だけを使う。 -->
+    <style>
+      body {
+        margin: 0;
+        padding: 72px 24px 24px;
+        background: #e7e3db;
+        color: #2b2723;
+        font-family: sans-serif;
+        font-size: 16px;
+        line-height: 1.8;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 22px;
+      }
+      ol {
+        padding-left: 1.4em;
+      }
+      a {
+        display: block;
+        margin: 24px 0;
+        padding: 14px;
+        border-radius: 12px;
+        background: #b8511c;
+        color: #fff;
+        font-weight: bold;
+        text-align: center;
+        text-decoration: none;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #141210;
+          color: #f1ece3;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>画面の部品を新しくしてください</h1>
+    <p>この端末の「Android システムの WebView」が古いため、きめとくを開けません。</p>
+    <ol>
+      <li>下のボタンから Google Play を開いて、［更新］を押す</li>
+      <li>きめとくを、もう一度開く</li>
+    </ol>
+    <a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Google Play を開く</a>
+  </body>
+</html>

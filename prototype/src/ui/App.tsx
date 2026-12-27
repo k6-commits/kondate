@@ -1594,6 +1594,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                 onClose={goBack}
                 timerNotice={notices.timer}
                 onTimerStart={notices.timerStarted}
+                onTimerExact={notices.openExact}
               />
             ) : null}
           </>
