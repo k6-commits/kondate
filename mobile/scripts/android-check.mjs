@@ -631,7 +631,7 @@ async function denied() {
     await back();
     await inFront('アプリ', /kimetoku/);
     await until('許したのに、断ったときの案内が残っている', async () => !(await stopped()), 10_000);
-    await shot('granted-again');
+    await settled('granted-again');
   });
 }
 
