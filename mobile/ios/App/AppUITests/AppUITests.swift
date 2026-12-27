@@ -30,6 +30,17 @@ final class AppUITests: XCTestCase {
         (place ?? page).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// いま画面にあるボタンの名前。1回の読み取りで全部（ボタンを1つずつ読むと、とても遅い）。
+    @MainActor private func buttonNames() throws -> Set<String> {
+        var names: Set<String> = []
+        var rest: [any XCUIElementSnapshot] = [try page.snapshot()]
+        while let next = rest.popLast() {
+            if next.elementType == .button { names.insert(next.label) }
+            rest += next.children
+        }
+        return names
+    }
+
     @MainActor private func picture(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
@@ -133,7 +144,7 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(button("作りはじめる").waitForExistence(timeout: 10), "料理モードが開かない")
             settle(0.5)
             if day == 0 { picture("cook") }
-            let names = page.buttons.allElementsBoundByIndex.map { $0.label }
+            let names = try buttonNames()
             let least = best?.timer.minutes ?? Int.max
             if let timer = short.first(where: { names.contains($0.name) }), timer.minutes < least {
                 best = (day, timer)
