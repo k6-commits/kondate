@@ -25,19 +25,23 @@ import {
   withCookTime,
   withDinnerWeekdays,
 } from '../../engine';
+import { BACK_LEVEL, useDeviceBack } from '../../device/back';
+import { canShareText, clipboard, shareText } from '../../device';
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, READ_AI_PRIVACY_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
 import { dishArt } from '../art';
 import { isRecord, isText, keptDraft, useDraftText, useKeepDraft } from '../drafts';
-import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, nextMemberId, normalizeForSearch, planToast } from '../lib';
+import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, isLive, nextMemberId, normalizeForSearch, planToast } from '../lib';
 import { parseImportedState } from '../storage';
 import type { ClockMode } from '../storage';
+import type { NoticeTools } from '../useNotices';
 import { worldText } from '../world';
 import { Art, ArtCluster } from './Art';
 import type { MemberDraft } from './Forms';
 import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, isMemberDraft, memberLine } from './Forms';
 import { Icon } from './Icon';
+import { NoticeSettings } from './Notices';
 import type { MealsValue } from './SettingsFields';
 import {
   BudgetPicker,
@@ -91,8 +95,8 @@ export const CLOCK_MODES: { id: ClockMode; label: string; note: string }[] = [
 ];
 
 /**
- * データの欄などの文のうち、ホーム画面に置く版（pwa）で言い方を変えるもの（ブラウザ・ページの言い方を、この端末・
- * このアプリの言い方にする）。
+ * データの欄などの文のうち、本番の版（ホーム画面に置く版と、スマホアプリ。pwa）で言い方を変えるもの（ブラウザ・ページの
+ * 言い方を、この端末・このアプリの言い方にする）。native は、スマホアプリだけの言い方。
  */
 export const DATA_TEXT = {
   stored: {
@@ -102,6 +106,7 @@ export const DATA_TEXT = {
   saveFailed: {
     web: 'このブラウザには保存できていません。ページを閉じると、家族と記録が消えます。プライベートブラウズを使っていないか、サイトのデータを保存する設定になっているかを確かめてください。',
     pwa: 'この端末に保存できていません。アプリを閉じると、家族と記録が消えます。プライベートブラウズを使っていないか、サイトのデータを保存する設定になっているかを確かめてください。',
+    native: 'この端末に保存できていません。アプリを閉じると、家族と記録が消えます。スマホの空き容量が残っているかを確かめてください。',
   },
   reset: {
     web: '保存した内容を消して、デモの家族で始め直します。元には戻せません。',
@@ -130,35 +135,6 @@ export const TRIAL_NOTE = {
   copy: '1週間の試用のあとに、この記録を主催者に送ってください。名前は入らず、数だけをまとめています。LINE やメールに貼り付けて送れます。',
   share: '1週間の試用のあとに、この記録を主催者に送ってください。名前は入らず、数だけをまとめています。［LINE などで送る］で送るか、［コピー］して LINE やメールに貼り付けてください。',
 } as const;
-
-/** 端末の共有の画面（navigator.share）が使えるか。 */
-function canShareText(): boolean {
-  try {
-    return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-  } catch {
-    return false;
-  }
-}
-
-/** 共有の画面を閉じただけ（送らなかった）か。 */
-function isAbort(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError';
-}
-
-/**
- * 試用の記録を、端末の共有の画面で送る（押したときの処理の中で呼ぶ）。閉じただけ（AbortError）なら何もしない。
- * それ以外で送れなかったら onFail（［コピー］を案内する）。
- */
-function shareText(text: string, onFail: () => void): void {
-  const fail = (e: unknown) => {
-    if (!isAbort(e)) onFail();
-  };
-  try {
-    navigator.share({ title: SHARE_TITLE, text }).then(() => undefined, fail);
-  } catch (e) {
-    fail(e);
-  }
-}
 
 export function aiStatusText(status: AiStatus): string {
   switch (status) {
@@ -239,6 +215,8 @@ export function HouseholdSheet({
   clock = 'demo',
   target = 'web',
   saveFailed = false,
+  notices,
+  onNoticeDenied = () => undefined,
   onClockChange = () => null,
   onAiModeChange,
   onHouseholdChange,
@@ -255,10 +233,14 @@ export function HouseholdSheet({
   aiStatus: AiStatus;
   /** 日付の進め方。 */
   clock?: ClockMode;
-  /** アプリの版。'pwa'（ホーム画面に置く版）は AI を使わず、試用の記録を共有の画面で送れる。 */
+  /** アプリの版。本番の版（ホーム画面に置く版と、スマホアプリ）は、いつも本物の日付で、試用の記録を共有の画面で送れる。 */
   target?: AppTarget;
   /** このブラウザに記録を保存できなかったか（データの欄に、そう書く）。 */
   saveFailed?: boolean;
+  /** スマホの通知（スマホアプリだけ。なければ、通知の欄は出さない）。 */
+  notices?: NoticeTools;
+  /** 通知を入れようとしたが、スマホの許可がなくて入れられなかった。 */
+  onNoticeDenied?: () => void;
   /** 日付の進め方を切り替える。切り替えられなければ、わけを返す（その場で出す）。 */
   onClockChange?: (mode: ClockMode) => string | null;
   onAiModeChange: (mode: AiMode) => void;
@@ -274,7 +256,7 @@ export function HouseholdSheet({
 }) {
   const h = state.household;
   const settings = h.settings;
-  const pwa = target === 'pwa';
+  const live = isLive(target);
   // 直しかけの家族。前の版から受け取ったときは、その人がまだ家族にいるときだけ使う（いないと、直す欄が出ないまま閉じられない）。
   const [editing, setEditing] = useState<MemberEdit | null>(() => {
     const kept = keptDraft('member-edit', isMemberEdit);
@@ -284,6 +266,15 @@ export function HouseholdSheet({
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [clockError, setClockError] = useState<string | null>(null);
+
+  // スマホの［戻る］：直しかけの家族・外す確認があれば、まずそれを閉じる（入れた物を、うっかり消さない）。
+  useDeviceBack(BACK_LEVEL.screen, () => {
+    if (!editing && !confirmDelete) return false;
+    setEditing(null);
+    setEditError(null);
+    setConfirmDelete(null);
+    return true;
+  });
 
   const changeClock = (mode: ClockMode) => setClockError(onClockChange(mode));
 
@@ -366,7 +357,7 @@ export function HouseholdSheet({
 
   return (
     <Sheet id="household" title="家族と設定" onBack={onBack}>
-      <SettingsIndex />
+      <SettingsIndex notices={!!notices} />
       <section className="block" aria-labelledby="notices-title">
         <h3 className="block-title" id="notices-title">
           大切なお知らせ
@@ -385,7 +376,7 @@ export function HouseholdSheet({
           {h.members.map((m) =>
             editing?.id === m.id ? (
               <li key={m.id} className="member-card is-editing">
-                <MemberEditor idPrefix={`edit-${m.id}`} value={editing.draft} onChange={(draft) => setEditing({ id: m.id, draft })} catalog={catalog} pwa={pwa} />
+                <MemberEditor idPrefix={`edit-${m.id}`} value={editing.draft} onChange={(draft) => setEditing({ id: m.id, draft })} catalog={catalog} live={live} />
                 {editError ? <p className="form-error" role="alert">{editError}</p> : null}
                 <div className="row-actions">
                   <button type="button" className="btn btn--primary" onClick={saveMember}>
@@ -445,7 +436,7 @@ export function HouseholdSheet({
           )}
           {editing && editing.id === null ? (
             <li className="member-card is-editing">
-              <MemberEditor idPrefix="edit-new" value={editing.draft} onChange={(draft) => setEditing({ id: null, draft })} catalog={catalog} pwa={pwa} />
+              <MemberEditor idPrefix="edit-new" value={editing.draft} onChange={(draft) => setEditing({ id: null, draft })} catalog={catalog} live={live} />
               {editError ? <p className="form-error" role="alert">{editError}</p> : null}
               <div className="row-actions">
                 <button type="button" className="btn btn--primary" onClick={saveMember}>
@@ -605,7 +596,7 @@ export function HouseholdSheet({
         ) : null}
       </section>
 
-      <FavoritesBlock state={state} catalog={catalog} pwa={pwa} />
+      <FavoritesBlock state={state} catalog={catalog} live={live} />
 
       <section className="block" aria-labelledby="plan-rule-title">
         <BlockTitle id="plan-rule-title" art="calendar">
@@ -680,12 +671,12 @@ export function HouseholdSheet({
         <h3 className="block-title" id="plan-title">
           プラン
         </h3>
-        <p className="field-note">{DATA_TEXT.plan[pwa ? 'pwa' : 'web']}</p>
+        <p className="field-note">{DATA_TEXT.plan[live ? 'pwa' : 'web']}</p>
         <PlanPicker name="settings-plan" value={settings.plan} onChange={(plan) => setSettings({ plan }, { regenerate: false, toast: planToast(plan, clock) })} />
       </section>
 
-      {/* ホーム画面に置く版（本番）は、いつも本物の日付で進める（［翌日へ進む］のデモはない）ので、選ばせない。 */}
-      {pwa ? null : (
+      {/* 本番の版は、いつも本物の日付で進める（［翌日へ進む］のデモはない）ので、選ばせない。 */}
+      {live ? null : (
         <section className="block" aria-labelledby="clock-title">
           <h3 className="block-title" id="clock-title">
             日付の進め方
@@ -709,12 +700,14 @@ export function HouseholdSheet({
         </section>
       )}
 
+      {notices ? <NoticeSettings tools={notices} paid={settings.plan === 'paid'} onDenied={onNoticeDenied} /> : null}
+
       <section className="block" aria-labelledby="ai-title">
         <BlockTitle id="ai-title" art="talk">
           AI
         </BlockTitle>
-        {pwa && aiStatus !== 'server' ? (
-          // ホーム画面に置く版で AI を使えないとき（鍵がない・電波がない・確かめている途中）は、ルールと計算だけで動くと書く。
+        {live && aiStatus !== 'server' ? (
+          // 本番の版で AI を使えないとき（鍵がない・電波がない・確かめている途中）は、ルールと計算だけで動くと書く。
           // 選べない設定（おまかせ・いつも AI・使わない）は出さない。
           <p className="ai-status is-off" data-testid="ai-status">
             {RULES_ONLY_TEXT}
@@ -722,10 +715,10 @@ export function HouseholdSheet({
         ) : (
           <>
             <p className={cls('ai-status', (aiStatus === 'blocked' || aiStatus === 'none') && 'is-off')} data-testid="ai-status">
-              {pwa ? PWA_AI_SERVER_TEXT : aiStatusText(aiStatus)}
+              {live ? PWA_AI_SERVER_TEXT : aiStatusText(aiStatus)}
             </p>
             <div className="radio-list">
-              {aiModesFor(pwa).map((m) => (
+              {aiModesFor(live).map((m) => (
                 <label key={m.id} className={cls('radio-card', aiMode === m.id && 'is-on')}>
                   <input type="radio" name="ai-mode" checked={aiMode === m.id} onChange={() => onAiModeChange(m.id)} />
                   <span>
@@ -735,7 +728,7 @@ export function HouseholdSheet({
                 </label>
               ))}
             </div>
-            <p className="field-note">{pwa ? PWA_AI_PRIVACY_TEXT : READ_AI_PRIVACY_TEXT}</p>
+            <p className="field-note">{live ? PWA_AI_PRIVACY_TEXT : READ_AI_PRIVACY_TEXT}</p>
             <p className="field-note">{OSUSUME_AI_PRIVACY_TEXT}</p>
           </>
         )}
@@ -770,11 +763,16 @@ export const SETTINGS_INDEX = [
   { id: 'data-title', label: 'データ', art: 'notebook' },
 ] as const;
 
+/** スマホアプリだけの項目（AI の前に入れる）。 */
+export const NOTICE_INDEX = { id: 'push-title', label: '通知', art: 'bell' } as const;
+
 /** 設定の目次。長い画面なので、押すとその見出しまで送る。 */
-function SettingsIndex() {
+function SettingsIndex({ notices }: { notices: boolean }) {
+  const items: { id: string; label: string; art: string }[] = [...SETTINGS_INDEX];
+  if (notices) items.splice(items.findIndex((s) => s.id === 'ai-title'), 0, NOTICE_INDEX);
   return (
-    <nav className="toc" aria-label="設定の目次">
-      {SETTINGS_INDEX.map((s) => (
+    <nav className={cls('toc', notices && 'toc--many')} aria-label="設定の目次">
+      {items.map((s) => (
         <button
           key={s.id}
           type="button"
@@ -794,7 +792,7 @@ function SettingsIndex() {
 }
 
 /** うちの定番の一覧。献立に出ない定番（除外に当たる・要確認）には、そのわけを添える。 */
-function FavoritesBlock({ state, catalog, pwa = false }: { state: AppState; catalog: Catalog; pwa?: boolean }) {
+function FavoritesBlock({ state, catalog, live = false }: { state: AppState; catalog: Catalog; live?: boolean }) {
   const h = state.household;
   const allowUncertain = h.settings.allowUncertainWithExclusions;
   // 自由入力の定番（customDishes）も定番として扱う（エンジンの isFavorite と同じ）。
@@ -816,7 +814,7 @@ function FavoritesBlock({ state, catalog, pwa = false }: { state: AppState; cata
         うちの定番
         <span className="block-count num">{rows.length}品</span>
       </BlockTitle>
-      <p className="field-note">献立は、この定番を中心に組みます（定番の追加と削除は、{pwa ? 'まだできません' : 'この試作ではまだできません'}）。</p>
+      <p className="field-note">献立は、この定番を中心に組みます（定番の追加と削除は、{live ? 'まだできません' : 'この試作ではまだできません'}）。</p>
       {rows.length === 0 ? (
         <p className="field-note">定番はまだありません。</p>
       ) : (
@@ -861,7 +859,7 @@ function copyFromArea(area: HTMLTextAreaElement | null, text: string, onDone: ()
     }
   };
   try {
-    const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    const clip = clipboard();
     if (!clip || typeof clip.writeText !== 'function') {
       fail();
       return;
@@ -894,8 +892,8 @@ function TrialRecord({
   const [copyFailed, setCopyFailed] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const text = useMemo(() => formatTrialReport(trialReport(state, catalog, { includeTexts, clock })), [state, catalog, includeTexts, clock]);
-  // ホーム画面に置く版で、端末の共有の画面が使えるときは、［LINE などで送る］も出す（［コピー］は残す）。
-  const canShare = target === 'pwa' && canShareText();
+  // 本番の版で、端末の共有の画面が使えるときは、［LINE などで送る］も出す（［コピー］は残す）。
+  const canShare = isLive(target) && canShareText();
 
   const copyButton = (
     <button
@@ -935,7 +933,7 @@ function TrialRecord({
       {copyFailed ? <p className="hint">コピーできませんでした。テキストを選択してコピーしてください。</p> : null}
       {canShare ? (
         <div className="row-actions">
-          <button type="button" className="btn btn--small" onClick={() => shareText(text, () => onToast(SHARE_FAILED_TOAST))}>
+          <button type="button" className="btn btn--small" onClick={() => shareText(SHARE_TITLE, text, () => onToast(SHARE_FAILED_TOAST))}>
             <Icon name="share" size={16} />
             LINE などで送る
           </button>
@@ -976,7 +974,7 @@ function DataTools({
   const [resetStep, setResetStep] = useState(false);
   const exportRef = useRef<HTMLTextAreaElement>(null);
   const exportText = exportOpen ? JSON.stringify(state, null, 2) : '';
-  const version = target === 'pwa' ? 'pwa' : 'web';
+  const version = isLive(target) ? 'pwa' : 'web';
 
   useEffect(() => {
     if (copyFailed && exportRef.current) {
@@ -988,7 +986,7 @@ function DataTools({
   const copy = () => {
     const fail = () => setCopyFailed(true);
     try {
-      const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+      const clip = clipboard();
       if (!clip || typeof clip.writeText !== 'function') {
         fail();
         return;
@@ -1008,7 +1006,7 @@ function DataTools({
         データ
       </BlockTitle>
       {saveFailed ? (
-        <p className="field-note">{DATA_TEXT.saveFailed[version]}</p>
+        <p className="field-note">{DATA_TEXT.saveFailed[target]}</p>
       ) : (
         <p className="field-note">{DATA_TEXT.stored[version]}</p>
       )}

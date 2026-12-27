@@ -2,15 +2,16 @@
 // ①家族 ②食事と買い物（どの食事を決めるか・何日分まとめて買うか）③好みと定番（国の料理・辛さ・うちの定番）
 // ④予算とプラン（1週間の食費の目安・無料と有料）⑤確認。選ぶだけで進められ、どれも既定のままでよい。
 // 確認（⑤）で、日付の進め方を選ぶ：本物の日付で進める（1週間の試用。既定）か、［翌日へ進む］で進めるデモか。
-// ホーム画面に置く版（target が 'pwa'。本番）は、デモの家族で始めるボタンも、日付の進め方の選択もない（いつも本物の日付）。
+// 本番の版（ホーム画面に置く版と、スマホアプリ）は、デモの家族で始めるボタンも、日付の進め方の選択もない（いつも本物の日付）。
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Catalog, CuisineGenre, CuisineLevel, Household, ISODate, OnboardingInput, SpiceLevel, Weekday } from '../../engine';
+import { BACK_LEVEL, useDeviceBack } from '../../device/back';
 import type { AppTarget } from '../../pwa';
 import { SPICE_LABEL, cuisinesOf, householdNotices } from '../../engine';
 import { checkSettingsExtras } from '../../engine/settings';
 import { isRecord, isText, keptDraft, useKeepDraft } from '../drafts';
-import { budgetText, cls, normalizeForSearch } from '../lib';
+import { budgetText, cls, isLive, normalizeForSearch } from '../lib';
 import type { ClockMode } from '../storage';
 import { Art } from './Art';
 import type { MemberDraft } from './Forms';
@@ -129,11 +130,11 @@ export function Onboarding({
   replaces?: boolean;
   /** 開いたら見出しへフォーカスを移す（はじめの画面のボタンから開いたとき。押したボタンは消えるので）。 */
   focusTitle?: boolean;
-  /** アプリの版。'pwa'（ホーム画面に置く版。本番）は、デモの家族で始めるボタンと日付の進め方の選択を出さない。 */
+  /** アプリの版。本番の版（ホーム画面に置く版と、スマホアプリ）は、デモの家族で始めるボタンと日付の進め方の選択を出さない。 */
   target?: AppTarget;
 }) {
-  const pwa = target === 'pwa';
-  const demo = !pwa && !!onDemo;
+  const live = isLive(target);
+  const demo = !live && !!onDemo;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const focusOnOpen = useRef(focusTitle);
   useEffect(() => {
@@ -221,6 +222,17 @@ export function Onboarding({
     return null;
   };
 
+  const previous = () => {
+    setError(null);
+    setStep((s) => Math.max(0, s - 1));
+  };
+  // スマホの［戻る］：1つ前の手順へ。はじめの手順なら、アプリのほうで、やめて戻る。
+  useDeviceBack(BACK_LEVEL.screen, () => {
+    if (step === 0) return false;
+    previous();
+    return true;
+  });
+
   const next = () => {
     const problem = step === 0 ? checkFamily() : step === 1 && shoppingWeekdays.length === 0 ? '買い物の曜日を1つ以上選んでください。' : null;
     if (problem) {
@@ -268,13 +280,13 @@ export function Onboarding({
         plan,
         extras: chosenExtras(),
       },
-      pwa || calendar ? 'calendar' : 'demo',
+      live || calendar ? 'calendar' : 'demo',
     );
   };
 
   const notices = householdNotices(draft);
   const noticeLines = (notices.some((n) => n.text === SEVERE_TEXT) ? notices : [...notices, { level: 'info' as const, text: SEVERE_TEXT }]).map((n) =>
-    pwa && n.text === SEVERE_TEXT ? { ...n, text: SEVERE_TEXT_PWA } : n,
+    live && n.text === SEVERE_TEXT ? { ...n, text: SEVERE_TEXT_PWA } : n,
   );
 
   return (
@@ -357,7 +369,7 @@ export function Onboarding({
                       idPrefix={`ob-${i}`}
                       value={m}
                       catalog={catalog}
-                      pwa={pwa}
+                      live={live}
                       onChange={(v) => setMembers(members.map((x, k) => (k === i ? v : x)))}
                     />
                     <div className="row-actions">
@@ -523,7 +535,7 @@ export function Onboarding({
               <h3 className="block-title" id="ob-plan">
                 無料と有料、どちらで試しますか？
               </h3>
-              <p className="field-note">{PLAN_NOTE[pwa ? 'pwa' : 'web']}</p>
+              <p className="field-note">{PLAN_NOTE[live ? 'pwa' : 'web']}</p>
               <PlanPicker name="ob-plan" value={plan} onChange={setPlan} />
             </div>
           </section>
@@ -602,7 +614,7 @@ export function Onboarding({
             </dl>
             {/* 行のどこを押しても切り替わるように、行全体を label にする（家族と設定の「要確認の料理も出す」と同じ）。
                 ホーム画面に置く版（本番）は、いつも本物の日付で進めるので、選ばせない。 */}
-            {pwa ? null : (
+            {live ? null : (
               <label className="toggle-row trial-clock" htmlFor="ob-calendar">
                 <input id="ob-calendar" type="checkbox" checked={calendar} onChange={(e) => setCalendar(e.target.checked)} />
                 <span>
@@ -634,7 +646,7 @@ export function Onboarding({
       </div>
 
       <footer className="ob-foot">
-        <button type="button" className="btn" disabled={step === 0} onClick={() => { setError(null); setStep((s) => Math.max(0, s - 1)); }}>
+        <button type="button" className="btn" disabled={step === 0} onClick={previous}>
           戻る
         </button>
         {step < STEPS.length - 1 ? (

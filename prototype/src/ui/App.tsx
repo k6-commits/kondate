@@ -1,10 +1,10 @@
 // きめとく（仮）プロトタイプの画面。状態は localStorage（使えなくても動く）。日付は［翌日へ進む］で動かす（デモ）か、
 // 試用モード（本物の日付で進める）では、日本時間の今日に合わせて進める（開いたとき・画面に戻ったとき・1分ごと）。
 // エンジンとマスタは src/engine/index.ts と src/data/index.ts からだけ使う。
-// ホーム画面に置く版（target が 'pwa'）だけ：はじめての起動ではデモの家族の代わりに、はじめの画面を出す。新しい版の知らせ、
-// 初回設定のあとの「データを残す」の依頼、AI なし（ルールだけ）の説明もこの版だけ。PWA のことは src/pwa からだけ使う。
-// ホーム画面に置く版は本番：デモ（デモの家族・［翌日へ進む］・上の帯のプランの切り替え・「ためしに」の例）はなく、
-// 日付はいつも本物の日付で進める。
+// 本番の版（isLive。ホーム画面に置く版 'pwa' と、スマホアプリ 'native'）：デモ（デモの家族・［翌日へ進む］・上の帯のプランの
+// 切り替え・「ためしに」の例）はなく、日付はいつも本物の日付で進める。はじめての起動では、はじめの画面を出す。
+// 新しい版の知らせ・ホーム画面への追加・「データを残す」の依頼は、ホーム画面に置く版だけ（PWA のことは src/pwa からだけ使う）。
+// 端末の機能（戻るボタン・共有・保存の控え）は、スマホアプリだけ（src/device からだけ使う）。
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import type {
@@ -35,6 +35,8 @@ import {
   weekdayOf,
 } from '../engine';
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
+import { BACK_LEVEL, useDeviceBack } from '../device/back';
+import type { NoticeTarget } from '../device';
 import type { AppTarget } from '../pwa';
 import {
   APP_TARGET,
@@ -58,6 +60,7 @@ import {
   firstLine,
   formerSender,
   importAheadText,
+  isLive,
   japanToday,
   nobodyEats,
   nobodyEatsOn,
@@ -66,12 +69,14 @@ import {
 } from './lib';
 import { STORAGE_KEY, clearStored, parseStoredState, readStoredRaw, readUiPrefs, writeStoredState, writeUiPrefs } from './storage';
 import type { ClockMode, UiPrefs } from './storage';
-import { defaultCookTarget, goToTimer, openCook, readCook, stopTimer, writeCook } from './cook';
+import { defaultCookTarget, goToTimer, openCook, readCook, sameTimer, stopTimer, writeCook } from './cook';
 import type { CookSession, CookTarget, CookTimer } from './cook';
 import { REFUSED_TEXT, decidedText } from './fridge';
 import type { FridgeStep } from './fridge';
 import type { OsusumeStep } from './osusume';
 import { useAlarm } from './useCook';
+import type { NoticePrefs } from './notices';
+import { NOTICE_DENIED_TOAST, useNotices } from './useNotices';
 import { useFridge } from './useFridge';
 import { useOsusume } from './useOsusume';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
@@ -83,6 +88,7 @@ import type { HouseholdChange } from './components/HouseholdSheet';
 import { Hanko, Icon } from './components/Icon';
 import { Nav } from './components/Nav';
 import type { NavScreen } from './components/Nav';
+import { NoticeCard } from './components/Notices';
 import { Onboarding } from './components/Onboarding';
 import { FridgeSheet } from './components/FridgeSheet';
 import { OsusumeSheet } from './components/OsusumeSheet';
@@ -141,8 +147,12 @@ export function demoState(catalog: Catalog, today: ISODate): AppState {
 
 /** このブラウザに記録を保存できないときの知らせ（本物の日付で試しているときに、一度だけ）。 */
 export const SAVE_FAILED_TOAST = 'このブラウザには保存できません。ページを閉じると、家族と記録が消えます。';
-/** 同じ知らせの、ホーム画面に置く版の言い方。 */
+/** 同じ知らせの、本番の版（ホーム画面に置く版と、スマホアプリ）の言い方。 */
 export const SAVE_FAILED_TOAST_PWA = 'この端末に保存できません。アプリを閉じると、家族と記録が消えます。';
+
+/** 通知を受け取ることにした・しないことにしたときの知らせ（スマホアプリ。はじめの1回だけ出す札）。 */
+export const NOTICE_ACCEPTED_TOAST = '通知で知らせます。時刻は［家族と設定］で変えられます。';
+export const NOTICE_DECLINED_TOAST = '通知は、［家族と設定］でいつでも入れられます。';
 
 /** 案内を左に常に出す広い画面（styles.css の @media (min-width: 900px) と同じ幅）。 */
 export const WIDE_QUERY = '(min-width: 900px)';
@@ -355,8 +365,8 @@ export interface AppProps {
   todayFn?: () => ISODate;
   ai?: AiReader;
   /**
-   * アプリの版（既定はこのビルドの版 APP_TARGET。テストで差し替える）。'pwa'（ホーム画面に置く版）だけ、はじめの画面・
-   * 新しい版の知らせ・初回設定のあとの「データを残す」の依頼・試用の記録の［LINE などで送る］を出し、AI を使わない。
+   * アプリの版（既定はこのビルドの版 APP_TARGET。テストで差し替える）。本番の版（'pwa' と 'native'）だけ、はじめの画面と、
+   * 試用の記録の［LINE などで送る］を出す。新しい版の知らせと「データを残す」の依頼は 'pwa' だけ。
    */
   target?: AppTarget;
 }
@@ -400,11 +410,13 @@ function safeCheck(check: () => boolean): boolean {
 
 function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiProp, target = APP_TARGET }: AppProps) {
   const pwa = target === 'pwa';
+  const live = isLive(target);
   const aiRef = useRef<AiReader | null>(null);
-  // ホーム画面に置く版は、同じサイトの Netlify の関数（/api/parse・/api/osusume）を使う。使えるかを起動時に1回聞き、主催者が
-  // 鍵を入れていなければ、ルールと計算だけで動く。claude.ai の Claude（window.claude）は使わない。
+  // 本番の版は、同じサイトの Netlify の関数（/api/parse・/api/osusume）を使う（スマホアプリは、端末の機能でそのサイトに頼む）。
+  // 使えるかを起動時に1回聞き、主催者が鍵を入れていなければ、ルールと計算だけで動く。claude.ai の Claude（window.claude）は
+  // 使わない。
   if (!aiRef.current) {
-    aiRef.current = aiProp ?? new AiReader(pwa ? { parseApi: PWA_PARSE_API, osusumeApi: PWA_OSUSUME_API, probe: true, host: () => undefined } : {});
+    aiRef.current = aiProp ?? new AiReader(live ? { parseApi: PWA_PARSE_API, osusumeApi: PWA_OSUSUME_API, probe: true, host: () => undefined } : {});
   }
   const ai = aiRef.current;
   const aiStatus = useSyncExternalStore(ai.subscribe, ai.getSnapshot, ai.getSnapshot);
@@ -413,24 +425,24 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const raw = readStoredRaw();
     const stored = parseStoredState(raw);
     const prefs = readUiPrefs();
-    // ホーム画面に置く版（本番）で、前の版の［翌日へ進む］のデモとして保存した記録（デモの家族など）は開かない。はじめの
+    // 本番の版で、前の版の［翌日へ進む］のデモとして保存した記録（デモの家族など）は開かない。はじめの
     // 画面から、自分の家族を設定してもらう（その記録は消さずに残し、自分の家族を設定したときに置き換わる）。
-    const demoLeftover = pwa && !!stored && prefs.clock === 'demo';
+    const demoLeftover = live && !!stored && prefs.clock === 'demo';
     // 本物の日付で進めるのは、保存した記録から再開するときだけ（記録がなくデモで始めるときは、［翌日へ進む］のデモ）。
-    // ホーム画面に置く版は、いつも本物の日付。
-    const clock: ClockMode = pwa || (stored && prefs.clock === 'calendar') ? 'calendar' : 'demo';
+    // 本番の版は、いつも本物の日付。
+    const clock: ClockMode = live || (stored && prefs.clock === 'calendar') ? 'calendar' : 'demo';
     return {
       state: stored && !demoLeftover ? stored : demoState(catalog, todayFn()),
       prefs,
       clock,
       // デモの残りも、保存されている文字列として覚える（ほかのタブが保存した記録と取り違えて、読み直さないように）。
       raw: stored ? raw : null,
-      // ホーム画面に置く版で、まだ自分の家族を保存していない（はじめての起動・デモの残り）なら、はじめの画面を出す。
-      welcome: pwa && (!stored || demoLeftover),
+      // 本番の版で、まだ自分の家族を保存していない（はじめての起動・デモの残り）なら、はじめの画面を出す。
+      welcome: live && (!stored || demoLeftover),
     };
   });
   /**
-   * はじめの画面を出しているか（ホーム画面に置く版だけ）。このあいだ、記録は保存しない（裏にあるデモの家族を保存すると、
+   * はじめの画面を出しているか（本番の版だけ）。このあいだ、記録は保存しない（裏にあるデモの家族を保存すると、
    * 次に開いたときにデモで始まってしまう）。自分の家族の設定を終えるか、デモを始めたら閉じる。
    */
   const [welcome, setWelcome] = useState<boolean>(initial.welcome);
@@ -450,6 +462,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const [aiMode, setAiMode] = useState<AiMode>(initialPrefs.aiMode ?? 'auto');
   /** 案内（このプロトタイプについて）を一度でも開いたか。まだなら、スマホ幅でデモの操作に「試し方を見る」を出す。 */
   const [aboutSeen, setAboutSeen] = useState<boolean>(initialPrefs.aboutSeen ?? false);
+  /** 通知の設定（スマホアプリだけ）。まだ決めていなければ undefined（トークの上に、受け取るかを聞く札を出す）。 */
+  const [noticePrefs, setNoticePrefs] = useState<NoticePrefs | undefined>(initialPrefs.notices);
   const [marks, setMarks] = useState<Record<string, 'ai' | 'rules'>>({});
   const [route, setRoute] = useState<Route>(readRoute);
   const [weekParam, setWeekParam] = useState<ISODate | null>(null);
@@ -504,7 +518,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const uiPrefsNow = (): UiPrefs => {
     const ids = new Set(state.chat.map((m) => m.id));
     const kept = Object.fromEntries(Object.entries(senders).filter(([id]) => ids.has(id)));
-    return { sender: senderPref, aiMode, senders: kept, aboutSeen, clock };
+    return { sender: senderPref, aiMode, senders: kept, aboutSeen, clock, notices: noticePrefs };
   };
 
   /** 記録をこのブラウザに保存できなかったか（サイトのデータを止めている・プライベートブラウズ など）。 */
@@ -513,17 +527,17 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   useEffect(() => {
     // はじめの画面のあいだは保存しない（何も選ばずに閉じたら、次に開いたときも、はじめの画面から）。
     if (welcome) return;
-    // ホーム画面に置く版：日付の進め方などの覚え書きを、記録より先に書く。同じ端末のほかの窓（Android のホーム画面の
+    // 本番の版：日付の進め方などの覚え書きを、記録より先に書く。同じ端末のほかの窓（Android のホーム画面の
     // アプリと Chrome のタブ）は、記録が書き換わった知らせを受けて、そのとき保存されている進め方を読む。記録より後に書くと、
     // はじめの画面の窓が古い「デモ」を読んで書き戻し、本物の日付の試用が、次に開いたときに［翌日へ進む］のデモになる。
-    if (pwa) writeUiPrefs(uiPrefsNow());
+    if (live) writeUiPrefs(uiPrefsNow());
     const ok = writeStoredState(state);
     savedRaw.current = readStoredRaw();
     setSaveFailed(!ok);
     // 本物の日付で試している家族には、一度だけ知らせる（ページを閉じると、1週間の家族と記録が消えるため）。
     if (!ok && clockRef.current === 'calendar' && !saveWarned.current) {
       saveWarned.current = true;
-      showToast(pwa ? SAVE_FAILED_TOAST_PWA : SAVE_FAILED_TOAST);
+      showToast(live ? SAVE_FAILED_TOAST_PWA : SAVE_FAILED_TOAST);
     }
   }, [state, welcome]);
 
@@ -590,11 +604,11 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   };
 
   useEffect(() => {
-    // ホーム画面に置く版：はじめの画面のあいだは、画面の覚え書きも書かない（まだ何も選んでいない。前の版のデモの残りの
+    // 本番の版：はじめの画面のあいだは、画面の覚え書きも書かない（まだ何も選んでいない。前の版のデモの残りの
     // 覚え書き（［翌日へ進む］）を、本物の日付に書き換えると、次に開いたときにデモの家族が本物の日付で開いてしまう）。
-    if (pwa && welcome) return;
+    if (live && welcome) return;
     writeUiPrefs(uiPrefsNow());
-  }, [state.chat, senders, senderPref, aiMode, aboutSeen, clock, welcome]);
+  }, [state.chat, senders, senderPref, aiMode, aboutSeen, clock, noticePrefs, welcome]);
 
   /** 「今週のおすすめ」：選んだ希望と、作った3つの案（決めるまで、ほかの画面へ移っても残る）。 */
   const osusume = useOsusume({
@@ -667,7 +681,17 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   useEffect(() => {
     if (!welcome) writeCook(cook);
   }, [cook, welcome]);
-  useAlarm(cook?.timers ?? NO_TIMERS);
+  // スマホの通知（スマホアプリだけ）：今日の夕食・買い物の日・料理のタイマー。押したら、その画面を開く。
+  const notices = useNotices({
+    state,
+    catalog,
+    prefs: noticePrefs,
+    onPrefs: setNoticePrefs,
+    timers: cook?.timers ?? NO_TIMERS,
+    active: !welcome,
+    onOpen: (t) => openNotice(t),
+  });
+  useAlarm(cook?.timers ?? NO_TIMERS, notices.timer === 'on');
 
   const commit = useCallback((next: AppState) => {
     stateRef.current = next;
@@ -722,11 +746,11 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const next = parseStoredState(raw);
     if (!next) return false;
     const prefs = readUiPrefs();
-    // ホーム画面に置く版（本番）は、ほかの窓（前の版のまま開いていた窓）が［翌日へ進む］のデモとして保存した記録を読み直さない。
-    if (pwa && prefs.clock === 'demo') return false;
+    // 本番の版は、ほかの窓（前の版のまま開いていた窓）が［翌日へ進む］のデモとして保存した記録を読み直さない。
+    if (live && prefs.clock === 'demo') return false;
     savedRaw.current = raw;
     epochRef.current += 1;
-    if (prefs.clock && !pwa) setClock(prefs.clock);
+    if (prefs.clock && !live) setClock(prefs.clock);
     if (prefs.senders) setSenders((cur) => ({ ...cur, ...prefs.senders }));
     // 「AIで読み取り」の印は、同じ id で同じ文のメッセージにだけ残す（ほかのタブで始め直すと、id がまた1から振られる）。
     const before = new Map(stateRef.current.chat.map((m) => [m.id, m.text]));
@@ -776,9 +800,9 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
       // シートへ移ったときは、そのメニューのボタンに戻す（はじめに押したボタンではなく、今の画面のボタンへ）。
       const from = focusedElement();
       if (isSheet(r) && (!isSheet(routeRef.current) || from?.closest('.menu'))) sheetReturn.current = from;
-      // ホーム画面に置く版：初回設定（#start）から出るとき（始めた・やめた）は、履歴を足さずに置き換える。Android の「戻る」で、
+      // 本番の版：初回設定（#start）から出るとき（始めた・やめた）は、履歴を足さずに置き換える。Android の「戻る」で、
       // 終えた初回設定の空の画面に戻らないように。
-      const leaveStart = pwa && routeRef.current === 'start' && r !== 'start';
+      const leaveStart = live && routeRef.current === 'start' && r !== 'start';
       setRoute(r);
       setAboutOpen(false);
       try {
@@ -790,7 +814,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
         // ハッシュを変えられなくても、画面は切り替える。
       }
     },
-    [pwa],
+    [live],
   );
 
   /** ほかの画面の上に開く（［戻る］で、今の画面に戻る。もう開いている途中の画面なら、そこまで戻る）。 */
@@ -895,13 +919,28 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
       ?.focus();
   }, [wide]);
 
+  /** 手前に開いている物を1つ閉じる（案内 → 重ねた画面 → シート）。閉じる物がなければ false。 */
+  const closeTop = (): boolean => {
+    if (aboutVisible) setAboutOpen(false);
+    else if (isOver(route)) goBack();
+    else if (sheetOpen) navigate('talk');
+    else return false;
+    return true;
+  };
+  // スマホアプリの［戻る］：Esc と同じ順に閉じ、初回設定では、やめて戻る。閉じる物がなければ、アプリを下げてもらう。
+  useDeviceBack(BACK_LEVEL.app, () => {
+    if (route === 'start') {
+      navigate('talk');
+      return true;
+    }
+    return !welcome && closeTop();
+  });
+
   // Esc でシートや案内を閉じる（日本語入力の変換中の Esc は除く）。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing) return;
-      if (aboutVisible) setAboutOpen(false);
-      else if (isOver(route)) goBack();
-      else if (sheetOpen) navigate('talk');
+      closeTop();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1112,19 +1151,40 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const startDemo = (message = 'デモの家族で始めました。') =>
     startWith(DEMO_ONBOARDING, weekStartOf(todayFn()), message, 'demo');
 
-  /** 書き出したデータを読み込んだあと、日付の進め方が記録の日付と合うようにする。 */
-  const afterImport = (s: AppState) => {
+  /** 書き出したデータを読み込んだあと、日付の進め方が記録の日付と合うようにする。done は、できたという知らせ。 */
+  const afterImport = (s: AppState, done: string) => {
     if (clockRef.current !== 'calendar') {
-      showToast('読み込みました。');
+      showToast(done);
       return;
     }
     if (s.today > todayFn()) {
       // 本物の日付より先の記録は、本物の日付では進められない（戻さない）ので、［翌日へ進む］のデモにする。
       setClock('demo');
-      showToast(`読み込みました。記録の日付（${formatJa(s.today)}）が今日より先なので、［翌日へ進む］で進めるデモにしました。`);
+      showToast(`${done}記録の日付（${formatJa(s.today)}）が今日より先なので、［翌日へ進む］で進めるデモにしました。`);
       return;
     }
-    catchUp('読み込みました。');
+    catchUp(done);
+  };
+
+  /**
+   * 書き出したデータの家族と記録に、入れ替える（家族と設定の［読み込む］・はじめの画面の［移す］）。入れ替えられなければ、
+   * わけを返す（その場で出す）。
+   */
+  const importState = (s: AppState, done: string): string | null => {
+    // 本番の版は本物の日付だけで進めるので、今日より先の日付の記録は読み込まない（日付は戻さない）。
+    if (live && s.today > todayFn()) return importAheadText(s.today);
+    epochRef.current += 1;
+    setSenders({});
+    setMarks({});
+    setCook(null);
+    setJustNow([]);
+    // 家族ごと入れ替わるので、送る人も読み込んだ家族の最初の大人にする（はじめからの設定と同じ）。
+    setSenderPref(adultsOf(s.household.members)[0]?.id);
+    setWelcome(false);
+    commit(s);
+    navigate('talk');
+    afterImport(s, done);
+    return null;
   };
 
   const setPlan = (plan: 'free' | 'paid') => {
@@ -1205,6 +1265,20 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     setCook(goToTimer(cook, t));
     openOver('cook');
   };
+  /** スマホの通知を押した：その日の献立・買い物リスト・タイマーを動かしている手順を開く。 */
+  const openNotice = (target: NoticeTarget) => {
+    // はじめの画面と、初回設定の途中（入れた物が消える）では、画面を移らない。
+    if (welcome || routeRef.current === 'start') return;
+    catchUp();
+    if (target.open === 'timer') {
+      const timer = cook?.timers.find((t) => sameTimer(t, target));
+      if (timer) openTimer(timer);
+    } else if (target.open === 'shopping') {
+      openShopping(target.date);
+    } else {
+      openWeek(weekStartOf(target.date), target.date);
+    }
+  };
 
   const cardHandlers = {
     onOpenWeek: (ws: ISODate) => openWeek(ws),
@@ -1212,20 +1286,31 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     onOpenRecipe: (date: ISODate) => startCook({ date, dishId: null }),
   };
 
+  /** 通知を受け取るかを聞く札を出すか（家族を設定したあと、トークで、決めるまで）。 */
+  const askNotices = notices.available && notices.permission !== null && !notices.prefs && !welcome && base === 'talk';
+  /** 札を閉じると、押したボタンは消える。フォーカスを BODY に落とさず、今の画面の始まりへ移す。 */
+  const noticeFocus = useRef(false);
+  useEffect(() => {
+    if (askNotices || !noticeFocus.current) return;
+    noticeFocus.current = false;
+    focusFirst(AFTER_UPDATE_LATER_TARGETS);
+  }, [askNotices]);
+
   const busy = pendingText !== null;
   /** 料理モードの外で、動いているタイマーを、下のメニューの上に出すか。 */
   const timersBar = !cooking && !!cook && cook.timers.length > 0;
 
   /**
-   * リセット（家族と設定）。保存した内容と画面の設定を消す。ふだんはデモの家族で始め直す。ホーム画面に置く版では、
-   * はじめの画面に戻る（自分の家族で始めるか、デモを見るかを選び直す。選ぶまでは保存しない）。
+   * リセット（家族と設定）。保存した内容と画面の設定を消す。ふだんはデモの家族で始め直す。本番の版では、
+   * はじめの画面に戻る（家族を設定するまでは保存しない）。
    */
   const resetAll = () => {
     clearStored();
     // 画面の設定（AI の読み取り・案内の印）も既定に戻す。画面が壊れたときのリセットと同じ結果にする。
     setAiMode('auto');
     setAboutSeen(false);
-    if (!pwa) {
+    setNoticePrefs(undefined);
+    if (!live) {
       startDemo('リセットしました。デモの家族で始めています。');
       return;
     }
@@ -1235,7 +1320,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     setCook(null);
     setJustNow([]);
     setSenderPref(undefined);
-    // ホーム画面に置く版は、いつも本物の日付（はじめの画面のあいだも）。
+    // 本番の版は、いつも本物の日付（はじめの画面のあいだも）。
     setClock('calendar');
     setWelcome(true);
     // 裏で持つ状態も、まだ何も保存していないときと同じにする（はじめの画面のあいだは保存しない）。
@@ -1252,8 +1337,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     return mode === 'always' ? 'いつも AI に読み取りを頼みます。' : 'ルールで読めないときだけ AI に頼みます。';
   };
 
-  // はじめの画面のホーム画面への追加の案内（開いている所で出し分ける）。
-  const guide = welcome
+  // はじめの画面の、ホーム画面への追加の案内（ホーム画面に置く版だけ。開いている所で出し分ける）。
+  const guide = welcome && pwa
     ? installGuide({
         standalone: safeCheck(isStandalone),
         line: safeCheck(isLineInAppBrowser),
@@ -1264,11 +1349,11 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     : 'none';
 
   return (
-    <div className={cls('shell', pwa && 'shell--pwa')}>
+    <div className={cls('shell', live && 'shell--pwa')}>
       <aside className="about-col" aria-labelledby="about-title">
         <AboutPanel aiStatus={aiStatus} aiMode={aiMode} clock={clock} target={target} onStartOver={() => navigate('start')} />
       </aside>
-      <main className="phone" aria-label={pwa ? 'きめとく' : 'きめとく（試作）'}>
+      <main className="phone" aria-label={live ? 'きめとく' : 'きめとく（試作）'}>
         {pwa ? (
           <UpdateBanner
             // 初回設定のあいだは出さない（［更新する］で読み直すと、入力の途中の内容が消える）。閉じたら出す。
@@ -1282,6 +1367,20 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
             }}
           />
         ) : null}
+        {askNotices ? (
+          <NoticeCard
+            inert={aboutVisible || cooking}
+            onAccept={async () => {
+              noticeFocus.current = true;
+              showToast((await notices.accept()) ? NOTICE_ACCEPTED_TOAST : NOTICE_DECLINED_TOAST);
+            }}
+            onDecline={() => {
+              noticeFocus.current = true;
+              notices.decline();
+              showToast(NOTICE_DECLINED_TOAST);
+            }}
+          />
+        ) : null}
         {route === 'start' ? (
           <Onboarding
             catalog={catalog}
@@ -1291,8 +1390,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
               // ホーム画面に置く版：家族の記録を、ブラウザが勝手に消さないように頼む（1回。結果は使わない）。
               if (pwa) askToKeepData();
             }}
-            // ホーム画面に置く版（本番）は、デモの家族で始めるボタンも、日付の進め方の選択も出さない。
-            onDemo={pwa ? undefined : () => startDemo()}
+            // 本番の版は、デモの家族で始めるボタンも、日付の進め方の選択も出さない。
+            onDemo={live ? undefined : () => startDemo()}
             onCancel={() => navigate('talk')}
             // はじめの画面から開いたときは、置き換える家族や記録がない（やめると、はじめの画面に戻る）。
             replaces={!welcome}
@@ -1305,12 +1404,13 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
             installing={installState === 'busy'}
             onInstall={installApp}
             onStart={() => navigate('start')}
+            onMoveIn={target === 'native' ? (s) => importState(s, '家族と記録を移しました。') : undefined}
           />
         ) : (
           <>
             <DemoBar
               today={state.today}
-              pwa={pwa}
+              live={live}
               clock={clock}
               plan={state.household.settings.plan}
               busy={busy}
@@ -1340,8 +1440,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                     onOpenDay={(date) => openWeek(weekStartOf(date), date)}
                     visible={!sheetOpen}
                     showTimes={clock !== 'calendar'}
-                    examples={!pwa}
-                    heading={!pwa}
+                    examples={!live}
+                    heading={!live}
                   />
                 </div>
                 {/* 案内を重ねて開いているあいだは、シートにもフォーカスが出ないようにする（display: contents の入れ物）。 */}
@@ -1429,27 +1529,15 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       clock={clock}
                       target={target}
                       saveFailed={saveFailed}
+                      notices={notices.available ? notices : undefined}
+                      onNoticeDenied={() => showToast(NOTICE_DENIED_TOAST)}
                       onClockChange={changeClock}
                       onAiModeChange={(mode) => {
                         setAiMode(mode);
                         showToast(aiModeToast(mode));
                       }}
                       onHouseholdChange={changeHousehold}
-                      onImport={(s) => {
-                        // ホーム画面に置く版は本物の日付だけで進めるので、今日より先の日付の記録は読み込まない（日付は戻さない）。
-                        if (pwa && s.today > todayFn()) return importAheadText(s.today);
-                        epochRef.current += 1;
-                        setSenders({});
-                        setMarks({});
-                        setCook(null);
-                        setJustNow([]);
-                        // 家族ごと入れ替わるので、送る人も読み込んだ家族の最初の大人にする（はじめからの設定と同じ）。
-                        setSenderPref(adultsOf(s.household.members)[0]?.id);
-                        commit(s);
-                        navigate('talk');
-                        afterImport(s);
-                        return null;
-                      }}
+                      onImport={(s) => importState(s, '読み込みました。')}
                       onReset={resetAll}
                       onStartOver={() => navigate('start')}
                       onOpenWorld={() => openOver('world')}
@@ -1497,7 +1585,16 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
               </div>
             </div>
             {cooking && cook ? (
-              <CookSheet state={state} catalog={catalog} cook={cook} onChange={setCook} onCooked={finishCook} onClose={goBack} />
+              <CookSheet
+                state={state}
+                catalog={catalog}
+                cook={cook}
+                onChange={setCook}
+                onCooked={finishCook}
+                onClose={goBack}
+                timerNotice={notices.timer}
+                onTimerStart={notices.timerStarted}
+              />
             ) : null}
           </>
         )}
@@ -1508,7 +1605,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
 
 function DemoBar({
   today,
-  pwa = false,
+  live = false,
   clock,
   plan,
   busy,
@@ -1520,10 +1617,10 @@ function DemoBar({
 }: {
   today: ISODate;
   /**
-   * ホーム画面に置く版（本番）。見出し（うちの献立）・今日の日付・案内の「?」だけを出す（［翌日へ進む］・本物の日付の
+   * 本番の版。見出し（うちの献立）・今日の日付・案内の「?」だけを出す（［翌日へ進む］・本物の日付の
    * 添え書き・「試し方を見る」・プランの切り替えは出さない。プランは家族と設定で変える）。
    */
-  pwa?: boolean;
+  live?: boolean;
   /** 本物の日付で進める（試用）ときは、［翌日へ進む］の代わりに、そう書いた小さな添え書きを出す。 */
   clock: ClockMode;
   plan: 'free' | 'paid';
@@ -1538,7 +1635,7 @@ function DemoBar({
   onHelp: () => void;
 }) {
   const calendar = clock === 'calendar';
-  if (pwa) {
+  if (live) {
     return (
       <div className="demo-bar demo-bar--pwa" role="region" aria-label="今日の日付" inert={inert} data-clock={clock}>
         <Hanko size={30} />
@@ -1611,15 +1708,15 @@ class ErrorBoundary extends Component<{ children: ReactNode; onReset: () => void
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    // ホーム画面に置く版は、保存を消すと、はじめの画面から始まる（デモの家族ではない）。
-    const pwa = this.props.target === 'pwa';
+    // 本番の版は、保存を消すと、はじめの画面から始まる（デモの家族ではない）。
+    const live = isLive(this.props.target);
     return (
-      <div className={cls('shell', pwa && 'shell--pwa')}>
+      <div className={cls('shell', live && 'shell--pwa')}>
         <main className="phone">
           <div className="crash" role="alert">
             <h1 className="ob-title">表示できませんでした</h1>
             <p>
-              {pwa
+              {live
                 ? '保存されていた状態を読み込めなかったようです。はじめの画面から始め直せます。'
                 : '保存されていた状態を読み込めなかったようです。デモの家族で始め直せます。'}
             </p>
@@ -1631,7 +1728,7 @@ class ErrorBoundary extends Component<{ children: ReactNode; onReset: () => void
                 this.setState({ failed: false });
               }}
             >
-              {pwa ? 'はじめの画面に戻る' : 'デモの家族で始め直す'}
+              {live ? 'はじめの画面に戻る' : 'デモの家族で始め直す'}
             </button>
           </div>
         </main>

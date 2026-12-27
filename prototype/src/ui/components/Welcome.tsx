@@ -1,13 +1,15 @@
-// はじめの画面（ホーム画面に置く版で、まだ自分の家族を設定していないとき）。ホーム画面に置く版は本番なので、デモはない。
-// ［自分の家族で始める］で初回設定へ。ホーム画面への追加の案内は、開いている所で出し分ける。
+// はじめの画面（本番の版で、まだ自分の家族を設定していないとき）。本番の版なので、デモはない。
+// ［自分の家族で始める］で初回設定へ。ホーム画面への追加の案内は、開いている所で出し分ける（スマホアプリでは出さない）。
 import { useEffect, useRef } from 'react';
+import type { AppState } from '../../engine';
 import { artUrl } from '../art';
 import { Art } from './Art';
 import { Hanko } from './Icon';
+import { MoveIn } from './MoveIn';
 
 /**
  * ホーム画面への追加の案内。
- * none：もうホーム画面から開いている（案内しない）／line：LINE の中のブラウザ（追加できない。Safari か Chrome で開き直す）／
+ * none：もうホーム画面から開いている・スマホアプリ（案内しない）／line：LINE の中のブラウザ（追加できない。Safari か Chrome で開き直す）／
  * ios：iPhone・iPad（先に［共有］→［ホーム画面に追加］）／prompt：ブラウザの「アプリとして入れる」が使える（ボタンを出す）／
  * installed：そのボタンで追加した／hint：それ以外（Chrome のメニューからの追加を1行で案内する）。
  */
@@ -62,12 +64,15 @@ export function Welcome({
   installing = false,
   onInstall,
   onStart,
+  onMoveIn,
 }: {
   guide: InstallGuide;
   /** ブラウザの確認を出しているあいだ（ボタンを押せなくする）。 */
   installing?: boolean;
   onInstall: () => void;
   onStart: () => void;
+  /** 前からの版の家族と記録を移す（スマホアプリだけ）。移せなければ、わけを返す。 */
+  onMoveIn?: (state: AppState) => string | null;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLParagraphElement>(null);
@@ -157,6 +162,8 @@ export function Welcome({
             {guide === 'installed' ? WELCOME_TEXT.installed : WELCOME_TEXT.hint}
           </p>
         ) : null}
+
+        {onMoveIn ? <MoveIn onMove={onMoveIn} /> : null}
 
         {/* iPhone・iPad では、先にホーム画面に追加してほしいので、始めるボタンは目立たせずに、いちばん下に置く。 */}
         {guide === 'ios' ? (

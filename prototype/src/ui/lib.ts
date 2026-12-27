@@ -1,7 +1,16 @@
 // 画面で使う小さな道具（表示用の文言、日付、検索用の正規化など）。
 import type { AppState, Catalog, Dish, ISODate, MealStatus, Member, PlannedMeal, Reaction, ShoppingList, Weekday } from '../engine';
 import { SERVING_WEIGHT, WEEKDAY_JA, addDays, advanceDay, findDish, formatJa, isISODate } from '../engine';
+import type { AppTarget } from '../pwa';
 import type { ClockMode } from './storage';
+
+/**
+ * 本番の版か（ホーム画面に置く版と、スマホアプリ）。自分の家族で、本物の日付で使う。デモの家族・［翌日へ進む］・claude.ai の話は
+ * 出さない。ホーム画面への追加・サービスワーカー・新しい版の知らせは 'pwa' だけ。端末の機能（src/device）とお知らせは 'native' だけ。
+ */
+export function isLive(target: AppTarget): boolean {
+  return target !== 'web';
+}
 
 export type MemberRole = NonNullable<Member['role']>;
 

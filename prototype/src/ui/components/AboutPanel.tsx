@@ -1,9 +1,11 @@
-// 案内パネル「このプロトタイプについて」（ホーム画面に置く版は「きめとくについて」）。PC では左に、スマホでは「?」で開く。
+// 案内パネル「このプロトタイプについて」（本番の版は「きめとくについて」）。PC では左に、スマホでは「?」で開く。
 import { useEffect, useRef } from 'react';
+import { device } from '../../device';
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, READ_AI_PRIVACY_TEXT, RULES_ONLY_TEXT } from '../ai';
 import { artUrl } from '../art';
+import { isLive } from '../lib';
 import type { ClockMode } from '../storage';
 import { aiStatusText } from './HouseholdSheet';
 import { Icon } from './Icon';
@@ -19,7 +21,7 @@ const NEW_THESE: { action: string; result: string }[] = [
 /**
  * 試してほしいこと。文は、デモの家族での実際の返事に合わせる（エンジンの動きが変わったら直す）。
  * 本物の日付で進める（試用）ときは［翌日へ進む］がないので、日付を進める2つは「次の日」の言い方にする。
- * ホーム画面に置く版（本番）は、自分の家族での使い方の例（USE_THESE）にする。
+ * 本番の版は、自分の家族での使い方の例（USE_THESE）にする。
  */
 function tryThese(clock: ClockMode): { action: string; result: string }[] {
   const calendar = clock === 'calendar';
@@ -35,7 +37,7 @@ function tryThese(clock: ClockMode): { action: string; result: string }[] {
 }
 
 /**
- * ホーム画面に置く版（本番）の使い方の例。自分の家族で、本物の日付で使う人向け（デモの家族の名前や「夫」に頼らない）。
+ * 本番の版（ホーム画面に置く版と、スマホアプリ）の使い方の例。自分の家族で、本物の日付で使う人向け（デモの家族の名前や「夫」に頼らない）。
  * 文は、エンジンの実際の返事に合わせる（家族への案内のドキュメントの「書き方の例」と同じ）。
  */
 export const USE_THESE: { action: string; result: string }[] = [
@@ -62,7 +64,7 @@ function aiModeText(mode: AiMode): string {
   }
 }
 
-/** ホーム画面に置く版で、AI（Netlify の関数）が使えるときの、書き込みの読み取りの説明。claude.ai の話はしない。 */
+/** 本番の版で、AI（Netlify の関数）が使えるときの、書き込みの読み取りの説明。claude.ai の話はしない。 */
 function pwaAiModeText(mode: AiMode): string {
   switch (mode) {
     case 'always':
@@ -75,7 +77,7 @@ function pwaAiModeText(mode: AiMode): string {
 }
 
 /**
- * 案内の文のうち、ホーム画面に置く版（pwa）で言い方を変えるもの。claude.ai やブラウザのタブの中でしか合わない言い方
+ * 案内の文のうち、本番の版（ホーム画面に置く版と、スマホアプリ。pwa）で言い方を変えるもの。claude.ai やブラウザのタブの中でしか合わない言い方
  * （「ブラウザだけで再現」「このブラウザの中だけに保存」）を、この端末・このアプリの言い方にする。
  */
 export const ABOUT_TEXT = {
@@ -118,13 +120,15 @@ export function AboutPanel({
   aiMode?: AiMode;
   /** 日付の進め方（本物の日付で進めるときは、［翌日へ進む］の案内を出さない）。 */
   clock?: ClockMode;
-  /** アプリの版。'pwa'（ホーム画面に置く版）は AI を使わず、記録はこの端末のこのアプリの中だけ。 */
+  /** アプリの版。本番の版（ホーム画面に置く版と、スマホアプリ）では、記録はこの端末のこのアプリの中だけ。 */
   target?: AppTarget;
   onStartOver: () => void;
   onClose?: () => void;
 }) {
-  const pwa = target === 'pwa';
-  const version = pwa ? 'pwa' : 'web';
+  const live = isLive(target);
+  const version = live ? 'pwa' : 'web';
+  /** スマホアプリだけ：アプリの版の番号を出す（困ったときに、どの版かわかるように）。 */
+  const app = device();
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
@@ -149,8 +153,8 @@ export function AboutPanel({
 
       <h3 className="about-sub">{ABOUT_TEXT.tryTitle[version]}</h3>
       <ul className="try-list">
-        {/* ホーム画面に置く版（本番）は、ここから「はじめから設定する」を勧めない（家族と記録が置き換わるため。家族と設定にある）。 */}
-        {pwa ? null : (
+        {/* 本番の版は、ここから「はじめから設定する」を勧めない（家族と記録が置き換わるため。家族と設定にある）。 */}
+        {live ? null : (
           <li className="try-start">
             <span className="try-action">自分の家族で始めてみる</span>
             <span className="try-result">家族・買い物の曜日・定番の料理を答えると、すぐに献立ができます。</span>
@@ -161,7 +165,7 @@ export function AboutPanel({
             </span>
           </li>
         )}
-        {(pwa ? USE_THESE : tryThese(clock)).map((t) => (
+        {(live ? USE_THESE : tryThese(clock)).map((t) => (
           <li key={t.action}>
             <span className="try-action">{t.action}</span>
             <span className="try-result">{t.result}</span>
@@ -169,24 +173,25 @@ export function AboutPanel({
         ))}
       </ul>
       {/* デモの家族（小学生の子が卵アレルギー）での動きの説明。本物の日付で試す家族は自分の家族なので出さない。 */}
-      {clock === 'calendar' || pwa ? null : (
+      {clock === 'calendar' || live ? null : (
         <p className="hint">
           「金曜はカレーがいい」は、アレルギーの判定を見る例です。卵アレルギーの家族がいるので、市販のルウ（銘柄で原材料が違います）を使うカレーライスは「要確認」として出さず、ルウを使わないキーマカレーを代わりに提案します。
         </p>
       )}
 
       <h3 className="about-sub">AI</h3>
-      {/* ホーム画面に置く版は、AI（Netlify の関数）が使えるときだけ設定の説明を出す。使えるかの様子の行は出さない。 */}
-      <p data-testid="about-ai-mode">{pwa ? (aiStatus === 'server' ? pwaAiModeText(aiMode) : RULES_ONLY_TEXT) : aiModeText(aiMode)}</p>
-      {aiMode !== 'off' && (!pwa || aiStatus === 'server') ? <p data-testid="about-ai-osusume">{OSUSUME_AI_PRIVACY_TEXT}</p> : null}
-      {pwa ? null : <p className="about-status">{aiStatusText(aiStatus)}</p>}
+      {/* 本番の版は、AI（Netlify の関数）が使えるときだけ設定の説明を出す。使えるかの様子の行は出さない。 */}
+      <p data-testid="about-ai-mode">{live ? (aiStatus === 'server' ? pwaAiModeText(aiMode) : RULES_ONLY_TEXT) : aiModeText(aiMode)}</p>
+      {aiMode !== 'off' && (!live || aiStatus === 'server') ? <p data-testid="about-ai-osusume">{OSUSUME_AI_PRIVACY_TEXT}</p> : null}
+      {live ? null : <p className="about-status">{aiStatusText(aiStatus)}</p>}
 
       <h3 className="about-sub">注意</h3>
       <ul className="about-notes">
         <li>アプリは除外の補助で、アレルギーの安全を保証するものではありません。重い食物アレルギーは対象外です。</li>
         <li>{ABOUT_TEXT.estimate[version]}</li>
-        <li>{(clock === 'calendar' || pwa ? ABOUT_TEXT.storageCalendar : ABOUT_TEXT.storageDemo)[version]}</li>
+        <li>{(clock === 'calendar' || live ? ABOUT_TEXT.storageCalendar : ABOUT_TEXT.storageDemo)[version]}</li>
       </ul>
+      {app ? <p className="about-status num">きめとく {app.version}</p> : null}
     </div>
   );
 }

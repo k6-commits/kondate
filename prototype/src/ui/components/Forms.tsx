@@ -328,7 +328,7 @@ function searchIngredients(catalog: Catalog, query: string, exclude: Set<string>
     .map((x) => x.ing);
 }
 
-/** 重い食物アレルギーに印を付けたときの注意。ホーム画面に置く版（本番の試用）は「プロトタイプ」と言わない。 */
+/** 重い食物アレルギーに印を付けたときの注意。本番の版（ホーム画面に置く版と、スマホアプリ）は「プロトタイプ」と言わない。 */
 export const SEVERE_NOTE = {
   web: '重い食物アレルギーは、このプロトタイプの対象外です。医師の指示を優先してください。',
   pwa: '重い食物アレルギーは、この試用の対象外です。医師の指示を優先してください。',
@@ -339,14 +339,14 @@ export function MemberEditor({
   value,
   onChange,
   catalog,
-  pwa = false,
+  live = false,
 }: {
   idPrefix: string;
   value: MemberDraft;
   onChange: (next: MemberDraft) => void;
   catalog: Catalog;
-  /** ホーム画面に置く版（本番の試用）の言い方にする。 */
-  pwa?: boolean;
+  /** 本番の版（ホーム画面に置く版と、スマホアプリ）の言い方にする。 */
+  live?: boolean;
 }) {
   const mandatory = catalog.allergens.filter((a) => a.mandatory);
   const recommended = catalog.allergens.filter((a) => !a.mandatory);
@@ -489,7 +489,7 @@ export function MemberEditor({
         {selectedAllergens.some((e) => e.severe) ? (
           <p className="warn-inline">
             <Icon name="alert" size={15} />
-            {SEVERE_NOTE[pwa ? 'pwa' : 'web']}
+            {SEVERE_NOTE[live ? 'pwa' : 'web']}
           </p>
         ) : null}
 

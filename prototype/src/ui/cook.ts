@@ -3,7 +3,7 @@
 import type { AppState, Catalog, CookingRecipe, ISODate, PlannedMeal } from '../engine';
 import { isISODate, recipeOfDish, recipesOfMeal } from '../engine';
 import { hasRecipe, stripMeal } from './lib';
-import { COOK_STORAGE_KEY } from './storage';
+import { COOK_STORAGE_KEY, saveText } from './storage';
 import { shortDishName } from './world';
 
 /** 何を作るか。date：献立の日。date が null なら、献立に入れる前に見ている1品（dishId）。 */
@@ -197,11 +197,7 @@ export function readCook(now = Date.now()): CookSession | null {
   }
 }
 
+/** 覚え書きを書く（保存できなくても、画面を開いているあいだは動く）。 */
 export function writeCook(session: CookSession | null): void {
-  try {
-    if (session) window.localStorage.setItem(COOK_STORAGE_KEY, JSON.stringify(session));
-    else window.localStorage.removeItem(COOK_STORAGE_KEY);
-  } catch {
-    // 保存できなくても、画面を開いているあいだは動く。
-  }
+  saveText(COOK_STORAGE_KEY, session ? JSON.stringify(session) : null);
 }

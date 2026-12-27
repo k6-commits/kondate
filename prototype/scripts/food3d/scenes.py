@@ -341,6 +341,19 @@ def timer():
     group([clock, group(top, (0, -0.28, 2.20))] + feet, rot=(0, 0, 14))
 
 
+@food('bell', elev=17)
+def bell():
+    """通知（スマホアプリ）の、ふり鐘。"""
+    gold = material('bgold', '#f0b63c', rough=0.22, coat=0.8, coat_rough=0.07)
+    band = material('bband', KAKI, rough=0.28, coat=0.7, coat_rough=0.08)
+    tongue = material('btongue', INDIGO, rough=0.28, coat=0.7, coat_rough=0.08)
+    body = [lathe('body', [(0.0, 2.02), (0.20, 2.01), (0.40, 1.94), (0.56, 1.80), (0.66, 1.58), (0.71, 1.28), (0.77, 0.98), (0.88, 0.72), (1.05, 0.52), (1.16, 0.40), (1.17, 0.33), (1.10, 0.29), (0.0, 0.31)], gold, seg=140, rows=130),
+            tube('band', [(0.725 * math.cos(q), 0.725 * math.sin(q), 1.20) for q in [i / 40 * TAU for i in range(41)]], 0.060, band, seg=16, rows=200, cap=False),
+            blob('tongue', (0, 0, 0.23), (0.27, 0.27, 0.23), tongue),
+            tube('loop', [(0.21 * math.cos(q), 0, 2.13 + 0.21 * math.sin(q)) for q in [i / 24 * TAU for i in range(25)]], 0.062, gold, seg=16, rows=90, cap=False)]
+    group(body, (0, 0, 0), (0, -13, 0))
+
+
 @food('notebook', elev=30)
 def notebook():
     """家族の記録（データ）。輪で綴じたノートと鉛筆。"""

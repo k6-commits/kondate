@@ -226,6 +226,16 @@ export function thawPlan(s: AppState, catalog: Catalog, meal: PlannedMeal): { di
   return out;
 }
 
+/** 明日の献立のために、冷凍室から冷蔵室へ移しておく物の連絡の文（移す物がなければ null）。有料版の配信と、スマホの通知で使う。 */
+export function thawText(s: AppState, catalog: Catalog, tomorrow: PlannedMeal): string | null {
+  const plan = thawPlan(s, catalog, tomorrow);
+  if (plan.length === 0) return null;
+  // その食材を使う料理の名前で言う（「明日のしらす丼用に、あさりを」のように、主菜の名前にしない）。
+  const dishes = plan.slice(0, 2).map((x) => x.dish.name).join('と');
+  const names = [...new Set(plan.flatMap((x) => x.names))];
+  return `明日の${dishes}用に、${names.join('と')}を冷凍室から冷蔵室へ移しておいてください。`;
+}
+
 // ---------------------------------------------------------------------------
 // 初回と時間の進行
 // ---------------------------------------------------------------------------
@@ -335,17 +345,8 @@ export function advanceDay(state: AppState, catalog: Catalog): StepResult {
     if (cooking(todayMeal)) addMealMessage(s, catalog, s.today, { push: true });
     const tomorrow = mealOn(s, addDays(s.today, 1));
     if (cooking(tomorrow)) {
-      const plan = thawPlan(s, catalog, tomorrow);
-      if (plan.length > 0) {
-        // その食材を使う料理の名前で言う（「明日のしらす丼用に、あさりを」のように、主菜の名前にしない）。
-        const dishes = plan.slice(0, 2).map((x) => x.dish.name).join('と');
-        const names = [...new Set(plan.flatMap((x) => x.names))];
-        addBotMessage(s, `明日の${dishes}用に、${names.join('と')}を冷凍室から冷蔵室へ移しておいてください。`, {
-          card: { kind: 'meal', date: tomorrow.date },
-          push: true,
-          hour: 20,
-        });
-      }
+      const thaw = thawText(s, catalog, tomorrow);
+      if (thaw) addBotMessage(s, thaw, { card: { kind: 'meal', date: tomorrow.date }, push: true, hour: 20 });
     }
   }
   return { state: s, replies: newBotMessages(s, before) };

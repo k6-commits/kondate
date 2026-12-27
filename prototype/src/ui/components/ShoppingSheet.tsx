@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Action, AppState, Catalog, ISODate, ShoppingList } from '../../engine';
 import { AISLE_LABEL, AISLE_ORDER, WEEKDAY_JA, addDays, formatJa, listCost, renderCardText, weekdayOf, yenText } from '../../engine';
+import { clipboard, device, shareText } from '../../device';
 import { ingredientArt } from '../art';
 import { cls, leftCount, quantityOf } from '../lib';
 import { Art } from './Art';
@@ -10,6 +11,9 @@ import { PACK_COST_NOTE, PRICE_SHORT_NOTE } from './SettingsFields';
 import { Sheet } from './Sheet';
 
 const FREEZE = '買ったら冷凍';
+
+/** 買い物リストを［LINE などで送る］で送れなかったとき（スマホアプリ）。 */
+export const LIST_SHARE_FAILED_TOAST = '送れませんでした。［テキストでコピー］を押して、LINE などに貼り付けて送ってください。';
 
 /**
  * 買い物リストの合計の目安（買う量＝パックの数で数える。チェックした物も含める）。値段のわからない品は数えず、その数を添える。
@@ -70,7 +74,7 @@ export function ShoppingSheet({
     const text = renderCardText(state, catalog, { kind: 'shopping', date: current.date });
     const fail = () => setCopyFallback(text);
     try {
-      const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+      const clip = clipboard();
       if (!clip || typeof clip.writeText !== 'function') {
         fail();
         return;
@@ -83,6 +87,19 @@ export function ShoppingSheet({
       fail();
     }
   };
+
+  const send = () => {
+    if (!current) return;
+    const text = renderCardText(state, catalog, { kind: 'shopping', date: current.date });
+    shareText(`${formatJa(current.date)}の買い物`, text, () => onToast(LIST_SHARE_FAILED_TOAST));
+  };
+
+  const copyButton = (
+    <button type="button" className="btn btn--small" onClick={copy}>
+      <Icon name="copy" size={18} />
+      テキストでコピー
+    </button>
+  );
 
   return (
     <Sheet id="shopping" title="買い物リスト" onBack={onBack}>
@@ -114,10 +131,18 @@ export function ShoppingSheet({
             <BuyProgress state={state} list={current} />
             <div className="buy-foot">
               {current.items.length > 0 ? <ListCost list={current} catalog={catalog} /> : null}
-              <button type="button" className="btn btn--small" onClick={copy}>
-                <Icon name="copy" size={18} />
-                テキストでコピー
-              </button>
+              {/* スマホアプリ：買い物を頼む人に、そのまま送れる。 */}
+              {device() ? (
+                <div className="buy-send">
+                  <button type="button" className="btn btn--small" onClick={send}>
+                    <Icon name="share" size={18} />
+                    LINE などで送る
+                  </button>
+                  {copyButton}
+                </div>
+              ) : (
+                copyButton
+              )}
             </div>
           </div>
           {current.date < state.today ? (

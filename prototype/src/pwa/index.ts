@@ -1,18 +1,21 @@
 // ホーム画面に置くアプリ（PWA）のための小さな窓口。画面（src/ui）は、PWA のことはここだけを使う。
 // PWA の版（vite の mode が 'pwa'。npm run build:pwa → dist-pwa/、Netlify で公開）だけで働き、
-// claude.ai の Artifact の版・開発用の版では何もしない（APP_TARGET が 'web'）。
+// claude.ai の Artifact の版・開発用の版（APP_TARGET が 'web'）と、スマホアプリ（'native'）では何もしない。
 //
 // 関数の形（名前・引数・戻り値）は変えないこと。画面の担当は、テストではこのモジュールを vi.mock で差し替える。
 //
-// どの関数も、はじめに APP_TARGET を確かめる。'web' の版のビルドでは APP_TARGET が定数 'web' になるので、その先
+// どの関数も、はじめに APP_TARGET を確かめる。'pwa' でない版のビルドでは APP_TARGET が定数になるので、その先
 // （サービスワーカー・インストールの確認・保存の依頼）はビルドから消える。サービスワーカーの登録と更新のコード
 // （./updates）は、PWA の版で registerServiceWorker が呼ばれてから読み込む。
 
-/** アプリの版：'pwa' はホーム画面に置く版、'web' はそれ以外（claude.ai の Artifact・開発用）。 */
-export type AppTarget = 'pwa' | 'web';
+/**
+ * アプリの版：'pwa' はホーム画面に置く版、'native' はスマホアプリ（Android・iPhone。mobile/ が組み立てる）、'web' はそれ以外
+ * （claude.ai の Artifact・開発用）。
+ */
+export type AppTarget = 'pwa' | 'native' | 'web';
 
 /** このビルドの版。 */
-export const APP_TARGET: AppTarget = import.meta.env.MODE === 'pwa' ? 'pwa' : 'web';
+export const APP_TARGET: AppTarget = import.meta.env.MODE === 'pwa' ? 'pwa' : import.meta.env.MODE === 'native' ? 'native' : 'web';
 
 /** ホーム画面から開いているか（display-mode: standalone、または iOS の navigator.standalone）。 */
 export function isStandalone(): boolean {

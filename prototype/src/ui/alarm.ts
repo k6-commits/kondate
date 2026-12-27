@@ -3,6 +3,9 @@
 // 音は <audio> で鳴らす：iPhone は、画面を押したときに一度 play() を呼んだ <audio> だけを、あとから鳴らせる。
 // ［はかる］を押したときに unlock() を呼び、音を出さずに一度だけ鳴らしておく。
 // どの操作も失敗してよい（音を鳴らせない所でも、画面の「時間です」は出る）。
+// 振動は、スマホアプリでは端末の機能で頼む（iPhone のアプリの中では、ブラウザの振動を使えない）。
+import { device } from '../device';
+
 const RATE = 11025;
 const LOOP_SECONDS = 1.3;
 /** 「ピピピッ」の、音の始まり（秒）。 */
@@ -91,9 +94,11 @@ export function ring(): void {
     // 音を使えない。
   }
   const shake = () => {
-    if (untouched()) return;
+    const d = device();
+    if (!d && untouched()) return;
     try {
-      navigator.vibrate?.(VIBRATE);
+      if (d) d.vibrate();
+      else navigator.vibrate?.(VIBRATE);
     } catch {
       // 振動を使えない（iPhone・パソコン）。
     }
@@ -108,7 +113,7 @@ export function quiet(): void {
   clearInterval(buzz);
   try {
     audio?.pause();
-    if (!untouched()) navigator.vibrate?.(0);
+    if (!device() && !untouched()) navigator.vibrate?.(0);
   } catch {
     // 止められなくても、画面は進める。
   }

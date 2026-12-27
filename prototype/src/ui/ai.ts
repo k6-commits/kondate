@@ -19,6 +19,8 @@ import {
   weekStartOf,
   weekdayOf,
 } from '../engine';
+import { device } from '../device';
+import type { DeviceReply } from '../device';
 
 export type AiMode = 'auto' | 'always' | 'off';
 
@@ -122,9 +124,9 @@ export const PWA_AI_PRIVACY_TEXT = `${READ_AI_PRIVACY_TEXT}アレルギーなど
 export const OSUSUME_AI_PRIVACY_TEXT =
   '「今週のおすすめ」では、［3つの案を見る］などのボタンを押したときに、家族の人数と年齢の区分・作る曜日と時間・予算・国・使い切りたい物・定番の料理・決まっている日の料理・選べる料理の一覧・いまの案・書いた希望を送ります。名前とアレルギーの内容は送りません（食べられない料理は、はじめから一覧に入れません）。';
 
-/** 読み取りの設定の選び方。ホーム画面に置く版では、利用枠（claude.ai の Claude）の話をしない。 */
-export function aiModesFor(pwa: boolean): { id: AiMode; label: string; note: string }[] {
-  if (!pwa) return AI_MODES;
+/** 読み取りの設定の選び方。本番の版（ホーム画面に置く版と、スマホアプリ）では、利用枠（claude.ai の Claude）の話をしない。 */
+export function aiModesFor(live: boolean): { id: AiMode; label: string; note: string }[] {
+  if (!live) return AI_MODES;
   return AI_MODES.map((m) => (m.id === 'auto' ? { ...m, note: 'ルールで読めた書き込みは AI に送りません（AI に頼む回数を抑えます）。' } : m));
 }
 
@@ -142,8 +144,38 @@ function defaultHost(): ClaudeHost | undefined {
   return isRecord(claude) || typeof claude === 'function' ? (claude as ClaudeHost) : undefined;
 }
 
+/** サーバーの答え（スマホアプリの端末の機能で受け取ったもの）を、AiAnswer にする。 */
+function answerOf({ status, data }: DeviceReply): AiAnswer {
+  // JSON でない答え（文字のまま）は使わない。
+  if (status >= 200 && status < 300 && data !== null && typeof data === 'object') return { answer: data };
+  return { miss: status === 429 ? 'limited' : 'none' };
+}
+
+/**
+ * スマホアプリから、サーバーに1回だけ送る（端末の機能で送る。画面はサーバーとは別の場所で開いているので、fetch では断られる）。
+ * 送ったあとで取り消すことはできないので、待つのだけをやめる（あとから届いた答えは捨てる）。
+ */
+function postFromDevice(send: () => Promise<DeviceReply>, timeoutMs: number, signal?: AbortSignal): Promise<AiAnswer> {
+  return new Promise((resolve) => {
+    const done = (a: AiAnswer) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      resolve(a);
+    };
+    const cancel = () => done({ miss: 'cancelled' });
+    const timer = setTimeout(() => done({ miss: 'none' }), timeoutMs);
+    signal?.addEventListener('abort', cancel);
+    send().then(
+      (r) => done(answerOf(r)),
+      () => done({ miss: 'none' }),
+    );
+  });
+}
+
 /** サーバーに1回だけ送り、JSON の答えを受け取る。時間切れ・届かない・断られた・JSON でないときは miss。例外は投げない。 */
 async function postJson(url: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<AiAnswer> {
+  const d = device();
+  if (d) return postFromDevice(() => d.request(url, { method: 'POST', body, timeoutMs }), timeoutMs, signal);
   if (typeof fetch !== 'function') return { miss: 'none' };
   const ctl = new AbortController();
   const stop = () => ctl.abort();
@@ -167,11 +199,11 @@ async function postJson(url: string, body: unknown, timeoutMs: number, signal?: 
 }
 
 /**
- * 開発用のサーバー。Artifact 用の1枚の HTML（--mode single）と、ホーム画面に置く版（--mode pwa）では使わない
- * （外部へ通信しない。サーバーの URL もビルドに入れない）。
+ * 開発用のサーバー。Artifact 用の1枚の HTML（--mode single）と、ホーム画面に置く版（--mode pwa）と、スマホアプリ（--mode native）
+ * では使わない（外部へ通信しない。サーバーの URL もビルドに入れない）。
  */
 export function devParseApi(): string | undefined {
-  if (import.meta.env.MODE === 'single' || import.meta.env.MODE === 'pwa') return undefined;
+  if (import.meta.env.MODE === 'single' || import.meta.env.MODE === 'pwa' || import.meta.env.MODE === 'native') return undefined;
   const url = import.meta.env.VITE_PARSE_API;
   return typeof url === 'string' && url.trim() ? url.trim() : undefined;
 }
@@ -278,6 +310,13 @@ export class AiReader {
 
   /** サーバーに、AI で読めるか（鍵があるか）を聞く。届かない・形が違う・時間切れは 'none'（ルールだけで読む）。 */
   private async probeServer(url: string): Promise<void> {
+    const d = device();
+    if (d) {
+      const got = await postFromDevice(() => d.request(url, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS }), PROBE_TIMEOUT_MS);
+      if (this.statusValue === 'blocked') return;
+      this.setStatus('answer' in got && isRecord(got.answer) && got.answer.llm === true ? 'server' : 'none');
+      return;
+    }
     if (typeof fetch !== 'function') {
       this.setStatus('none');
       return;

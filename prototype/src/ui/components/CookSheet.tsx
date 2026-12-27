@@ -24,6 +24,7 @@ import {
 import { SERVINGS_NOTE, cls, eatersOf, hasPartialServings, servingsLabel } from '../lib';
 import { phrases } from '../phrases';
 import { useNow, useWakeLock } from '../useCook';
+import type { TimerNotice } from '../useNotices';
 import { shortDishName } from '../world';
 import { Art, ArtCluster } from './Art';
 import { CookTimers } from './CookTimers';
@@ -38,6 +39,8 @@ export function CookSheet({
   onChange,
   onCooked,
   onClose,
+  timerNotice = 'app',
+  onTimerStart,
 }: {
   state: AppState;
   catalog: Catalog;
@@ -47,6 +50,10 @@ export function CookSheet({
   /** ［作った］：その日の献立を、作ったと記録する。 */
   onCooked: (date: ISODate) => void;
   onClose: () => void;
+  /** タイマーの知らせ方（スマホアプリでは、アプリを閉じていても、通知で知らせられる）。 */
+  timerNotice?: TimerNotice;
+  /** ［はかる］を押した。 */
+  onTimerStart?: () => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const awake = useWakeLock(true);
@@ -154,7 +161,7 @@ export function CookSheet({
             next={recipe.steps[page]?.text ?? null}
             timer={
               step.minutes ? (
-                <StepTimer cook={cook} recipe={recipe} step={page - 1} minutes={step.minutes} onChange={onChange} />
+                <StepTimer cook={cook} recipe={recipe} step={page - 1} minutes={step.minutes} notice={timerNotice} onStart={onTimerStart} onChange={onChange} />
               ) : null
             }
           />
@@ -283,17 +290,28 @@ function StepPage({ step, fallbackArt, next, timer }: { step: CookingStep; fallb
   );
 }
 
+/** 動かしているタイマーの添え書き。 */
+export const TIMER_HINT: Record<TimerNotice, string> = {
+  app: '次の手順に進んでも、動き続けます。画面を開いているあいだ、時間になると音で知らせます。',
+  late: '次の手順に進んでも、動き続けます。ほかのアプリを開いているあいだは、知らせが少し遅れることがあります。',
+  on: '次の手順に進んでも、動き続けます。ほかのアプリを開いていても、時間になると知らせます。',
+};
+
 function StepTimer({
   cook,
   recipe,
   step,
   minutes,
+  notice,
+  onStart,
   onChange,
 }: {
   cook: CookSession;
   recipe: CookingRecipe;
   step: number;
   minutes: number;
+  notice: TimerNotice;
+  onStart?: () => void;
   onChange: (next: CookSession) => void;
 }) {
   const place = { date: cook.date, dishId: recipe.dishId, step };
@@ -326,13 +344,14 @@ function StepTimer({
               // 音は、押した中で一度用意しておかないと、あとから鳴らせない（iPhone）。
               unlock();
               onChange(startTimer(cook, recipe, step, Date.now()));
+              onStart?.();
             }}
           >
             はかる
           </button>
         )}
       </div>
-      {timer && !over ? <p className="hint">次の手順に進んでも、動き続けます。画面を開いているあいだ、時間になると音で知らせます。</p> : null}
+      {timer && !over ? <p className="hint">{TIMER_HINT[notice]}</p> : null}
     </div>
   );
 }

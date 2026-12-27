@@ -2,7 +2,10 @@
 // 読み書きはすべて try/catch で包む。
 import type { AppState, TrialClock } from '../engine';
 import { AGE_BAND_LABEL, isISODate } from '../engine';
+import { device } from '../device';
 import type { AiMode } from './ai';
+import type { NoticePrefs } from './notices';
+import { readNoticePrefs } from './notices';
 import { checkSettingsExtras } from '../engine/settings';
 
 /**
@@ -34,15 +37,22 @@ function readJson(key: string): unknown {
   }
 }
 
-function writeJson(key: string, value: unknown): boolean {
+/** 書く（text が null なら消す）。できたかを返す。スマホアプリでは、端末の控えにも渡す（src/device/mirror.ts）。 */
+export function saveText(key: string, text: string | null): boolean {
   try {
     const s = storage();
     if (!s) return false;
-    s.setItem(key, JSON.stringify(value));
+    if (text === null) s.removeItem(key);
+    else s.setItem(key, text);
+    device()?.mirror(key, text);
     return true;
   } catch {
     return false;
   }
+}
+
+function writeJson(key: string, value: unknown): boolean {
+  return saveText(key, JSON.stringify(value));
 }
 
 export function readStoredState(): AppState | null {
@@ -76,15 +86,12 @@ export function writeStoredState(state: AppState): boolean {
   return writeJson(STORAGE_KEY, state);
 }
 
+/** 保存した物の名前すべて（スマホアプリの控えも、この3つ）。 */
+export const STORED_KEYS = [STORAGE_KEY, UI_STORAGE_KEY, COOK_STORAGE_KEY] as const;
+
+/** 保存した物を消す（消せなくても、画面の状態は作り直す）。 */
 export function clearStored(): void {
-  try {
-    const s = storage();
-    s?.removeItem(STORAGE_KEY);
-    s?.removeItem(UI_STORAGE_KEY);
-    s?.removeItem(COOK_STORAGE_KEY);
-  } catch {
-    // 消せなくても、画面の状態は作り直す。
-  }
+  for (const key of STORED_KEYS) saveText(key, null);
 }
 
 export interface UiPrefs {
@@ -97,6 +104,8 @@ export interface UiPrefs {
   aboutSeen?: boolean;
   /** 日付の進め方（なければ demo。デモの家族と、前から使っている人は［翌日へ進む］のまま）。 */
   clock?: ClockMode;
+  /** 通知の設定（スマホアプリだけ）。受け取るかをまだ決めていなければ、ない。 */
+  notices?: NoticePrefs;
 }
 
 export function readUiPrefs(): UiPrefs {
@@ -107,6 +116,8 @@ export function readUiPrefs(): UiPrefs {
   if (data.aiMode === 'auto' || data.aiMode === 'always' || data.aiMode === 'off') prefs.aiMode = data.aiMode;
   if (typeof data.aboutSeen === 'boolean') prefs.aboutSeen = data.aboutSeen;
   if (data.clock === 'calendar' || data.clock === 'demo') prefs.clock = data.clock;
+  const notices = readNoticePrefs(data.notices);
+  if (notices) prefs.notices = notices;
   if (isRecord(data.senders)) {
     prefs.senders = Object.fromEntries(
       Object.entries(data.senders).filter((e): e is [string, string] => typeof e[1] === 'string'),

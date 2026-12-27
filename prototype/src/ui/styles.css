@@ -1814,6 +1814,15 @@ h4 {
   display: contents;
 }
 
+/* スマホアプリ：［LINE などで送る］と［テキストでコピー］を、金額の下に並べる。 */
+.buy-foot > .buy-send {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
 .buy-foot .list-cost-total {
   grid-column: 1;
   grid-row: 1;

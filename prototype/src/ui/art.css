@@ -210,6 +210,24 @@
   white-space: nowrap;
 }
 
+/* スマホアプリは「通知」が増えるので、6つずつ並べる（とても細い画面では4つずつ）。 */
+.toc--many {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.toc--many .toc-btn {
+  min-height: 62px;
+  padding: 6px 0;
+  font-size: 11px;
+}
+
+@media (max-width: 349px) {
+  .toc--many {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .toc-btn:hover {
   border-color: var(--kaki);
 }

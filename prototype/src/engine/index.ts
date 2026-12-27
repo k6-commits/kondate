@@ -21,6 +21,12 @@ export { createRng, seedFrom } from './rng';
  *   来週の献立の作成（最初の買い物日の前日）、有料版の配信メッセージなどを行う。
  */
 export { createInitialState, advanceDay } from './state';
+/**
+ * スマホの通知の文。mealLine(state, catalog, meal): string — 1日の献立を1行で（「鶏の照り焼き／キャベツの塩もみ（25分）」）。
+ * thawText(state, catalog, tomorrow): string | null — 前の日に、冷凍室から冷蔵室へ移しておく物の連絡（なければ null）。
+ */
+export { thawText } from './state';
+export { mealLine } from './text';
 
 // ----- 献立 -----
 
