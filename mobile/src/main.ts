@@ -1,6 +1,7 @@
 // スマホアプリの入口：端末の機能を画面に渡して、いつもの画面（../prototype/src/ui）を出す。
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { Keyboard } from '@capacitor/keyboard';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { setDevice } from '../../prototype/src/device';
 import { pressBack } from '../../prototype/src/device/back';
@@ -26,7 +27,10 @@ async function showScreen(): Promise<void> {
 async function start(root: HTMLElement): Promise<void> {
   const mirror = createMirror(mirrorStore, localStorage, STORED_KEYS);
   const [version] = await Promise.all([App.getInfo().then((info) => info.version, () => ''), mirror.restore()]);
-  setDevice(createDevice(Capacitor.getPlatform() === 'ios' ? 'ios' : 'android', version, mirror.write));
+  const ios = Capacitor.getPlatform() === 'ios';
+  setDevice(createDevice(ios ? 'ios' : 'android', version, mirror.write));
+  // iPhone：キーボードの上に、閉じるボタンを出す（部品は、消してしまう。数字のキーボードには、ほかに閉じるキーがない）。
+  if (ios) void Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => undefined);
 
   // 裏に回るとき：ためている控えを、すぐに書く（このあと、いつ終わらされるか分からない）。
   void App.addListener('pause', () => void mirror.flush());

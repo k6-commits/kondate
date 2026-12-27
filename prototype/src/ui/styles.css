@@ -146,8 +146,9 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 指で押しているあいだは、薄くする。マウスを重ねたときの色（:hover）は、指の画面では押したあとも残るので、マウスのときだけにする。 */
-@media (pointer: coarse) {
+/* 指で押しているあいだは、薄くする。マウスを重ねたときの色（:hover）は、指の画面では押したあとも残るので、マウスのときだけにする。
+   ペンも使える画面では、pointer が fine になる端末があるので、「重ねられない」（hover: none）でも指の画面とみなす。 */
+@media (pointer: coarse), (hover: none) {
   :is(button, summary, label:has([type="radio"], [type="checkbox"])):active:not(:disabled, [aria-disabled="true"]) {
     opacity: 0.6;
   }

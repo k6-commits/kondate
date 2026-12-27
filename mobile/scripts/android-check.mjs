@@ -367,8 +367,7 @@ async function timers() {
     await tap({ sel: '.cook .back-btn' });
     await open('家族と設定');
     await tap({ sel: '.toc-btn', text: '通知' });
-    await sleep(700);
-    await shot('exact-off');
+    await settled('exact-off');
     await tap({ sel: '.notice-late button' });
     await inFront('スマホの設定', /settings/i);
     await settled('exact-setting');
@@ -466,6 +465,7 @@ async function pressing() {
     await sleep(600);
     const after = await look();
     note(`ふだん：${before}／押しているあいだ：${held}／押したあと：${after}`);
+    note(`画面の種類：${await page.js(() => ['(pointer: coarse)', '(pointer: fine)', '(hover: hover)', '(hover: none)'].filter((q) => matchMedia(q).matches).join('・'))}`);
     must(held !== before, '押しても、見た目が変わらない');
     must(after === before, '押したあとに、色が残っている');
   });
@@ -691,10 +691,16 @@ async function unsupported() {
     note(await page.js(() => navigator.userAgent.replace(/^.*?(Android[^;)]*).*?(Chrome\/\S+).*$/, '$1・$2')));
     // 起動の絵が消えて、案内が見えているか（画面の上のほうに、見出しの黒い字がある）。
     const from = Date.now();
-    await until('起動の絵が消えない', async () => {
-      const at = await phone.colors();
-      return Array.from({ length: 4000 }, (_, i) => at(0.05 + 0.9 * ((i % 200) / 200), 0.06 + 0.14 * (Math.floor(i / 200) / 20))).some(([r, g, b]) => r + g + b < 200);
-    }, 12_000, 300);
+    try {
+      await until('起動の絵が消えない', async () => {
+        const at = await phone.colors();
+        return Array.from({ length: 4000 }, (_, i) => at(0.05 + 0.9 * ((i % 200) / 200), 0.06 + 0.14 * (Math.floor(i / 200) / 20))).some(([r, g, b]) => r + g + b < 200);
+      }, 12_000, 300);
+    } catch (e) {
+      // あとで調べられるように、端末から見た画面の様子を残す。
+      for (const what of ['window windows', 'activity top', `gfxinfo ${APP}`]) await writeFile(join(OUT, `stuck-${what.split(' ')[0]}.txt`), await phone.shell(`dumpsys ${what}`).catch((err) => err.message));
+      throw e;
+    }
     note(`見出しが見えるまで、つないでから ${Date.now() - from}ms`);
     await sleep(600);
     await shot('unsupported');
@@ -723,7 +729,9 @@ if (web) {
     await phone.root();
   }
   await phone.shell('settings put global auto_time 0; settings put global auto_time_zone 0; settings put system accelerometer_rotation 0; settings put system screen_off_timeout 1800000; svc power stayon true; input keyevent 82');
-  await setClock(nextMonday());
+  // 案内のページだけを見るときは、起動の絵が消えるまでの長さを測るので、端末が落ち着くのを待つ。
+  if (opt.only === 'unsupported') await sleep(20_000);
+  else await setClock(nextMonday());
   console.log(`端末：${await phone.shell('getprop ro.product.model; getprop ro.build.version.release; getprop persist.sys.locale; date')}`.replace(/\n/g, '・'));
   await phone.adb('install', '-r', resolve(opt.apk));
   if (opt.only === 'unsupported') {

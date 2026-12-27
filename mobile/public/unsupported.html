@@ -50,9 +50,10 @@
     </ol>
     <a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Google Play を開く</a>
     <script>
-      // 起動の絵を消す（いつもの画面では src/main.ts。呼べなくても、4秒たつと自分で消える）。
+      // 起動の絵を消す（いつもの画面では src/main.ts。頼めなくても、4秒たつと自分で消える）。
+      // このページには Capacitor の部品が入らないので、同じ形の頼みを、じかに送る（callbackId の -1 は「返事はいらない」）。
       try {
-        Capacitor.nativeCallback('SplashScreen', 'hide', {});
+        androidBridge.postMessage(JSON.stringify({ callbackId: '-1', pluginId: 'SplashScreen', methodName: 'hide', options: {} }));
       } catch (e) {}
     </script>
   </body>

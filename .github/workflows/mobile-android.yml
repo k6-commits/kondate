@@ -83,6 +83,7 @@ jobs:
           - { name: Android 14, slug: android-14, image: 'system-images;android-34;google_apis;x86_64', profile: pixel_6a }
           - { name: Android 16 のタブレット, slug: android-tablet, image: 'system-images;android-36;google_apis_tablet;x86_64', profile: pixel_tablet, only: tablet }
           - { name: Android 8（古い部品）, slug: android-8, image: 'system-images;android-26;google_apis;x86_64', profile: pixel, only: unsupported }
+          - { name: Android 11（古い部品）, slug: android-11, image: 'system-images;android-30;google_apis;x86_64', profile: pixel, only: unsupported }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import { KeyboardResize } from '@capacitor/keyboard';
 
 // スマホアプリの土台（Capacitor）の設定。画面は dist/（npm run build）を、アプリの中に入れて使う（サーバーからは読まない）。
 const config: CapacitorConfig = {
@@ -22,7 +23,7 @@ const config: CapacitorConfig = {
     // Android：画面を、上下のバーの下まで広げる（余白は CSS の env(safe-area-inset-*)）。
     SystemBars: { initialViewportFitValueHint: 'cover' },
     // iPhone：キーボードを出したら、画面をその分だけ縮める（Android は、いつもそう動く）。
-    Keyboard: { resize: 'native' },
+    Keyboard: { resize: KeyboardResize.Native },
     // Android の通知の、白い小さな絵と、その色。
     LocalNotifications: { smallIcon: 'ic_notice', iconColor: '#B8511C' },
   },
