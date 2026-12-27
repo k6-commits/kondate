@@ -56,7 +56,7 @@ cd android
 | `src/main.ts` | 入口。端末の機能を渡して、`prototype/src/ui` の画面を出す |
 | `src/device.ts`・`src/notices.ts`・`src/parts.ts` | 端末の機能（通信・共有・コピー・控え・通知・スマホの設定を開く）。画面との約束は `prototype/src/device/index.ts` |
 | `src/fonts.ts` | 書体（アプリの中に入れる。`public/licenses/` に、その許諾の文） |
-| `public/unsupported.html` | Android の画面を出す部品が古すぎるとき（WebView 105 より前）の案内 |
+| `public/unsupported.html` | Android の画面を出す部品が古すぎるとき（WebView 105 より前）の案内（Android 9 までは、Chrome が画面を出す部品も兼ねている） |
 | `android/`・`ios/` | それぞれのアプリ。自分で書いた所は、`SettingsPlugin`（スマホの通知の設定を開く）、Android の `TimerAlarm`（料理のタイマーの通知を遅らせない）と、色・アイコン・起動の絵 |
 | `scripts/check-dist.mjs` | アプリに入れる画面の検査（外から読む物がないか・大きさ） |
 | `scripts/android-check.mjs`・`scripts/ios-check.mjs` | 下の「確かめ方」 |

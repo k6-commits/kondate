@@ -43,13 +43,19 @@
   </head>
   <body>
     <h1>画面の部品を新しくしてください</h1>
-    <p>この端末の「Android システムの WebView」が古いため、きめとくを開けません。</p>
+    <p>この端末の「<span id="part">Android システムの WebView</span>」が古いため、きめとくを開けません。</p>
     <ol>
       <li>下のボタンから Google Play を開いて、［更新］を押す</li>
       <li>きめとくを、もう一度開く</li>
     </ol>
-    <a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Google Play を開く</a>
+    <a id="store" href="https://play.google.com/store/apps/details?id=com.google.android.webview">Google Play を開く</a>
     <script>
+      // Android 9 までは、Chrome が、ほかのアプリの画面も出している（10 から、別の部品に分かれた）。
+      if (/Android [789][.;]/.test(navigator.userAgent)) {
+        document.getElementById('part').textContent = 'Chrome';
+        document.getElementById('store').href = 'https://play.google.com/store/apps/details?id=com.android.chrome';
+      }
+
       // 起動の絵を消す（いつもの画面では src/main.ts。頼めなくても、4秒たつと自分で消える）。
       // このページには Capacitor の部品が入らないので、同じ形の頼みを、じかに送る（callbackId の -1 は「返事はいらない」）。
       try {

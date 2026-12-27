@@ -704,7 +704,10 @@ async function unsupported() {
     note(`見出しが見えるまで、つないでから ${Date.now() - from}ms`);
     await sleep(600);
     await shot('unsupported');
-    must(said.includes('Android System WebView') || said.includes('WebView'), '案内の文が違う');
+    // Android 9 までは、Chrome が画面を出す部品も兼ねている。
+    const [name, app] = Number(await phone.shell('getprop ro.build.version.sdk')) < 29 ? ['「Chrome」', 'com.android.chrome'] : ['システムの WebView', 'com.google.android.webview'];
+    must(said.includes(name), `案内の文に ${name} がない`);
+    must((await page.js(() => document.querySelector('a').href)).endsWith(`=${app}`), `ボタンの行き先が ${app} でない`);
   });
 }
 
