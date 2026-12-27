@@ -22,6 +22,7 @@ const OUT = resolve(opt.out);
 await mkdir(OUT, { recursive: true });
 
 const run = promisify(execFile);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const simctl = async (...args) => (await run('xcrun', ['simctl', ...args], { maxBuffer: 64 * 1024 * 1024, timeout: 600_000 })).stdout.trim();
 const began = Date.now();
 const say = (text) => console.log(`［${Math.round((Date.now() - began) / 1000)}秒］${text}`);
@@ -130,12 +131,41 @@ async function said(bundle, name) {
   await rm(dir, { recursive: true, force: true });
 }
 
+/** 通知を受け持つ所の記録（起動したばかりの端末が、許しの問い合わせに答えないことがあったので、残しておく）。 */
+async function noticeLog(id) {
+  const about = 'process == "usernotificationsd" OR (process == "App" AND subsystem == "com.apple.UserNotifications")';
+  const { stdout } = await run('xcrun', ['simctl', 'spawn', id, 'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', about], { maxBuffer: 256 * 1024 * 1024, timeout: 180_000 });
+  await writeFile(join(OUT, 'notifications.log'), stdout);
+}
+
+/** 試験の道具をつながずに、2回開いて録画する（道具が端末を忙しくするので、開く速さは、これで見る）。 */
+async function film(id) {
+  const close = () => simctl('terminate', id, APP).catch(() => undefined);
+  await close();
+  const camera = spawn('xcrun', ['simctl', 'io', id, 'recordVideo', '--codec=h264', '--force', join(OUT, 'start.mp4')]);
+  const stopped = new Promise((done) => camera.on('close', done));
+  await Promise.race([new Promise((ready) => camera.stderr.on('data', (d) => String(d).includes('Recording started') && ready())), sleep(20_000)]);
+  for (let i = 0; i < 2; i++) {
+    await simctl('launch', id, APP);
+    await sleep(10_000);
+    await close();
+    await sleep(2000);
+  }
+  camera.kill('SIGINT');
+  await Promise.race([stopped, sleep(20_000)]);
+}
+
 const device = await findDevice(opt.device);
 say(`端末：${device.name}（iOS ${device.version.join('.')}）`);
 await boot(device.udid);
 say('起動した');
 
 const results = await test(device.udid, 'main', (opt.tests ?? 'test1FirstRun,test2Talk,test3Timer,test4Share,test5Turned').split(','));
+if (results.some((r) => r.test === 'test1FirstRun')) {
+  const log = await readFile(join(OUT, 'main-app.log'), 'utf8').catch(() => '');
+  results.push({ test: '許可したあとに、通知を予約した', ok: /LocalNotifications schedule/.test(log), seconds: 0, why: [], notes: [] });
+  await noticeLog(device.udid).catch((e) => say(`通知の記録を取り出せない：${e.message.slice(0, 300)}`));
+}
 try {
   // 画面の保存（WebView の中）だけを消す。端末の控えから、家族と献立が戻るはず。
   await simctl('terminate', device.udid, APP).catch(() => undefined);
@@ -146,6 +176,10 @@ try {
 } catch (e) {
   results.push({ test: '保存を消して、暗くして、開き直す', ok: false, seconds: 0, why: [e.message], notes: [] });
 }
+
+await film(device.udid).catch((e) => say(`録画できない：${e.message.slice(0, 300)}`));
+// 続けて別の機械を動かすときのために、片づける。
+await simctl('shutdown', device.udid).catch(() => undefined);
 
 const failed = results.filter((r) => !r.ok);
 const lines = [

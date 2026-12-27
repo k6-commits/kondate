@@ -210,6 +210,39 @@ describe('許し・設定・片づけ・押したとき', () => {
     }
   });
 
+  test('許しの答えが来ないときは、5秒ごとに聞き直す。来たら、もう聞かない', async () => {
+    const silent = () => new Promise<never>(() => undefined);
+    N.checkPermissions.mockImplementationOnce(silent).mockImplementationOnce(silent);
+    const got = vi.fn();
+    void createNotices('ios').permission().then(got);
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(got).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(got).toHaveBeenCalledWith('granted');
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(N.checkPermissions).toHaveBeenCalledTimes(3);
+  });
+
+  test('ずっと答えが来なければ、12回でやめる。はじめに聞いた答えが遅れて来ても、使う', async () => {
+    let late: (r: { display: 'denied' }) => void = () => undefined;
+    N.checkPermissions.mockImplementation(() => new Promise(() => undefined)).mockImplementationOnce(() => new Promise((r) => void (late = r)));
+    const got = vi.fn();
+    void createNotices('ios').permission().then(got);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(N.checkPermissions).toHaveBeenCalledTimes(12);
+    expect(got).not.toHaveBeenCalled();
+    late({ display: 'denied' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(got).toHaveBeenCalledWith('denied');
+  });
+
+  test('聞けなければ（部品の失敗）、すぐに失敗を返して、聞き直さない', async () => {
+    N.checkPermissions.mockRejectedValue(new Error('no plugin'));
+    await expect(createNotices('ios').permission()).rejects.toThrow('no plugin');
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(N.checkPermissions).toHaveBeenCalledTimes(1);
+  });
+
   test('時刻どおりの許しは Android だけ。iPhone はいつも true で、設定の画面も開かない', async () => {
     await expect(createNotices('android').exact()).resolves.toBe(false);
     const ios = createNotices('ios');

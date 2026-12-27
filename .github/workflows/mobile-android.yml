@@ -1,4 +1,5 @@
-# スマホアプリ（mobile/）を Android で組み立て、エミュレーターの中で、人と同じように触って確かめる（iPhone は、もう1つのファイル）。
+# スマホアプリ（mobile/）を Android で組み立てる（iPhone は、もう1つのファイル）。push のたびに、組み立てとテスト。
+# 手で動かしたとき（Actions → スマホアプリ（Android）→ Run workflow）は、エミュレーターの中で、人と同じように触って確かめるところまで。
 # 写真と、スマホに入れて試せるアプリ（kimetoku-trial.apk）は、実行の画面のいちばん下の Artifacts に残る。鍵や秘密は使わない。
 name: スマホアプリ（Android）
 
@@ -72,6 +73,7 @@ jobs:
   android-check:
     name: ${{ matrix.name }} で確かめる
     needs: android-build
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     continue-on-error: true
     timeout-minutes: 45

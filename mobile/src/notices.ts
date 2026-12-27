@@ -28,8 +28,22 @@ const SOUND: Record<NoticeKind, string> = { daily: 'default', timer: 'timer.wav'
 /** これより先の物だけを頼む（過ぎた時刻で頼むと、その場ですぐに出てしまう）。 */
 const MARGIN_MS = 500;
 
-async function permission(): Promise<NoticePermission> {
-  return readPermission((await LocalNotifications.checkPermissions()).display);
+/** 許しを聞いても端末が答えないときに、聞き直すまでの長さと、聞く回数。 */
+const ASK_AGAIN_MS = 5000;
+const ASK_TIMES = 12;
+
+/** 通知の許し。起動したばかりの端末は、しばらく答えないことがある（iPad のシミュレーターで見た）ので、答えが来るまで聞き直す。 */
+function permission(): Promise<NoticePermission> {
+  return new Promise((answer, fail) => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = (times: number) => {
+      LocalNotifications.checkPermissions()
+        .then(({ display }) => answer(readPermission(display)), fail)
+        .finally(() => clearTimeout(again));
+      if (times > 1) again = setTimeout(ask, ASK_AGAIN_MS, times - 1);
+    };
+    ask(ASK_TIMES);
+  });
 }
 
 function readPermission(state: string): NoticePermission {

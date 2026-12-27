@@ -100,8 +100,14 @@ async function attach(first) {
 
 /** 端末の時計を合わせる（日本時間）。 */
 async function setClock(at) {
+  const read = async () => Number(await phone.shell('echo ${EPOCHREALTIME:-$(date +%s)}')) * 1000;
   await phone.shell(`date @${Math.round(at / 1000)}`);
-  ahead = at - Date.now();
+  // Android 9 までの date は、@ の数を、その土地の時刻と取り違える（日本では9時間ずれる）。ずれた分を足して、もう一度合わせる。
+  const off = (await read()) - at;
+  if (Math.abs(off) > 60_000) await phone.shell(`date @${Math.round((at - off) / 1000)}`);
+  // 合わせる命令は、返るまでに時間がかかることがある。端末の時計を読んで、差を決める。
+  ahead = (await read()) - Date.now();
+  must(Math.abs(now() - at) < 60_000, `端末の時計が合わない（${Math.round((now() - at) / 60_000)}分ずれている）`);
 }
 
 /** 次の月曜の 10:00（日本時間）。はじめての献立が、その日から金曜まで組まれる。 */
@@ -185,7 +191,7 @@ async function firstRun() {
       await shot('start');
       await opening;
       await connect();
-      const shown = await until('「画面が出た」の記録がない', async () => /Displayed app\.netlify\.\S+(?: for user \d+)?: \+(\w+)/.exec(await phone.shell('logcat -d -s ActivityTaskManager:I'))?.[1], 20_000);
+      const shown = await until('「画面が出た」の記録がない', async () => /Displayed app\.netlify\.\S+(?: for user \d+)?: \+(\w+)/.exec(await phone.shell('logcat -d -s ActivityTaskManager:I ActivityManager:I'))?.[1], 20_000);
       // 画面が描けたらすぐ消す（src/main.ts）。消せなかったときは、4秒たってから消えるので、起動の時間に足される。
       const drawn = await page.js(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0);
       note(`起動から画面が出るまで：${shown}（画面の中が描けたのは、読み始めてから ${Math.round(drawn)}ms）`);
@@ -305,13 +311,20 @@ async function shortestTimer() {
   return mine[0];
 }
 
-const notified = async (words) => (await phone.shell('dumpsys notification --noredact')).split(/NotificationRecord\(/).slice(1).some((r) => r.includes(`pkg=${APP}`) && r.includes(words));
+/** いま端末に出ている、このアプリの通知（題名が同じ物）の記録。通知の種類の名前も同じ字なので、題名の所だけを比べる。 */
+const notice = async (title) =>
+  (await phone.shell('dumpsys notification --noredact'))
+    .split('NotificationRecord(')
+    .slice(1)
+    .find((r) => r.split('\n', 1)[0].includes(`pkg=${APP} `) && new RegExp(`android\\.title=\\w+ \\(${title}\\)`).test(r));
 
-/** 予約した時刻から、通知が出るまでの遅れ（秒）。 */
-async function lateness(at, words, limit) {
+/** 予約した時刻から、通知が出るまでの遅れ（秒）。出た時刻は、端末の記録から読む（見に行く間隔や、時計のずれが入らない）。 */
+async function lateness(at, title, limit) {
   await sleep(Math.max(0, at - now() - 3000));
-  await until(`通知「${words}」が出ない`, () => notified(words), limit + 3000, 700);
-  return Math.round((now() - at) / 100) / 10;
+  const record = await until(`通知「${title}」が出ない`, () => notice(title), limit + 3000, 700);
+  const late = (Number(/mCreationTimeMs=(\d+)/.exec(record)[1]) - at) / 1000;
+  must(late > -1, `${late}秒も早く出た`);
+  return Math.round(late * 10) / 10;
 }
 
 async function timers() {
@@ -351,7 +364,7 @@ async function timers() {
     await sleep(700);
     await settled('timer-opened');
     must((await text('.cook-clock')) === '時間です', `押しても、その手順に戻らない（${await text('.cook-clock')}）`);
-    must(!(await notified('時間です')), '戻ったのに、通知が残っている');
+    must(!(await notice('時間です')), '戻ったのに、通知が残っている');
     must(late < 10, `${late}秒も遅れた`);
   });
 
@@ -367,8 +380,7 @@ async function timers() {
     const late = await lateness(+new Date(timer.schedule.at), '時間です', 150_000);
     note(`${times}分のタイマーで、${late}秒おくれ`);
     await launch();
-    await sleep(1200);
-    must(!(await notified('時間です')), 'アプリに戻ったのに、通知が残っている');
+    await until('アプリに戻ったのに、通知が残っている', async () => !(await notice('時間です')), 8000);
     must(late < 10, `${late}秒も遅れた`);
   }
 
@@ -392,7 +404,8 @@ async function timers() {
   });
 
   await check('許したあとも、時間どおりに通知が出る', async (note) => {
-    // 料理モードは、閉じた所（時間をはかる手順）から開く。
+    // 料理モードは、閉じた所（時間をはかる手順）から開く。はじめから許されている端末では、まだ開いている。
+    if (await page.has({ sel: '.cook .back-btn' })) await tap({ sel: '.cook .back-btn' });
     await open('今週の献立');
     await tap({ sel: '.cook-open', nth: target.day });
     await again(note, 1);

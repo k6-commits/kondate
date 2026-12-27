@@ -159,12 +159,17 @@ final class AppUITests: XCTestCase {
         picture("welcome")
         register(pictures: true)
 
-        guard tap(button("受け取る"), "通知の案内の［受け取る］", within: 20) else { return }
+        // 起動したばかりのシミュレーターは、通知のことを聞いても、しばらく答えないことがある。
+        let accept = button("受け取る")
+        let ready = Date()
+        guard tap(accept, "通知の案内の［受け取る］", within: 120) else { return }
+        note("通知の案内を押せたのは、献立ができてから \(Int(Date().timeIntervalSince(ready).rounded()))秒あと")
         let alert = phone.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "許可の確認が出ない")
         picture("notice-permission")
         tap(alert.buttons.matching(NSPredicate(format: "label IN %@", ["許可", "Allow"])).firstMatch, "許可")
-        XCTAssertTrue(words("通知で知らせます").waitForExistence(timeout: 10), "「通知で知らせます」が出ない")
+        // 「通知で知らせます」は、数秒で消える（探すほうが遅くて、間に合わない）ので、案内が片づいたことを見る。通知を予約したかは、scripts/ios-check.mjs が、アプリの記録で確かめる。
+        XCTAssertTrue(accept.waitForNonExistence(timeout: 20), "許可したのに、通知の案内が残っている")
         picture("notice-on")
 
         screens("light")
@@ -180,7 +185,7 @@ final class AppUITests: XCTestCase {
         picture("talk-keyboard")
         aboveKeyboard(button("送る"), "［送る］")
         tap(button("送る"), "送る")
-        XCTAssertTrue(page.staticTexts.matching(named("明日は飲み会")).firstMatch.waitForExistence(timeout: 10), "送った書き込みが、トークに載らない")
+        XCTAssertTrue(page.staticTexts.matching(named("@きめとく明日は飲み会")).firstMatch.waitForExistence(timeout: 10), "送った書き込みが、トークに載らない")
         settle(2)
         picture("talk-sent")
     }

@@ -1,19 +1,17 @@
-# スマホアプリ（mobile/）を iPhone で組み立て、シミュレーターの中で、人と同じように触って確かめる（Android は、もう1つのファイル）。
+# スマホアプリ（mobile/）を iPhone で組み立てる（Android は、もう1つのファイル）。iPhone に関わる所を変えて push したときに、組み立て
+# （画面の中身のテストは、Android のほうで済む。GitHub の Mac は数が少なく、待たされるので、要るときだけ使う）。
+# 手で動かしたとき（Actions → スマホアプリ（iPhone）→ Run workflow）は、シミュレーターの中で、人と同じように触って確かめるところも。
 # 写真は、実行の画面のいちばん下の Artifacts に残る。鍵や秘密は使わない（実機やストアに入れるアプリは、ここでは作らない）。
 name: スマホアプリ（iPhone）
 
 on:
   push:
     paths:
-      - mobile/**
-      - '!mobile/android/**'
-      - '!mobile/scripts/android-check.mjs'
-      - '!mobile/scripts/check/adb.mjs'
-      - '!mobile/scripts/check/page.mjs'
-      - prototype/src/**
-      - prototype/package-lock.json
+      - mobile/ios/**
+      - mobile/package.json
+      - mobile/package-lock.json
+      - mobile/capacitor.config.ts
       - .github/workflows/mobile-ios.yml
-      - '!**.md'
   workflow_dispatch:
 
 permissions:
@@ -52,16 +50,12 @@ jobs:
           plutil -p "$app/Info.plist" | grep -E 'CFBundle(ShortVersionString|Version|DisplayName|Identifier)|MinimumOSVersion'
 
   ios-check:
-    name: ${{ matrix.name }} で確かめる
+    name: iPhone と iPad で確かめる
+    if: github.event_name == 'workflow_dispatch'
+    # GitHub の Mac は数が少なく、待たされるので、1台で順に確かめる。
     runs-on: xcode-27
     continue-on-error: true
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: iPhone, slug: iphone, device: iPhone 18 Pro, tests: 'test1FirstRun,test2Talk,test3Timer,test4Share,test5Turned' }
-          - { name: iPad, slug: ipad, device: iPad, tests: 'test1FirstRun,test2Talk,test5Turned' }
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,23 +66,25 @@ jobs:
           npm ci --prefix prototype --no-audit --no-fund
           npm ci --prefix mobile --no-audit --no-fund
       - name: シミュレーターに入れる形で組み立てる
+        id: build
         working-directory: mobile
         run: |
           npm run sync:ios
           cd ios/App
           xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/sim.log" | head -40; tail -30 "$RUNNER_TEMP/sim.log"; exit 1; }
           grep -E 'warning:' "$RUNNER_TEMP/sim.log" | grep -v node_modules | sort -u | head -20 || true
-      - name: 触って確かめる
+      - name: iPhone で触って確かめる
         working-directory: mobile
-        env:
-          DEVICE: ${{ matrix.device }}
-          TESTS: ${{ matrix.tests }}
-        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots --device "$DEVICE" --tests "$TESTS"
+        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots/iphone --device 'iPhone 18 Pro'
+      - name: iPad で触って確かめる
+        if: always() && steps.build.outcome == 'success'
+        working-directory: mobile
+        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots/ipad --device iPad --tests test1FirstRun,test2Talk,test5Turned
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: shots-${{ matrix.slug }}
+          name: shots-ios
           path: |
             shots
-            !shots/*.xcresult
+            !shots/*/*.xcresult
           retention-days: 14
