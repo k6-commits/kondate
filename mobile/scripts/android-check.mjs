@@ -480,6 +480,9 @@ async function turned() {
       const l = await fits('横向き');
       const tablet = Math.min(l.width, l.height) >= 600;
       note(`${before.width}×${before.height} → ${l.width}×${l.height}`);
+      // 大きさが変わってから、描き直すまで少しかかる（エミュレーターの大きい画面では、数秒のことがある）。
+      await page.js(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+      await phone.still();
       await shot('turned');
       // もともと横長のタブレットは、倒すと縦になる。
       const turned = l.width > l.height !== before.width > before.height;
