@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [28, 29, 30, 31]
+        api: [26, 28, 29, 30, 31, 33]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -65,7 +65,17 @@ jobs:
           adb shell "rm -rf $(dirname "$old")" || { restart; adb remount; adb shell "rm -rf $(dirname "$old")"; }
           restart
           adb shell pm path com.android.webview || echo '古い部品は、なくなった'
-          adb install webview.apk
+          if [ "$API" -ge 28 ]; then
+            adb install webview.apk
+          else
+            # Android 8 は、もとからシステムに入っている部品だけを使う。システムの場所に、じかに置く。
+            adb shell df /system; adb remount
+            adb shell mkdir -p /system/app/webview
+            adb push webview.apk /system/app/webview/webview.apk
+            adb shell "chmod 755 /system/app/webview; chmod 644 /system/app/webview/webview.apk; chcon -R u:object_r:system_file:s0 /system/app/webview"
+            restart
+            adb shell pm path com.android.webview; adb shell dumpsys package com.android.webview | grep -m1 versionName || true
+          fi
           adb shell cmd webviewupdate set-webview-implementation com.android.webview || true
           sleep 5
           adb shell dumpsys webviewupdate | tee shots/webview.txt | head -20
