@@ -49,7 +49,19 @@ export async function still(ms = 8000) {
 export async function keyboardTop() {
   const line = await shell('dumpsys window | grep -iE "InsetsSource.*type=(ime|ITYPE_IME) .*visible=true" | head -1').catch(() => '');
   const frame = /frame=\[\d+,(\d+)\]\[\d+,(\d+)\]/.exec(line);
-  return frame && Number(frame[2]) > Number(frame[1]) ? Number(frame[1]) : null;
+  if (frame) return Number(frame[2]) > Number(frame[1]) ? Number(frame[1]) : null;
+  // Android 10 までは、上の書き方がない。キーボードの窓の上の端と、その中の、見えない部分の高さから数える。
+  const all = await shell('dumpsys window windows').catch(() => '');
+  const ime = /Window #\d+ Window\{\S+ u0 InputMethod\}:([\s\S]*?)(?=\n\s*Window #\d|$)/.exec(all)?.[1] ?? '';
+  const from = /\bmFrame=\[\d+,(\d+)\]/.exec(ime);
+  const clear = /mGivenVisibleInsets=\[\d+,(\d+)\]/.exec(ime);
+  return from && clear && Number(clear[1]) > 0 && /isReadyForDisplay\(\)=true/.test(ime) ? Number(from[1]) + Number(clear[1]) : null;
+}
+
+/** 電波を切る・戻す（機内モード。Android 10 までは、Wi-Fi と携帯の電波を別々に）。 */
+export async function offline(on) {
+  if (Number(await shell('getprop ro.build.version.sdk')) >= 30) return shell(`cmd connectivity airplane-mode ${on ? 'enable' : 'disable'}`);
+  return shell(`svc wifi ${on ? 'disable' : 'enable'}; svc data ${on ? 'disable' : 'enable'}`);
 }
 
 /** 端末に頼んである、そのアプリの目覚まし（通知の予約）の数。 */
@@ -107,6 +119,22 @@ export async function booted(ms = 300_000) {
   await until('端末が起動しない', async () => (await shell('getprop sys.boot_completed')) === '1', ms, 1000);
   await until('画面の部品が起動しない', async () => /package:/.test(await shell('pm list packages android')), 60_000, 1000);
   await sleep(1500);
+}
+
+/**
+ * 端末の設定（見た目の部品・向きなど）の変化が落ち着くまで待つ。
+ * 起動し直した直後は、Android が見た目の部品を入れ替えて、開いているアプリの画面を作り直すことがある。
+ */
+export async function calm(ms = 90_000, quiet = 12_000) {
+  const read = () => shell('dumpsys activity processes | grep -m1 -E "mGlobalConfiguration|mConfiguration"').catch(() => '');
+  const end = Date.now() + ms;
+  let was = await read();
+  let since = Date.now();
+  while (Date.now() < end && Date.now() - since < quiet) {
+    await sleep(1500);
+    const is = await read();
+    if (is !== was) [was, since] = [is, Date.now()];
+  }
 }
 
 /** 管理者（root）でつなぐ。起動し直した直後は、つなぎ目が切れることがあるので、できるまで繰り返す。 */

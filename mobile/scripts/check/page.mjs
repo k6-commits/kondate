@@ -161,12 +161,19 @@ export class Page {
       const c = getComputedStyle(probe);
       const inset = [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft].map(parseFloat);
       probe.remove();
+      // 横のはみ出し：横に動かしてみて、動いた長さ。幅が割り切れない端末（1080÷2.75＝392.7）では、幅の数だけを比べると 1px ずれて見える。
+      const root = document.scrollingElement;
+      const was = root.scrollLeft;
+      root.scrollLeft = 9999;
+      const over = Math.max(root.scrollLeft, root.scrollWidth - Math.max(root.clientWidth, Math.ceil(root.getBoundingClientRect().width)));
+      root.scrollLeft = was;
       return {
         width: innerWidth,
         height: innerHeight,
         dpr: devicePixelRatio,
         inset,
-        over: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth,
+        over,
+        widths: [innerWidth, root.clientWidth, root.scrollWidth, document.body.scrollWidth, Math.round(root.getBoundingClientRect().width * 1000) / 1000],
         dark: matchMedia('(prefers-color-scheme: dark)').matches,
         font: getComputedStyle(document.body).fontFamily,
         // 書体は、出てきた字の分だけを読む。読めた物があり、失敗した物がなければよい。

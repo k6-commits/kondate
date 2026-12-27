@@ -43,6 +43,8 @@ async function check(title, fn) {
   const notes = [];
   const from = Date.now();
   let why = '';
+  // 前の確認の途中で、つなぎ目が切れたままなら、つなぎ直してから始める。
+  if (!web && !page.socket && (await phone.pid(APP))) await connect().catch(() => undefined);
   try {
     await fn((text) => notes.push(text));
   } catch (e) {
@@ -74,9 +76,19 @@ let dpr = 1;
 let ahead = 0;
 const now = () => Date.now() + ahead;
 
-/** 動いているアプリの画面につなぐ。first：画面が始まったと分かる物。 */
-async function connect(first = '#root > *') {
+/** 動いているアプリの画面につなぐ。first：画面が始まったと分かる物。途中で画面が作り直されて切れたら、もう一度つなぐ。 */
+async function connect(first = '#root > *', left = 2) {
   if (web) return page.connect();
+  try {
+    await attach(first);
+  } catch (e) {
+    if (!left || !e.message.includes('接続が切れた')) throw e;
+    await sleep(1500);
+    await connect(first, left - 1);
+  }
+}
+
+async function attach(first) {
   const id = await until('アプリが動いていない', () => phone.pid(APP), 30_000);
   await phone.adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${id}`);
   await page.connect();
@@ -135,7 +147,7 @@ const state = () => page.js(() => JSON.parse(localStorage.getItem('kimetoku:v1')
 
 async function fits(name) {
   const l = await page.layout();
-  must(l.over <= 0, `「${name}」が横に ${l.over}px はみ出している`);
+  must(l.over <= 0, `「${name}」が横に ${l.over}px はみ出している（${l.widths.join('・')}）`);
   const wide = await page.js(() => [...document.querySelectorAll('.tile')].filter((t) => t.querySelector('.tile-label').getBoundingClientRect().width > t.clientWidth).map((t) => t.textContent));
   must(wide.length === 0, `メニューの字が、となりにはみ出している（${wide.join('・')}）`);
   return l;
@@ -167,7 +179,7 @@ async function firstRun() {
       await connect();
     } else {
       await phone.shell(`am force-stop ${APP}`);
-      await phone.shell('logcat -c');
+      await phone.shell('logcat -c').catch(() => undefined);
       const opening = launch();
       await sleep(700);
       await shot('start');
@@ -511,7 +523,7 @@ async function network() {
 
   await check('インターネットなしで開いて、書き込む', async (note) => {
     try {
-      await phone.shell('cmd connectivity airplane-mode enable');
+      await phone.offline(true);
       await sleep(2000);
       await restart();
       await shows('トーク', { sel: '.tile', text: 'トーク' }, 20_000);
@@ -528,7 +540,7 @@ async function network() {
       const missing = await page.js(() => [...document.images].filter((i) => i.complete && i.naturalWidth === 0).length);
       must(missing === 0, `絵が ${missing} 枚出ていない`);
     } finally {
-      await phone.shell('cmd connectivity airplane-mode disable');
+      await phone.offline(false);
       await sleep(3000);
     }
   });
@@ -737,6 +749,7 @@ if (web) {
   else await setClock(nextMonday());
   console.log(`端末：${await phone.shell('getprop ro.product.model; getprop ro.build.version.release; getprop persist.sys.locale; date')}`.replace(/\n/g, '・'));
   await phone.adb('install', '-r', resolve(opt.apk));
+  if (opt.only !== 'unsupported') await phone.calm();
   if (opt.only === 'unsupported') {
     await unsupported();
   } else {
@@ -748,7 +761,8 @@ if (web) {
     if (opt.only !== 'tablet') {
       await timers();
       await backButton();
-      await dark();
+      // 端末ぜんたいを暗くする設定は、Android 10 から。
+      if (Number(await phone.shell('getprop ro.build.version.sdk')) >= 29) await dark();
       await bigText();
       await network();
       await keyboard();
