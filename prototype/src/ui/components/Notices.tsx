@@ -17,7 +17,8 @@ export const NOTICE_TEXT = {
   shopping: '買い物の日に、買う物の数と、目安の金額を知らせます。',
   timer: 'ほかのアプリを開いていても、時間になったら知らせます。',
   denied: 'スマホの設定で、きめとくの通知が止まっています。受け取るには、設定で通知を許可してください。',
-  late: 'タイマーの通知は、何分か遅れることがあります。時間どおりに受け取るには、スマホの設定で「アラームとリマインダー」を許可してください。',
+  /** 時刻どおりに知らせる許しがない Android：毎日の通知は、ほかの用事とまとめて出されるので、遅れることがある。 */
+  late: '通知が遅れるときは、スマホの設定で「アラームとリマインダー」を許可してください。',
   note: 'このスマホの中だけで知らせます。アプリを2週間開かないと、通知は止まります。',
 } as const;
 
@@ -60,7 +61,8 @@ export function NoticeSettings({ tools, paid, onDenied }: { tools: NoticeTools; 
   };
   /** スマホが許可していなければ、設定が入っていても知らせられないので、切ってある形で見せる（入れると、許可を聞く）。 */
   const allowed = tools.permission === 'granted';
-  const late = tools.timer === 'late' && device()?.platform === 'android';
+  const some = allowed && (prefs?.dinner || prefs?.shopping || tools.timer === 'on');
+  const mayBeLate = some && !tools.exact && device()?.platform === 'android';
   return (
     <section className="block" aria-labelledby="push-title">
       <BlockTitle id="push-title" art="bell">
@@ -93,10 +95,10 @@ export function NoticeSettings({ tools, paid, onDenied }: { tools: NoticeTools; 
         onTime={(shoppingAt) => change({ shoppingAt })}
       />
       <NoticeRow id="push-timer" name="料理のタイマー" note={NOTICE_TEXT.timer} on={tools.timer !== 'app'} onToggle={(timer) => change({ timer })} />
-      {late ? (
-        <div className="notice-help" role="note">
-          <p>{NOTICE_TEXT.late}</p>
-          <button type="button" className="btn btn--small" onClick={tools.openExact}>
+      {mayBeLate ? (
+        <div className="notice-late" role="note">
+          <p className="field-note">{NOTICE_TEXT.late}</p>
+          <button type="button" className="text-btn" onClick={tools.openExact}>
             スマホの設定を開く
           </button>
         </div>

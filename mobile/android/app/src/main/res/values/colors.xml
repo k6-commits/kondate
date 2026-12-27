@@ -4,4 +4,6 @@
     <color name="window">#E7E3DB</color>
     <!-- アイコンの地の柿色。 -->
     <color name="accent">#B8511C</color>
+    <!-- 上下のバーの字と印を、黒くするか（地が明るいとき）。 -->
+    <bool name="dark_bar_icons">true</bool>
 </resources>

@@ -105,8 +105,10 @@
   cursor: pointer;
 }
 
-.os-tile:hover:not(:disabled) {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .os-tile:hover:not(:disabled) {
+    border-color: var(--kaki);
+  }
 }
 
 .os-tile.is-on {
@@ -200,8 +202,10 @@
   background: var(--paper-raised);
 }
 
-.os-plan:has(.os-plan-radio):hover {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .os-plan:has(.os-plan-radio):hover {
+    border-color: var(--kaki);
+  }
 }
 
 /* 選んだ案：色・枠・右上のしるしの3つで示す（色だけにしない）。枠の太さで、中身は動かさない。 */
@@ -548,7 +552,13 @@
   cursor: pointer;
 }
 
-.os-swap:hover:not(:disabled),
+@media (hover: hover) and (pointer: fine) {
+  .os-swap:hover:not(:disabled) {
+    border-color: var(--kaki);
+    background: var(--kaki-wash);
+  }
+}
+
 .os-swap[aria-expanded="true"] {
   border-color: var(--kaki);
   background: var(--kaki-wash);
@@ -592,8 +602,10 @@
   cursor: pointer;
 }
 
-.os-alt:hover:not(:disabled) {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .os-alt:hover:not(:disabled) {
+    border-color: var(--kaki);
+  }
 }
 
 .os-alts-foot {

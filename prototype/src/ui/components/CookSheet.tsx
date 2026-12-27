@@ -41,7 +41,6 @@ export function CookSheet({
   onClose,
   timerNotice = 'app',
   onTimerStart,
-  onTimerExact,
 }: {
   state: AppState;
   catalog: Catalog;
@@ -55,8 +54,6 @@ export function CookSheet({
   timerNotice?: TimerNotice;
   /** ［はかる］を押した。 */
   onTimerStart?: () => void;
-  /** 知らせが遅れることがあるとき：スマホの設定を開く（時間どおりに知らせてよいかを決める画面）。 */
-  onTimerExact?: () => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const awake = useWakeLock(true);
@@ -171,7 +168,6 @@ export function CookSheet({
                   minutes={step.minutes}
                   notice={timerNotice}
                   onStart={onTimerStart}
-                  onExact={onTimerExact}
                   onChange={onChange}
                 />
               ) : null
@@ -305,7 +301,6 @@ function StepPage({ step, fallbackArt, next, timer }: { step: CookingStep; fallb
 /** 動かしているタイマーの添え書き。 */
 export const TIMER_HINT: Record<TimerNotice, string> = {
   app: '次の手順に進んでも、動き続けます。画面を開いているあいだ、時間になると音で知らせます。',
-  late: '次の手順に進んでも、動き続けます。ほかのアプリを開いているあいだは、知らせが何分か遅れることがあります。',
   on: '次の手順に進んでも、動き続けます。ほかのアプリを開いていても、時間になると知らせます。',
 };
 
@@ -316,7 +311,6 @@ function StepTimer({
   minutes,
   notice,
   onStart,
-  onExact,
   onChange,
 }: {
   cook: CookSession;
@@ -325,7 +319,6 @@ function StepTimer({
   minutes: number;
   notice: TimerNotice;
   onStart?: () => void;
-  onExact?: () => void;
   onChange: (next: CookSession) => void;
 }) {
   const place = { date: cook.date, dishId: recipe.dishId, step };
@@ -366,11 +359,6 @@ function StepTimer({
         )}
       </div>
       {timer && !over ? <p className="hint">{TIMER_HINT[notice]}</p> : null}
-      {timer && !over && notice === 'late' && onExact ? (
-        <button type="button" className="text-btn cook-timer-exact" onClick={onExact}>
-          時間どおりに知らせる設定を開く
-        </button>
-      ) : null}
     </div>
   );
 }

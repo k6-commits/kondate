@@ -21,6 +21,43 @@ export async function screenshot(file) {
   await writeFile(file, await run(['exec-out', 'screencap', '-p'], { encoding: 'buffer' }));
 }
 
+/** いまの画面の色。at(x, y) は、画面の左上から数えた割合（0〜1）の点の [赤, 緑, 青]。 */
+export async function colors() {
+  const raw = await run(['exec-out', 'screencap'], { encoding: 'buffer' });
+  const [width, height] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
+  const from = raw.length - width * height * 4;
+  return (x, y) => [...raw.subarray(from + (Math.floor(height * y) * width + Math.floor(width * x)) * 4).subarray(0, 3)];
+}
+
+/** 開く・閉じるなどの動きが止まるまで待つ（止まらなければ、ms であきらめる）。そのときの、画面の色の種類の数を返す（描けていなければ、とても少ない）。 */
+export async function still(ms = 8000) {
+  const look = async () => {
+    const at = await colors();
+    return Array.from({ length: 1500 }, (_, i) => at(((i % 30) + 0.5) / 30, (Math.floor(i / 30) + 0.5) / 50).join());
+  };
+  const end = Date.now() + ms;
+  let was = await look();
+  for (;;) {
+    await sleep(300);
+    const is = await look();
+    if (String(is) === String(was) || Date.now() > end) return new Set(is).size;
+    was = is;
+  }
+}
+
+/** 出ているキーボードの上の端（画面の上からの px）。出ていなければ null。 */
+export async function keyboardTop() {
+  const line = await shell('dumpsys window | grep -iE "InsetsSource.*type=(ime|ITYPE_IME) .*visible=true" | head -1').catch(() => '');
+  const frame = /frame=\[\d+,(\d+)\]\[\d+,(\d+)\]/.exec(line);
+  return frame && Number(frame[2]) > Number(frame[1]) ? Number(frame[1]) : null;
+}
+
+/** 端末に頼んである、そのアプリの目覚まし（通知の予約）の数。 */
+export async function alarms(app) {
+  const out = await shell(`dumpsys alarm | grep -oE "Alarm\\{[0-9a-f]+ .*${app}\\}"`).catch(() => '');
+  return new Set(out.split('\n').filter(Boolean).map((l) => /\{([0-9a-f]+)/.exec(l)?.[1])).size;
+}
+
 const unescape = (s) =>
   s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&(quot|apos|lt|gt|amp);/g, (_, n) => ({ quot: '"', apos: "'", lt: '<', gt: '>', amp: '&' })[n]);
 
@@ -35,7 +72,7 @@ export async function nodes() {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, attrs]) => {
     const a = Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, unescape(v)]));
     const [x1, y1, x2, y2] = (a.bounds ?? '').match(/\d+/g)?.map(Number) ?? [0, 0, 0, 0];
-    return { text: a.text || a['content-desc'] || '', id: a['resource-id'] ?? '', kind: a.class ?? '', app: a.package ?? '', x1, y1, x2, y2 };
+    return { text: a.text || a['content-desc'] || '', id: a['resource-id'] ?? '', kind: a.class ?? '', app: a.package ?? '', check: a.checkable === 'true', on: a.checked === 'true', x1, y1, x2, y2 };
   });
 }
 
@@ -70,4 +107,14 @@ export async function booted(ms = 300_000) {
   await until('端末が起動しない', async () => (await shell('getprop sys.boot_completed')) === '1', ms, 1000);
   await until('画面の部品が起動しない', async () => /package:/.test(await shell('pm list packages android')), 60_000, 1000);
   await sleep(1500);
+}
+
+/** 管理者（root）でつなぐ。起動し直した直後は、つなぎ目が切れることがあるので、できるまで繰り返す。 */
+export async function root() {
+  await until('管理者でつながらない', async () => {
+    await run(['root'], { ms: 20_000 });
+    await run(['wait-for-device'], { ms: 20_000 });
+    return (await shell('id -u')) === '0';
+  }, 90_000, 2000);
+  await booted(60_000);
 }

@@ -4,7 +4,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import type { DeviceNotice } from '../../prototype/src/device';
 import { TIMER_NOTICE_ID } from '../../prototype/src/device';
 import { CHANNELS, createNotices } from './notices';
-import { AppSettings } from './settings';
+import { AppSettings, TimerAlarm } from './parts';
 
 vi.mock('@capacitor/local-notifications', () => ({
   LocalNotifications: Object.fromEntries(
@@ -23,7 +23,7 @@ vi.mock('@capacitor/local-notifications', () => ({
     ].map((name) => [name, vi.fn()]),
   ),
 }));
-vi.mock('./settings', () => ({ AppSettings: { openNotifications: vi.fn() } }));
+vi.mock('./parts', () => ({ AppSettings: { openNotifications: vi.fn() }, TimerAlarm: { set: vi.fn() } }));
 
 const N = vi.mocked(LocalNotifications);
 const NOW = Date.UTC(2026, 10, 9, 0, 0);
@@ -66,6 +66,7 @@ beforeEach(() => {
     for (const n of notifications) booked.set(n.id, { id: n.id });
     return { notifications: notifications.map(({ id }) => ({ id })) };
   });
+  vi.mocked(TimerAlarm.set).mockImplementation(async ({ times }) => void log.push(`alarm ${times.map((t) => (t - NOW) / MIN).join(',')}`));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -81,8 +82,7 @@ describe('予約を入れかえる', () => {
     expect(N.getAll).toHaveBeenCalledWith({ state: 'SCHEDULED' });
   });
 
-  test('頼む中身：時刻・種類・行き先。毎日の知らせは、時刻どおりでなくてよい', async () => {
-    N.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'granted' });
+  test('頼む中身：時刻・種類・行き先', async () => {
     await createNotices('android').replace('daily', [daily(1_020_001)]);
     expect(N.schedule.mock.calls[0]![0].notifications).toEqual([
       {
@@ -99,15 +99,16 @@ describe('予約を入れかえる', () => {
     ]);
   });
 
-  test('タイマーは、許しがあるときだけ「時刻どおり」で頼む（ないのに頼むと、設定の画面が勝手に開く）', async () => {
+  test('許しがあるときだけ「時刻どおり」で頼む（ないのに頼むと、設定の画面が勝手に開く）', async () => {
     const android = createNotices('android');
     await android.replace('timer', [timer(0)]);
     N.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'granted' });
     await android.replace('timer', [timer(0)]);
+    await android.replace('daily', [daily(1_020_001)]);
     await createNotices('ios').replace('timer', [timer(0)]);
     const sent = N.schedule.mock.calls.map(([o]) => o.notifications[0]!);
-    expect(sent.map((n) => n.isExactNotification)).toEqual([false, true, true]);
-    expect(sent.every((n) => n.sound === 'timer.wav' && n.channelId === 'timer')).toBe(true);
+    expect(sent.map((n) => n.isExactNotification)).toEqual([false, true, true, true]);
+    expect(sent.map((n) => [n.channelId, n.sound])).toEqual([['timer', 'timer.wav'], ['timer', 'timer.wav'], ['daily', 'default'], ['timer', 'timer.wav']]);
   });
 
   test('過ぎた時刻の物は、頼まない（頼むと、その場で出てしまう）', async () => {
@@ -126,12 +127,38 @@ describe('予約を入れかえる', () => {
   });
 
   test('空の list は、取り消すだけ。予約がなければ、何もしない', async () => {
-    const notices = createNotices('android');
+    const notices = createNotices('ios');
     await notices.replace('timer', []);
     expect(log).toEqual([]);
     booked.set(TIMER_NOTICE_ID + 1, { id: TIMER_NOTICE_ID + 1 });
     await notices.replace('timer', []);
     expect(log).toEqual([`cancel ${TIMER_NOTICE_ID + 1}`]);
+  });
+
+  test('Android で時刻どおりの許しがないタイマーは、その時刻に起こしてもらう。許しがあるとき・タイマーがないとき・通知の許しがないときは、やめる', async () => {
+    const android = createNotices('android');
+    await android.replace('timer', [timer(0), timer(1, NOW + 20 * MIN), timer(2, NOW + 200)]);
+    expect(log).toEqual([`schedule ${TIMER_NOTICE_ID},${TIMER_NOTICE_ID + 1}`, 'alarm 5,20']);
+    log.length = 0;
+    N.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'granted' });
+    await android.replace('timer', [timer(0)]);
+    expect(log).toEqual([`cancel ${TIMER_NOTICE_ID + 1}`, `schedule ${TIMER_NOTICE_ID}`, 'alarm ']);
+    log.length = 0;
+    await android.replace('timer', []);
+    expect(log).toEqual([`cancel ${TIMER_NOTICE_ID}`, 'alarm ']);
+    log.length = 0;
+    N.checkPermissions.mockResolvedValue({ display: 'denied' });
+    await android.replace('timer', [timer(0)]);
+    expect(log).toEqual(['alarm ']);
+  });
+
+  test('起こしてもらうのは、Android の料理のタイマーだけ。頼めなくても、通知は予約する', async () => {
+    await createNotices('android').replace('daily', [daily(1_020_001)]);
+    await createNotices('ios').replace('timer', [timer(0)]);
+    expect(TimerAlarm.set).not.toHaveBeenCalled();
+    vi.mocked(TimerAlarm.set).mockRejectedValue(new Error('not implemented'));
+    await expect(createNotices('android').replace('timer', [timer(1)])).resolves.toBeUndefined();
+    expect(booked.has(TIMER_NOTICE_ID + 1)).toBe(true);
   });
 
   test('続けて頼んでも、順に1つずつ（前の取り消しが、あとの予約を消さない）。1つ失敗しても、次は進む', async () => {

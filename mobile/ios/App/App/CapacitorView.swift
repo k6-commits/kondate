@@ -12,7 +12,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
 /// 画面は1つだけ（中身は WebView で、mobile/dist を出す）。
 class AppViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
-        // このアプリだけの部品（画面からは mobile/src/settings.ts で呼ぶ）。
+        // このアプリだけの部品（画面からは mobile/src/parts.ts で呼ぶ）。
         bridge?.registerPluginInstance(SettingsPlugin())
         // 画面が描けるまでに見える、うしろの色。明るい・暗いは、スマホの設定に合わせて切り替わる。
         let window = UIColor(named: "Window")

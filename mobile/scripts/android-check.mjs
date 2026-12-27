@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Android のエミュレーターで、アプリを人と同じように触って確かめる（GitHub の .github/workflows/mobile.yml から走る）。
+// Android のエミュレーターで、アプリを人と同じように触って確かめる（GitHub の .github/workflows/mobile-android.yml から走る）。
 //
 //   node scripts/android-check.mjs --apk <組み立てた APK> --timers <check/timers.mjs の答え> --out <写真と記録を置く所> [--only unsupported|tablet]
 //   node scripts/android-check.mjs --web http://127.0.0.1:5460/ --port 9334 --out <…>   画面の流れだけを、Chromium で試す
@@ -58,6 +58,13 @@ const must = (ok, why) => {
   if (!ok) throw new Error(why);
 };
 
+/** 動きが止まってから写す。何も描けていない画面なら、投げる。 */
+async function settled(name) {
+  const kinds = await phone.still();
+  await shot(name);
+  must(kinds > 5, `「${name}」の画面が、描けていない`);
+}
+
 // ---------------------------------------------------------------- 触る
 
 /** 端末の中の、画面（WebView）の左上。 */
@@ -93,18 +100,23 @@ function nextMonday() {
   return midnight + (((8 - japan.getUTCDay()) % 7) || 7) * day + 1 * 60 * 60_000;
 }
 
+/** 画面の中の場所（CSS の px）が、端末の画面のどこか（px）。 */
+async function place(x, y) {
+  if (!origin) {
+    const view = (await phone.nodes()).find((n) => n.kind === 'android.webkit.WebView');
+    must(view, '画面（WebView）の場所が分からない');
+    origin = [view.x1, view.y1];
+  }
+  return [origin[0] + x * dpr, origin[1] + y * dpr].map(Math.round);
+}
+
 async function tapAt(x, y) {
   if (web) {
     const at = { x, y, button: 'left', clickCount: 1 };
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
     return page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
   }
-  if (!origin) {
-    const view = (await phone.nodes()).find((n) => n.kind === 'android.webkit.WebView');
-    must(view, '画面（WebView）の場所が分からない');
-    origin = [view.x1, view.y1];
-  }
-  return phone.tapAt(origin[0] + x * dpr, origin[1] + y * dpr);
+  return phone.tapAt(...(await place(x, y)));
 }
 
 /** 画面の中の物を押す。 */
@@ -124,6 +136,8 @@ const state = () => page.js(() => JSON.parse(localStorage.getItem('kimetoku:v1')
 async function fits(name) {
   const l = await page.layout();
   must(l.over <= 0, `「${name}」が横に ${l.over}px はみ出している`);
+  const wide = await page.js(() => [...document.querySelectorAll('.tile')].filter((t) => t.querySelector('.tile-label').getBoundingClientRect().width > t.clientWidth).map((t) => t.textContent));
+  must(wide.length === 0, `メニューの字が、となりにはみ出している（${wide.join('・')}）`);
   return l;
 }
 
@@ -222,11 +236,11 @@ async function notices() {
       await phone.tapNode('［許可］', allow);
     }
     await until('「通知で知らせます」が出ない', async () => (await page.js(() => document.body.innerText)).includes('通知で知らせます'));
-    await shot('notice-on');
+    await settled('notice-on');
     const list = await until('予約が入らない', async () => ((await booked()).length > 0 ? booked() : null), 15_000);
     const times = list.map((n) => new Date(n.schedule.at)).sort((a, b) => a - b);
     note(`${times.length}件を予約。はじめは ${times[0].toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}「${list.find((n) => +new Date(n.schedule.at) === +times[0]).title}」`);
-    const alarms = Number(await phone.shell(`dumpsys alarm | grep -c "Alarm{.* ${APP}}"`));
+    const alarms = await phone.alarms(APP);
     must(alarms >= list.length, `端末の予約が足りない（${alarms}／${list.length}件）`);
   });
 }
@@ -308,52 +322,70 @@ async function timers() {
   });
   if (web) return;
 
+  // 時刻どおりに出す許し（アラームとリマインダー）は、Android 14 からは、はじめは出ていない。それでも遅れないか（TimerAlarm.java）。
+  const allowed = () => page.js(() => Capacitor.nativePromise('LocalNotifications', 'checkExactNotificationSetting').then((r) => r.exact_alarm === 'granted'));
+  const said = async () => ((await allowed()) ? '時刻どおりに出す許しがある' : '時刻どおりに出す許しは、ない');
+
   await check('ほかのアプリを開いていても、時間になったら通知が出る（はじめのまま）', async (note) => {
     must(ends > 0, 'タイマーが動いていない');
+    note(await said());
     await phone.key('HOME');
     const late = await lateness(ends, '時間です', 240_000);
-    note(`${late}秒おくれて出た（時刻どおりに出す許しは、まだない）`);
+    note(`${late}秒おくれ`);
     await phone.shell('cmd statusbar expand-notifications');
-    await sleep(1500);
-    await shot('timer-notice');
+    await settled('timer-notice');
     await phone.tapNode('通知「時間です」', (n) => n.text === '時間です');
     await inFront('アプリ', /kimetoku/);
-    await sleep(1500);
-    await shot('timer-opened');
+    await sleep(700);
+    await settled('timer-opened');
     must((await text('.cook-clock')) === '時間です', `押しても、その手順に戻らない（${await text('.cook-clock')}）`);
     must(!(await notified('時間です')), '戻ったのに、通知が残っている');
+    must(late < 10, `${late}秒も遅れた`);
   });
 
-  await check('時刻どおりに知らせる設定（アラームとリマインダー）を開いて、許す', async (note) => {
-    await tap({ starts: '止める' }).catch(() => undefined);
-    if (!(await page.has({ text: 'はかる' }))) await tap('もう一度はかる').catch(() => undefined);
-    if (await page.has({ text: 'はかる' })) await tap('はかる');
-    await sleep(800);
-    if (await page.js(() => Capacitor.nativePromise('LocalNotifications', 'checkExactNotificationSetting').then((r) => r.exact_alarm === 'granted'))) return note('この端末では、はじめから許されている');
-    await tap('時間どおりに知らせる設定を開く');
-    await inFront('スマホの設定', /settings/i);
-    await sleep(1200);
-    await shot('exact-setting');
-    await phone.tapNode('許可のスイッチ', (n) => /switch_widget$|SwitchCompat|android\.widget\.Switch/.test(`${n.id} ${n.kind}`));
-    await sleep(800);
-    await back();
-    await inFront('アプリ', /kimetoku/);
-    await sleep(1000);
-    note(`下の文：${await text('.cook-timer-wrap .hint')}`);
-    must(!(await page.has({ text: '時間どおりに知らせる設定を開く' })), '許したのに、まだ案内が出ている');
-    await shot('exact-on');
-  });
-
-  await check('許したあとは、時間どおりに通知が出る', async (note) => {
-    const [timer] = (await booked()).filter((n) => n.title === '時間です');
-    must(timer, 'タイマーの通知が、予約に入っていない');
+  /** ［＋1分］を何回か押して、その時刻に通知が出るかを見る。 */
+  async function again(note, times) {
+    for (let i = 0; i < times; i++) {
+      await tap('＋1分');
+      await sleep(400);
+    }
+    const timer = await until('のばしたタイマーの通知が、予約に入らない', async () => (await booked()).find((n) => n.title === '時間です' && +new Date(n.schedule.at) - now() > (times - 0.5) * 60_000));
+    note(await said());
     await phone.key('HOME');
-    const late = await lateness(+new Date(timer.schedule.at), '時間です', 60_000);
-    note(`${late}秒おくれ`);
-    must(late < 15, `${late}秒も遅れた`);
+    const late = await lateness(+new Date(timer.schedule.at), '時間です', 150_000);
+    note(`${times}分のタイマーで、${late}秒おくれ`);
     await launch();
     await sleep(1200);
     must(!(await notified('時間です')), 'アプリに戻ったのに、通知が残っている');
+    must(late < 10, `${late}秒も遅れた`);
+  }
+
+  await check('タイマーをのばすと、のばした時刻に通知が出る', (note) => again(note, 2));
+
+  await check('タイマーの通知が遅れるときの設定（アラームとリマインダー）を開いて、許す', async (note) => {
+    if (await allowed()) return note('この端末では、はじめから許されている');
+    await tap({ sel: '.cook .back-btn' });
+    await open('家族と設定');
+    await tap({ sel: '.toc-btn', text: '通知' });
+    await sleep(700);
+    await shot('exact-off');
+    await tap({ sel: '.notice-late button' });
+    await inFront('スマホの設定', /settings/i);
+    await settled('exact-setting');
+    await phone.tapNode('許可のスイッチ', (n) => n.check || /switch_widget$|SwitchCompat|android\.widget\.Switch/.test(`${n.id} ${n.kind}`));
+    await until('許せない', allowed);
+    await back();
+    await inFront('アプリ', /kimetoku/);
+    await until('許したのに、まだ案内が出ている', async () => !(await page.has({ sel: '.notice-late button' })));
+    await settled('exact-on');
+  });
+
+  await check('許したあとも、時間どおりに通知が出る', async (note) => {
+    // 料理モードは、閉じた所（時間をはかる手順）から開く。
+    await open('今週の献立');
+    await tap({ sel: '.cook-open', nth: target.day });
+    await again(note, 1);
+    await tap('止める');
   });
 }
 
@@ -415,16 +447,43 @@ async function bigText() {
   });
 }
 
+async function pressing() {
+  await check('指で押しているあいだだけ、押した所が薄くなる（押したあとに、色が残らない）', async (note) => {
+    await open('家族と設定');
+    const look = () =>
+      page.js(() => {
+        const c = getComputedStyle([...document.querySelectorAll('.toc-btn')].find((e) => e.textContent.trim() === '通知'));
+        return `薄さ ${c.opacity}・枠 ${c.borderColor}・地 ${c.backgroundColor}`;
+      });
+    const { x, y } = await page.locate({ sel: '.toc-btn', text: '通知' });
+    const at = (await place(x, y)).join(' ');
+    const before = await look();
+    let over = false;
+    const press = phone.shell(`input swipe ${at} ${at} 1200`).finally(() => (over = true));
+    let held = before;
+    while (!over && held === before) held = await look();
+    await press;
+    await sleep(600);
+    const after = await look();
+    note(`ふだん：${before}／押しているあいだ：${held}／押したあと：${after}`);
+    must(held !== before, '押しても、見た目が変わらない');
+    must(after === before, '押したあとに、色が残っている');
+  });
+}
+
 async function turned() {
   await check('横に倒す', async (note) => {
+    const before = await page.layout();
     try {
       await phone.shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
       await sleep(3000);
       const l = await fits('横向き');
       const tablet = Math.min(l.width, l.height) >= 600;
-      note(`${l.width}×${l.height}`);
+      note(`${before.width}×${before.height} → ${l.width}×${l.height}`);
       await shot('turned');
-      must(tablet ? l.width > l.height : l.width < l.height, tablet ? 'タブレットなのに、横にならない' : 'スマホなのに、横になった');
+      // もともと横長のタブレットは、倒すと縦になる。
+      const turned = l.width > l.height !== before.width > before.height;
+      must(turned === tablet, tablet ? 'タブレットなのに、画面が回らない' : 'スマホなのに、画面が回った');
     } finally {
       await phone.shell('settings put system user_rotation 0');
       await sleep(2000);
@@ -460,10 +519,9 @@ async function network() {
       await shot('offline-typing');
       await tap({ sel: '.send-btn' });
       await until('返事が来ない', async () => (await state()).chat.length >= before + 2, 15_000);
-      await sleep(600);
       const last = (await state()).chat.at(-1);
       note(`返事：${last.text.slice(0, 60)}`);
-      await shot('offline');
+      await settled('offline');
       const missing = await page.js(() => [...document.images].filter((i) => i.complete && i.naturalWidth === 0).length);
       must(missing === 0, `絵が ${missing} 枚出ていない`);
     } finally {
@@ -473,14 +531,51 @@ async function network() {
   });
 }
 
+/** 画面の下が、キーボードに隠れている高さ（CSS の px）。キーボードが出ていなければ null。 */
+async function covered() {
+  await phone.still();
+  const top = await phone.keyboardTop();
+  if (top === null) return null;
+  const view = (await phone.nodes()).find((n) => n.kind === 'android.webkit.WebView');
+  const height = await page.js(() => Math.min(innerHeight, visualViewport.height));
+  return Math.round((view.y1 + height * dpr - top) / dpr);
+}
+
+async function keyboard() {
+  await check('キーボードの高さが変わっても、画面の下が隠れない', async (note) => {
+    await restart();
+    const field = { sel: '.composer textarea, .composer input' };
+    await tap(field);
+    const kinds = [['ふつう', ''], ['数字', 'decimal'], ['メール', 'email'], ['ふつう', '']];
+    const seen = [];
+    for (const [name, mode] of kinds) {
+      // 出したまま、キーボードの種類を替える（種類によって、高さが違う）。
+      await page.js((m) => {
+        const e = document.querySelector('.composer textarea, .composer input');
+        e.inputMode = m;
+        e.blur();
+        e.focus();
+      }, mode);
+      await sleep(1200);
+      const hidden = await covered();
+      seen.push({ name, hidden, top: await phone.keyboardTop() });
+    }
+    note(seen.map((s) => `${s.name}：上の端 ${s.top}、隠れた高さ ${s.hidden}`).join('／'));
+    await shot('keyboard-kinds');
+    must(seen.some((s) => s.hidden !== null), 'キーボードの場所が読めない');
+    must(seen.every((s) => s.hidden === null || Math.abs(s.hidden) <= 4), '画面の下が、キーボードに隠れている（または、すき間がある）');
+    await back();
+  });
+}
+
 async function sharing() {
   await check('買い物リストを送る（スマホの共有の画面）', async () => {
     await restart();
     await open('買い物リスト');
     await tap('LINE などで送る');
     await inFront('共有の画面', /intentresolver|ChooserActivity|ResolverActivity/i);
-    await sleep(1500);
-    await shot('share');
+    await sleep(700);
+    await settled('share');
     await phone.key('BACK');
     await inFront('アプリ', /kimetoku/);
     await sleep(800);
@@ -516,8 +611,7 @@ async function denied() {
     await shot('denied');
     await tap('スマホの設定を開く');
     await inFront('スマホの設定', /settings/i);
-    await sleep(1200);
-    await shot('denied-settings');
+    await settled('denied-settings');
     await phone.shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
     await back();
     await inFront('アプリ', /kimetoku/);
@@ -551,12 +645,11 @@ async function keeps() {
     const late = await lateness(next.at, next.title, 240_000);
     note(`${new Date(next.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} の分が、${late}秒おくれて出た`);
     await phone.shell('cmd statusbar expand-notifications');
-    await sleep(1500);
-    await shot('dinner-notice');
+    await settled('dinner-notice');
     await phone.tapNode(`通知「${next.title}」`, (n) => n.text === next.title);
     await inFront('アプリ', /kimetoku/);
-    await sleep(2500);
-    await shot('dinner-opened');
+    await sleep(1500);
+    await settled('dinner-opened');
     note(`開いた所：${await hash()}`);
   });
 
@@ -567,9 +660,11 @@ async function keeps() {
     await phone.adb('reboot');
     await sleep(5000);
     await phone.booted();
-    const alarms = await until('再起動のあと、端末の予約がない', async () => Number(await phone.shell(`dumpsys alarm | grep -c "Alarm{.* ${APP}}"`)), 90_000, 3000);
+    // 端末が立ち上がりきってから、1つずつ戻る。
+    let alarms = 0;
+    await until('予約が戻りきらない', async () => (alarms = await phone.alarms(APP)) >= before, 120_000, 3000).catch(() => undefined);
     note(`${before}件 → ${alarms}件`);
-    must(alarms >= before - 1, '予約が減っている');
+    must(alarms >= before, '予約が減っている');
   });
 }
 
@@ -577,7 +672,7 @@ async function healthy() {
   await check('落ちていない・画面の中で失敗していない', async (note) => {
     const crash = await phone.shell(`logcat -d -b crash | grep -A12 "${APP}" | head -40`).catch(() => '');
     must(!crash, `落ちている：${crash.slice(0, 600)}`);
-    const anr = await phone.shell(`logcat -d | grep "ANR in ${APP}" | head -3`).catch(() => '');
+    const anr = await phone.shell(`logcat -d -s ActivityManager:E | grep "ANR in ${APP}" | head -3`).catch(() => '');
     must(!anr, `固まっている：${anr}`);
     if (page.errors.length > 0) note(`画面の記録：${[...new Set(page.errors)].slice(0, 8).join('／').slice(0, 900)}`);
     must(!page.errors.some((e) => /^\w*Error\b/.test(e)), '画面の中で失敗している');
@@ -591,7 +686,14 @@ async function unsupported() {
     const said = await until('案内が出ない', () => page.js(() => document.body.innerText));
     note(said.replace(/\s+/g, ' ').slice(0, 160));
     note(await page.js(() => navigator.userAgent.replace(/^.*?(Android[^;)]*).*?(Chrome\/\S+).*$/, '$1・$2')));
-    await sleep(1000);
+    // 起動の絵が消えて、案内が見えているか（画面の上のほうに、見出しの黒い字がある）。
+    const from = Date.now();
+    await until('起動の絵が消えない', async () => {
+      const at = await phone.colors();
+      return Array.from({ length: 4000 }, (_, i) => at(0.05 + 0.9 * ((i % 200) / 200), 0.06 + 0.14 * (Math.floor(i / 200) / 20))).some(([r, g, b]) => r + g + b < 200);
+    }, 12_000, 300);
+    note(`見出しが見えるまで、つないでから ${Date.now() - from}ms`);
+    await sleep(600);
     await shot('unsupported');
     must(said.includes('Android System WebView') || said.includes('WebView'), '案内の文が違う');
   });
@@ -608,16 +710,14 @@ if (web) {
   await timers();
 } else {
   await phone.booted();
-  await phone.adb('root');
-  await phone.booted(60_000);
+  await phone.root();
   if ((await phone.shell('getprop persist.sys.locale')) !== 'ja-JP') {
     // 確認の画面や通知も、日本語で出るように。
     await phone.shell('setprop persist.sys.locale ja-JP');
     await phone.adb('reboot');
     await sleep(5000);
     await phone.booted();
-    await phone.adb('root');
-    await phone.booted(60_000);
+    await phone.root();
   }
   await phone.shell('settings put global auto_time 0; settings put global auto_time_zone 0; settings put system accelerometer_rotation 0; settings put system screen_off_timeout 1800000; svc power stayon true; input keyevent 82');
   await setClock(nextMonday());
@@ -629,6 +729,7 @@ if (web) {
     await firstRun();
     await notices();
     await check('それぞれの画面', () => screens('light', true));
+    await pressing();
     await turned();
     if (opt.only !== 'tablet') {
       await timers();
@@ -636,6 +737,7 @@ if (web) {
       await dark();
       await bigText();
       await network();
+      await keyboard();
       await sharing();
       if (Number(await phone.shell('getprop ro.build.version.sdk')) >= 33) await denied();
       await healthy();

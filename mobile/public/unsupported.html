@@ -49,5 +49,11 @@
       <li>きめとくを、もう一度開く</li>
     </ol>
     <a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Google Play を開く</a>
+    <script>
+      // 起動の絵を消す（いつもの画面では src/main.ts。呼べなくても、4秒たつと自分で消える）。
+      try {
+        Capacitor.nativeCallback('SplashScreen', 'hide', {});
+      } catch (e) {}
+    </script>
   </body>
 </html>

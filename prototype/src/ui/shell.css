@@ -67,8 +67,10 @@
   cursor: pointer;
 }
 
-.demo-hint:hover {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .demo-hint:hover {
+    border-color: var(--kaki);
+  }
 }
 
 @media (max-width: 899.98px) {
@@ -118,9 +120,11 @@
   display: none;
 }
 
-.card-fold > summary:hover {
-  color: var(--ink);
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .card-fold > summary:hover {
+    color: var(--ink);
+    border-color: var(--kaki);
+  }
 }
 
 .card-fold[open] > summary {
@@ -479,11 +483,9 @@
   line-height: 1.55;
 }
 
-/* 料理のタイマーの下：時間どおりに知らせるための、スマホの設定へ（Android だけ）。 */
-.cook-timer-exact {
-  align-self: flex-start;
+/* 通知が遅れるときの直し方（Android だけ）。 */
+.notice-late .text-btn {
   padding: 0;
-  text-align: left;
 }
 
 /* ------------------------------------------------------------------ あとから足した設定（食事・買い物のしかた・好み・予算・調理時間） */
@@ -551,9 +553,11 @@
   cursor: pointer;
 }
 
-.seg-opt:hover:not(.is-on) {
-  color: var(--ink);
-  background: var(--paper-sunk);
+@media (hover: hover) and (pointer: fine) {
+  .seg-opt:hover:not(.is-on) {
+    color: var(--ink);
+    background: var(--paper-sunk);
+  }
 }
 
 .seg-opt.is-on {
@@ -585,8 +589,10 @@
   cursor: not-allowed;
 }
 
-.count-btn[aria-disabled="true"]:hover {
-  border-color: var(--rule-strong);
+@media (hover: hover) and (pointer: fine) {
+  .count-btn[aria-disabled="true"]:hover {
+    border-color: var(--rule-strong);
+  }
 }
 
 .count-value {

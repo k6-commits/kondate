@@ -5,7 +5,7 @@
 - 企画：[../docs/app-proposal.md](../docs/app-proposal.md)
 - 設計とエンジンのルール：[DESIGN.md](DESIGN.md)
 
-このプロトタイプは、企画の中核の体験を触って確かめるためのもの。本物の課金、ネイティブアプリ、写真からの在庫登録、特売データとの連携、栄養の数値は作っていない。
+このプロトタイプは、企画の中核の体験を触って確かめるためのもの。本物の課金、写真からの在庫登録、特売データとの連携、栄養の数値は作っていない。Android と iPhone のアプリは、ここの画面をそのまま使って、[../mobile](../mobile/README.md) で組み立てる。
 
 ## 確かめたい体験（DESIGN.md 1章）
 
@@ -152,7 +152,7 @@ npm run check            # typecheck・test・build・build:artifact・build:rep
 - **オフライン**：一度開いたあとは、電波がなくても開いて使える（食べものの絵も出る。字の形は、取っておけなかった分だけ端末の字になる）。はじめて開いたときに入れる分は、絵も合わせて約2.2MB。
 - **できないこと**：
   - AI（書き込みの読み取りと、「今週のおすすめ」の料理選び）は、主催者が Netlify に鍵を入れたときだけ（下の「ホーム画面の版で AI を使うには（主催者）」）。入れていないあいだと、電波がないときは、書き込みをルールだけで読み、おすすめをアプリの計算で選ぶ（家族と設定と案内にも、そう書く）。
-  - 通知はない（スマホに知らせは届かない。有料版の配信などは、アプリを開いたときにトークで見る）。
+  - 通知はない（スマホに知らせは届かない。有料版の配信などは、アプリを開いたときにトークで見る）。通知は、スマホアプリ（[../mobile](../mobile/README.md)）にある。
   - 記録は、その端末のそのアプリの中にだけある（サーバーにも、ほかの家族のスマホにも送らない）。アプリを消す・サイトのデータを消すと、記録も消える。家族の初回設定のあとに、ブラウザに「データを消さないで」と頼む（断られても、ふだんどおり使える）。
   - LINE の中のブラウザでは、ホーム画面に追加できない（上の案内を出す）。Instagram などのアプリの中のブラウザは見分けていない。
   - 本物の iPhone・Android・LINE では、まだ確かめていない（Chromium では、インストールできることを手元のサーバーで、オフラインと新しい版の切り替えを公開したページで確かめた）。
@@ -285,12 +285,14 @@ AI に頼むのは、書き込みの読み取りと、「今週のおすすめ�
 
 #### ホーム画面の版で AI を使うには（主催者）
 
-鍵を入れなければ、ホーム画面の版は、書き込みをルールだけで読み、「今週のおすすめ」をアプリの計算で選ぶ（費用はかからない）。AI を使うときは、主催者の Anthropic のアカウントの API キーを、Netlify の環境変数に入れる。
+鍵を入れなければ、ホーム画面の版とスマホアプリは、書き込みをルールだけで読み、「今週のおすすめ」をアプリの計算で選ぶ（費用はかからない）。AI を使うときは、主催者の Anthropic のアカウントの API キーを、Netlify の環境変数に入れる（スマホアプリも、同じサーバーの口に頼むので、入れるのはここだけ）。画面の名前は、2026年12月に公式の説明で確かめた（変わることがある）。
+
+はじめに、API の残高がいる。Claude の Max（月100ドル分）・Ultra（月200ドル分）・Team のプランには、毎月の API クレジットが付く（claude.ai/settings/billing で組織をつなぐ。Team は claude.ai/admin-settings/billing の「API クレジット」。つなぐ先は、あとから変えられない）。付いていないときは、platform.claude.com/spending/billing の［クレジットを購入 (Buy credits)］で足す（最低5ドル）。自動の買い足し（auto-reload）は、入れない。
 
 1. Claude Console（https://platform.claude.com/ ）の［Workspaces］（platform.claude.com/settings/workspaces）で［Create workspace］を押し、きめとく専用のワークスペース（例：kimetoku）を作る（組織の管理者だけが作れる）。
-2. ［Spend limits］（platform.claude.com/settings/spend-limits）の「Workspace limits」で 1 のワークスペースを選び、「Monthly spend limit」の［Set limit］で月の上限を決める（例：10ドル。上限に届くと、その月は AI を使えず、ルールで読む）。「Email notifications」で、使った額の知らせも決めておく。
-3. ［API keys］（platform.claude.com/settings/keys）で［Create key］を押す。名前（例：kimetoku-netlify）を付け、1 のワークスペースに限る。有効期限は試用の期間より長くする（切れると AI は止まり、ルールで読む。新しいキーを作って 4・5 をやり直す）。キーは、この画面でしか見られないので、すぐに 4 で使う（チャット・メール・リポジトリには書かない）。
-4. Netlify のプロジェクトの「Project configuration」→「Environment variables」で［Add a variable］→［Add a single variable］を押し、Key に `KIMETOKU_ANTHROPIC_API_KEY`、Value に 3 のキーを入れて保存する（「Contains secret values」に印を付けられるときは付ける）。netlify.toml には書かない（関数から読めないうえ、リポジトリに残る）。
+2. ［Spend limits］（platform.claude.com/spending/spend-limits）の「Workspace limits」で 1 のワークスペースを選び、「Monthly spend limit」の［Set limit］で月の上限を決める（例：10ドル。上限に届くと、その月は AI を使えず、ルールで読む）。「Email notifications」で、使った額の知らせも決めておく。
+3. ［API keys］（platform.claude.com/keys/api-keys）で［Create key］を押す。使う所を聞かれたら「その他の場所 (Somewhere else)」。名前（例：kimetoku-netlify）を付け、スコープ（Scope）で 1 のワークスペースを選ぶ。有効期限（Expires）は試用の期間より長くする（切れると AI は止まり、ルールで読む。新しいキーを作って 4・5 をやり直す）。キーは、この画面でしか見られないので、すぐに 4 で使う（チャット・メール・リポジトリには書かない）。
+4. Netlify のプロジェクトの「Project configuration」→「Environment variables」（https://app.netlify.com/projects/（プロジェクト名）/configuration/env ）で［Add a variable］→［Add a single variable］を押し、Key に `KIMETOKU_ANTHROPIC_API_KEY`、「Contains secret values」に印を付け、「Production」の値に 3 のキーを入れて保存する。netlify.toml には書かない（関数から読めないうえ、リポジトリに残る）。
    - `ANTHROPIC_API_KEY` という名前では入れない。Netlify は、AI Gateway のための `ANTHROPIC_API_KEY`・`ANTHROPIC_BASE_URL` を自分で入れることがあり、その鍵で呼ぶと Netlify のクレジットを使う（使い切るとサイトが止まる）。きめとくの関数は `KIMETOKU_ANTHROPIC_API_KEY` だけを読み、いつも api.anthropic.com に送る。
    - （しなくてもよい）モデルを変えるときは `KIMETOKU_MODEL` も入れる（例：読み取りの正しさを上げたいときは `claude-opus-5-5`。入れなければ `claude-haiku-5-5`）。
 5. 環境変数は、次の公開から使われる。「Deploys」で［Trigger deploy］→［Deploy project］を押して公開し直す（本番の公開なので15クレジット使う。次の push にまとめてもよい）。
@@ -341,7 +343,7 @@ AI に頼むのは、書き込みの読み取りと、「今週のおすすめ�
 
 ## 3D の絵
 
-食材や料理に付く絵（159枚）は、[scripts/food3d](scripts/food3d) の Python のコードで 3D の形を作り、Blender で撮った静止画。形・色・質感はすべてこのコードで作っていて、外の 3D モデルや写真は使っていない。アプリの中で 3D を動かすことはしない（ふつうの画像として出すので、軽く、オフラインでも出る）。
+食材や料理に付く絵（160枚）は、[scripts/food3d](scripts/food3d) の Python のコードで 3D の形を作り、Blender で撮った静止画。形・色・質感はすべてこのコードで作っていて、外の 3D モデルや写真は使っていない。アプリの中で 3D を動かすことはしない（ふつうの画像として出すので、軽く、オフラインでも出る）。
 
 絵を足す・直すときだけ、次のように作り直す（ふだんのビルドとテスト、Netlify の公開には、Blender も Python もいらない）。
 
@@ -378,6 +380,7 @@ uv pip install --python ~/food3d-venv/bin/python bpy==5.3.1 numpy pillow    # Bl
 - `src/report/` のテスト：集計（続行の目安・北極星・家族ごとの数・同じ記録の重なり）と、集計ページ。
 - `src/pwa/*.test.ts`：PWA の窓口（'web' では何もしないこと、サービスワーカーの登録・新しい版の知らせと切り替え・インストールの確認・データを残す依頼。偽物のサービスワーカーで、失敗のときも）。
 - `src/ui/pwa.test.tsx`：PWA の版だけの画面（はじめの画面と追加の案内、新しい版の知らせ、ルールだけの説明、この端末・このアプリの言い方、［LINE などで送る］、初回設定の履歴）と、'web' が今までどおりであること。
+- スマホアプリだけの分：`src/ui/notices.test.ts`（通知をいつ・どんな文で出すか）、`src/ui/native.test.tsx`（通知の案内と設定・戻るボタン・記録の引っ越し・買い物リストを送る・保存できないとき）、`src/device/*.test.*`（端末の機能への窓口・［戻る］の順・控え）、`src/pwa/native-target.test.ts`（スマホアプリでは、ホーム画面の版の仕組みを使わないこと）。端末につなぐ所のテストは、`../mobile`。
 - `npm run build:pwa` の最後の check-pwa.mjs：出来上がった dist-pwa/ の検査（テストではなくビルドの検査）。
 
 ## 制限と、今後の候補
@@ -403,7 +406,7 @@ uv pip install --python ~/food3d-venv/bin/python bpy==5.3.1 numpy pillow    # Bl
   - 集計ページは、［翌日へ進む］で進めた記録を自動では外さない（印を付けて知らせる）。中身がすべて同じ記録は1つにまとめるが、同じ家族の前の記録は「かもしれません」と知らせるだけ（［外す］で外す）。
   - LINE でも週末の質問に答えられるが、LINE の世帯はデモの家族なので、試用には画面（ホーム画面の版か Artifact）を使う。LINE では、数だけの答え（「2」）でも、`ANTHROPIC_API_KEY` があれば先に LLM を呼ぶ（結果は使わない。ほかの直前の返事への答えと同じ）。
 - **ホーム画面アプリ（PWA）**：
-  - 通知はない。AI（書き込みの読み取りと、「今週のおすすめ」の料理選び）は、主催者が Netlify に鍵を入れたときだけ（上の「ホーム画面の版で AI を使うには（主催者）」。入れなければルールだけで読む）。記録は端末ごと（上の「ホーム画面アプリ（PWA）」）。
+  - 通知はない（スマホアプリにはある）。AI（書き込みの読み取りと、「今週のおすすめ」の料理選び）は、主催者が Netlify に鍵を入れたときだけ（上の「ホーム画面の版で AI を使うには（主催者）」。入れなければルールだけで読む）。記録は端末ごと（上の「ホーム画面アプリ（PWA）」）。
   - 本物の端末（iPhone の Safari・Android の Chrome・LINE の中のブラウザ）では、まだ確かめていない。iPhone のホーム画面のアプリと Safari とで記録が別になること、iOS 26 の Safari の［共有］の場所、LINE のメニューの言い方、共有の画面から LINE に送れることは、本物の端末で確かめる。
   - 新しい版を待たせたまま、さらに新しい版を入れている途中で、家族がアプリのすべての窓を閉じると、ブラウザが古い方の新しい版を先に動かし、その片付けで新しい方のファイルが一部消えることがある（画面からは防げない。次の公開で直る）。
   - Workbox は、先に入れるファイルの中身を版の印で確かめない。Netlify は公開ごとに配信のキャッシュを入れ替えるので、古い index.html が返ることはまずないが、Netlify が index.html に足す注釈やバッジの script も、そのまま取っておく（動きは変わらない。index.html の中身を照らし合わせる検査を足すときは、この分を除く）。
@@ -432,6 +435,7 @@ uv pip install --python ~/food3d-venv/bin/python bpy==5.3.1 numpy pillow    # Bl
 - **作り方**：
   - 手順は、書き方の決まりをテストで確かめ、読み合わせもしたが、実際に全品を作って確かめてはいない。火の強さや時間は、台所や鍋で変わるので、手順にある見分け方（「中が赤くない」など）で確かめる。
   - 朝ごはん・お弁当・お昼、自由に書いた定番、材料を変えた定番には、作り方がない。LINE には、作り方を送らない。
-  - タイマーの音・振動と、画面を消さない設定は、本物の iPhone・Android ではまだ確かめていない。アプリを閉じているあいだは鳴らない。
-- **作らないもの**（DESIGN.md 1章）：本物の課金、ネイティブアプリ、写真からの在庫登録、特売データの連携、栄養の数値。
+  - タイマーの音・振動と、画面を消さない設定は、本物の iPhone・Android ではまだ確かめていない。アプリを閉じているあいだは鳴らない（スマホアプリでは、通知で知らせる）。
+- **スマホアプリ**：できること・まだ確かめていないこと・ストアに出すまでの手順は、[../mobile/README.md](../mobile/README.md)。
+- **作らないもの**（DESIGN.md 1章）：本物の課金、写真からの在庫登録、特売データの連携、栄養の数値。
 - **今後**：お弁当への取り分け、カレーの甘口の取り分け、ネット注文との連携、高齢の親・単身・健康目標などへの対応は、企画の後の段階（[../docs/app-proposal.md](../docs/app-proposal.md)）。

@@ -3,7 +3,7 @@ import type { Channel, LocalNotificationSchema } from '@capacitor/local-notifica
 import { LocalNotifications } from '@capacitor/local-notifications';
 import type { DeviceNotice, DeviceNotices, NoticeKind, NoticePermission } from '../../prototype/src/device';
 import { noticeKind, readNoticeTarget } from '../../prototype/src/device';
-import { AppSettings } from './settings';
+import { AppSettings, TimerAlarm } from './parts';
 
 /**
  * Android の「通知の種類」。スマホの設定に、この名前で並び、種類ごとに音などを変えられる。
@@ -67,7 +67,7 @@ export function createNotices(platform: 'android' | 'ios'): DeviceNotices {
     schedule: { at: new Date(n.at), allowWhileIdle: true },
     channelId: n.kind,
     sound: SOUND[n.kind],
-    // true にすると、許しがないとき、押してもいないのにスマホの設定の画面が開く。許しがあるときのタイマーだけにする。
+    // true にすると、許しがないとき、押してもいないのにスマホの設定の画面が開く。許しがあるときだけにする。
     isExactNotification: onTime,
     extra: n.target,
   });
@@ -84,13 +84,14 @@ export function createNotices(platform: 'android' | 'ios'): DeviceNotices {
         const wanted = new Set(list.map((n) => n.id));
         const gone = booked.filter((n) => !wanted.has(n.id)).map(({ id }) => ({ id }));
         if (gone.length > 0) await LocalNotifications.cancel({ notifications: gone });
-        if (list.length === 0) return;
         // 許しがないまま頼むと、いきなり確認の画面が出る（聞くのは、画面で［受け取る］などを押したときだけ）。
-        if ((await permission()) !== 'granted') return;
-        const onTime = kind === 'timer' && (await exact());
+        const allowed = list.length > 0 && (await permission()) === 'granted';
         const soon = Date.now() + MARGIN_MS;
-        const next = list.filter((n) => n.at > soon).map((n) => schema(n, onTime));
-        if (next.length > 0) await LocalNotifications.schedule({ notifications: next });
+        const next = allowed ? list.filter((n) => n.at > soon) : [];
+        const onTime = next.length > 0 && (await exact());
+        if (next.length > 0) await LocalNotifications.schedule({ notifications: next.map((n) => schema(n, onTime)) });
+        // 時刻どおりに出す許しがなくても、料理のタイマーは遅らせない。
+        if (android && kind === 'timer') await quietly(TimerAlarm.set({ times: onTime ? [] : next.map((n) => n.at) }));
       }),
     clear: (kind) =>
       inTurn(async () => {

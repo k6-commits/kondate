@@ -146,6 +146,13 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 指で押しているあいだは、薄くする。マウスを重ねたときの色（:hover）は、指の画面では押したあとも残るので、マウスのときだけにする。 */
+@media (pointer: coarse) {
+  :is(button, summary, label:has([type="radio"], [type="checkbox"])):active:not(:disabled, [aria-disabled="true"]) {
+    opacity: 0.6;
+  }
+}
+
 h1,
 h2,
 h3,
@@ -364,8 +371,10 @@ h4 {
   text-align: center;
 }
 
-.btn:hover:not(:disabled) {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    border-color: var(--kaki);
+  }
 }
 
 .btn--primary {
@@ -374,9 +383,11 @@ h4 {
   color: var(--on-kaki);
 }
 
-.btn--primary:hover:not(:disabled) {
-  background: var(--kaki-strong);
-  border-color: var(--kaki-strong);
+@media (hover: hover) and (pointer: fine) {
+  .btn--primary:hover:not(:disabled) {
+    background: var(--kaki-strong);
+    border-color: var(--kaki-strong);
+  }
 }
 
 .btn--danger {
@@ -396,8 +407,10 @@ h4 {
   color: var(--paper);
 }
 
-.btn--demo:hover:not(:disabled) {
-  border-color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .btn--demo:hover:not(:disabled) {
+    border-color: var(--ink);
+  }
 }
 
 .btn:disabled,
@@ -437,8 +450,10 @@ h4 {
   cursor: pointer;
 }
 
-.icon-btn:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover {
+    color: var(--ink);
+  }
 }
 
 .seg {
@@ -486,8 +501,10 @@ h4 {
   text-align: left;
 }
 
-.chip:hover:not(:disabled) {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover:not(:disabled) {
+    border-color: var(--kaki);
+  }
 }
 
 .chip--action {
@@ -1330,12 +1347,16 @@ h4 {
   transition: transform 0.15s;
 }
 
+/* 折ってよいのは、名前の中の <wbr> の所だけ。 */
 .tile-label {
-  white-space: nowrap;
+  text-align: center;
+  word-break: keep-all;
 }
 
-.tile:hover:not(:disabled) {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover:not(:disabled) {
+    color: var(--ink);
+  }
 }
 
 .tile:active:not(:disabled) .art {
@@ -1477,8 +1498,10 @@ h4 {
   cursor: pointer;
 }
 
-.wk-btn:hover {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .wk-btn:hover {
+    border-color: var(--kaki);
+  }
 }
 
 .wk-wd {
@@ -1625,8 +1648,10 @@ h4 {
   cursor: pointer;
 }
 
-.alt-option:hover {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .alt-option:hover {
+    border-color: var(--kaki);
+  }
 }
 
 .alt-names {

@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// iPhone のシミュレーターで、アプリを人と同じように触って確かめる（GitHub の .github/workflows/mobile.yml から、scripts/ios-check.mjs が動かす）。
+/// iPhone のシミュレーターで、アプリを人と同じように触って確かめる（GitHub の .github/workflows/mobile-ios.yml から、scripts/ios-check.mjs が動かす）。
 /// 名前の順に走り、前の試験で作った家族と献立を、次の試験でも使う。写真は、結果のファイルに残る。
 final class AppUITests: XCTestCase {
     @MainActor private var app: XCUIApplication { XCUIApplication() }

@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(SettingsPlugin.class);
+        registerPlugin(TimerAlarmPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         fit(getResources().getConfiguration());

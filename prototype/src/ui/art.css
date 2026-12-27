@@ -99,8 +99,10 @@
   color: var(--ink-faint);
 }
 
-.strip-row:hover > .icon {
-  color: var(--kaki-strong);
+@media (hover: hover) and (pointer: fine) {
+  .strip-row:hover > .icon {
+    color: var(--kaki-strong);
+  }
 }
 
 .strip-text {
@@ -228,8 +230,10 @@
   }
 }
 
-.toc-btn:hover {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .toc-btn:hover {
+    border-color: var(--kaki);
+  }
 }
 
 .toc + .block {

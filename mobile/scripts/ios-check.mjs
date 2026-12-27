@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// iPhone・iPad のシミュレーターで、アプリを触って確かめる（GitHub の .github/workflows/mobile.yml から走る。Mac と Xcode がいる）。
+// iPhone・iPad のシミュレーターで、アプリを触って確かめる（GitHub の .github/workflows/mobile-ios.yml から走る。Mac と Xcode がいる）。
 //
 //   node scripts/ios-check.mjs --built <build-for-testing の derivedDataPath> --out <写真と記録を置く所> --device 'iPhone 18 Pro' [--tests test1FirstRun,test5Turned]
 //

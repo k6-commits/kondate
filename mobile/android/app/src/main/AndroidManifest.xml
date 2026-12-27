@@ -26,5 +26,10 @@
             </intent-filter>
 
         </activity>
+
+        <!-- 料理のタイマーの通知を、時刻どおりに出す。 -->
+        <receiver
+            android:name=".TimerAlarm"
+            android:exported="false" />
     </application>
 </manifest>

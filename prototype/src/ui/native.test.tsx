@@ -552,16 +552,24 @@ describe('通知：家族と設定', () => {
     expect(box(/今日の夕食/).checked).toBe(true);
   });
 
-  it('時間どおりに出せないスマホ（Android）では、料理のタイマーの下に、直し方を出す', async () => {
+  it('時刻どおりに知らせる許しがない Android では、遅れるときの直し方を出す。許して戻ったら、予約し直す', async () => {
     exact = false;
     await open(family(), { prefs: { notices: NOTICE_DEFAULTS } });
     goTo('家族と設定');
     expect(within(block()).getByRole('note').textContent).toContain(NOTICE_TEXT.late);
+    await pass(NOTICE_WAIT_MS + 100);
+    const times = () => replace.mock.calls.filter(([kind]) => kind === 'daily').length;
+    const sent = times();
+    const before = booked.daily;
+    expect(before.length).toBeGreaterThan(0);
     await press('スマホの設定を開く', block());
     expect(askExact).toHaveBeenCalledTimes(1);
     exact = true;
     await setVisible(true);
     expect(within(block()).queryByRole('note')).toBeNull();
+    await pass(NOTICE_WAIT_MS + 100);
+    expect(times()).toBe(sent + 1);
+    expect(booked.daily).toEqual(before);
   });
 
   it('有料版は、解凍も知らせると書く', async () => {
@@ -645,35 +653,24 @@ describe('通知：料理のタイマー', () => {
     expect(booked.timer.map((n) => n.at)).toEqual([NOON + ms]);
   });
 
-  it('時間どおりに出せないスマホでは、閉じていてもアプリの音も鳴らしてみる。遅れることがあると書く', async () => {
+  it('時刻どおりに知らせる許しがなくても、通知に任せる。許して戻ったら、動いているタイマーを頼み直す', async () => {
     exact = false;
     const { ms } = await atTimer();
     await press('はかる');
-    expect(hint()).toBe(TIMER_HINT.late);
+    expect(hint()).toBe(TIMER_HINT.on);
     const plays = play.mock.calls.length;
     await setVisible(false);
-    expect(booked.timer).toHaveLength(1);
-    await pass(ms + 100);
-    expect(play.mock.calls.length).toBeGreaterThan(plays);
-  });
-
-  it('時間どおりに出せないスマホでは、その場からスマホの設定を開ける。許して戻ったら、動いているタイマーを頼み直す', async () => {
-    exact = false;
-    await atTimer();
-    expect(within(cook()).queryByRole('button', { name: '時間どおりに知らせる設定を開く' })).toBeNull();
-    await press('はかる');
-    await press('時間どおりに知らせる設定を開く');
-    expect(askExact).toHaveBeenCalledTimes(1);
-    await setVisible(false);
     const before = booked.timer;
+    expect(before).toHaveLength(1);
     const times = () => replace.mock.calls.filter(([kind]) => kind === 'timer').length;
     const sent = times();
     exact = true;
     await setVisible(true);
-    expect(hint()).toBe(TIMER_HINT.on);
-    expect(within(cook()).queryByRole('button', { name: '時間どおりに知らせる設定を開く' })).toBeNull();
     expect(times()).toBe(sent + 1);
     expect(booked.timer).toEqual(before);
+    await setVisible(false);
+    await pass(ms + 100);
+    expect(play.mock.calls.length).toBe(plays);
   });
 
   it('はじめて［はかる］を押したときに、通知を出してよいかを聞く（1回だけ）。断ったら、開いているあいだだけ知らせる', async () => {

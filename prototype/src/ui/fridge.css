@@ -326,8 +326,10 @@
   cursor: pointer;
 }
 
-.alt-fridge:hover {
-  background: var(--today-wash);
+@media (hover: hover) and (pointer: fine) {
+  .alt-fridge:hover {
+    background: var(--today-wash);
+  }
 }
 
 .alt-fridge > .icon {

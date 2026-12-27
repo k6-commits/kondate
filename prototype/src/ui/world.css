@@ -69,9 +69,11 @@
   width: 100%;
 }
 
-.link-row:hover,
-.world-link:hover {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .link-row:hover,
+  .world-link:hover {
+    border-color: var(--kaki);
+  }
 }
 
 .link-row > .icon {
@@ -129,8 +131,10 @@
   cursor: pointer;
 }
 
-.cook-open:hover {
-  background: var(--kaki-wash);
+@media (hover: hover) and (pointer: fine) {
+  .cook-open:hover {
+    background: var(--kaki-wash);
+  }
 }
 
 /* トークの上の帯の、右の［作り方］。左の行（その日の献立を開く）とは、点線で分ける。 */
@@ -172,8 +176,10 @@
   transition: transform 0.15s;
 }
 
-.strip-cook:hover .art {
-  transform: translateY(-1px) scale(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .strip-cook:hover .art {
+    transform: translateY(-1px) scale(1.06);
+  }
 }
 
 .strip-line + .strip-shop {
@@ -207,8 +213,10 @@
   cursor: pointer;
 }
 
-.land:hover:not(:disabled) {
-  border-color: var(--kaki);
+@media (hover: hover) and (pointer: fine) {
+  .land:hover:not(:disabled) {
+    border-color: var(--kaki);
+  }
 }
 
 /* 選んだ国：色・枠・右上のしるしの3つで示す（色だけにしない）。枠の太さで、中身は動かさない。 */
@@ -1114,16 +1122,17 @@
   touch-action: manipulation;
 }
 
-.cook-btn:hover {
-  background: var(--kaki-strong);
+@media (hover: hover) and (pointer: fine) {
+  .cook-btn:hover {
+    background: var(--kaki-strong);
+  }
 }
 
 .cook-btn:active {
   transform: translateY(1px);
 }
 
-.cook-btn--back,
-.cook-btn--back:hover {
+.cook-btn.cook-btn--back {
   background: var(--paper-raised);
   box-shadow: inset 0 0 0 2px var(--kaki);
   color: var(--kaki-strong);

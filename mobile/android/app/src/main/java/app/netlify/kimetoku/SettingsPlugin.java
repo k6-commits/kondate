@@ -9,7 +9,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-/** スマホの設定の、このアプリの画面を開く（画面からは mobile/src/settings.ts で呼ぶ）。 */
+/** スマホの設定の、このアプリの画面を開く（画面からは mobile/src/parts.ts で呼ぶ）。 */
 @CapacitorPlugin(name = "AppSettings")
 public class SettingsPlugin extends Plugin {
 

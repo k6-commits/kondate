@@ -1,7 +1,7 @@
 import UIKit
 import Capacitor
 
-/// スマホの設定の、このアプリの通知の画面を開く（画面からは mobile/src/settings.ts で呼ぶ）。
+/// スマホの設定の、このアプリの通知の画面を開く（画面からは mobile/src/parts.ts で呼ぶ）。
 @objc(SettingsPlugin)
 public class SettingsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SettingsPlugin"
