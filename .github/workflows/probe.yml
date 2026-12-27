@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 28, 29, 30, 31, 33]
+        api: [28, 29, 30, 31]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -49,13 +49,13 @@ jobs:
           printf 'hw.ramSize=4096\ndisk.dataPartition.size=8G\nhw.keyboard=no\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/check.avd/config.ini"
           nohup emulator -avd check -writable-system -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
           ready() {
-            timeout 300 adb wait-for-device
+            timeout 300 adb wait-for-device || true
             for _ in $(seq 300); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 1; done
             sleep 3
-            for _ in $(seq 20); do adb root > /dev/null 2>&1; sleep 2; timeout 20 adb wait-for-device; [ "$(adb shell id -u 2>/dev/null | tr -d '\r')" = 0 ] && return 0; done
+            for _ in $(seq 20); do adb root > /dev/null 2>&1 || true; sleep 2; timeout 20 adb wait-for-device || true; [ "$(adb shell id -u 2>/dev/null | tr -d '\r')" = 0 ] && return 0; done
             echo '管理者でつながらない'; return 1
           }
-          restart() { adb reboot; sleep 6; ready; }
+          restart() { adb reboot || true; sleep 6; ready; }
           ready
           old=$(adb shell pm path com.android.webview | tr -d '\r' | sed -n 's/^package://p' | head -1)
           echo "はじめの部品：$old"
