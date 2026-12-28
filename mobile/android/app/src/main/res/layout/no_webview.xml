@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 端末に WebView がないときの画面（名前は Capacitor が決めている）。Capacitor の物は字が大きすぎて、端まで詰まるので、置き換える。 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <TextView
+        android:id="@+id/textView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:lineSpacingMultiplier="1.4"
+        android:padding="32dp"
+        android:text="@string/no_webview_text"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="18sp" />
+</ScrollView>

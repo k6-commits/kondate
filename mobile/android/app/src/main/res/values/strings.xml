@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">きめとく</string>
     <!-- Capacitor の文（端末に WebView がないとき）。日本語にする。 -->
-    <string name="no_webview_text">この端末には、画面を出す部品（Android システムの WebView）がないため、きめとくを開けません。Google Play で「Android System WebView」を入れてから、もう一度開いてください。</string>
+    <string name="no_webview_text">画面を出す部品が見つからないため、きめとくを開けません。\n\nGoogle Play で「Android System WebView」（Android 9 までは「Chrome」）を入れるか、更新してから、もう一度開いてください。\n\n記録は、消えていません。</string>
 </resources>
