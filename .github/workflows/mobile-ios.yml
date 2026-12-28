@@ -64,7 +64,7 @@ jobs:
       - name: iPad で触って確かめる
         if: always() && steps.simulator.outcome == 'success'
         working-directory: mobile
-        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots/ipad --device iPad --tests test1FirstRun,test2Talk,test5Turned
+        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots/ipad --device iPad --tests test1FirstRun,test2Talk,test4Share,test5Turned
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.simulator.outcome == 'success'
         with:

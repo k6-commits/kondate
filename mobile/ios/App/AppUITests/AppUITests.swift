@@ -252,11 +252,15 @@ final class AppUITests: XCTestCase {
     }
 
     /// 買い物リストを、iPhone の共有の画面で送る。閉じたら、何も起きない。
+    /// 共有の画面は、端末の別の部品が出すので、中身が出るまで待つ。開いて閉じたことは、scripts/ios-check.mjs が、アプリの記録で確かめる。
     @MainActor func test4Share() {
         guard enter() else { return }
         tap(tile("買い物リスト"), "買い物リスト")
         tap(button("LINE などで送る"), "LINE などで送る")
-        settle(4)
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["コピー", "Copy"])).firstMatch
+        let seen = copy.waitForExistence(timeout: 30)
+        note(seen ? "共有の画面に、［コピー］が見えた" : "共有の画面の中を、読み取れなかった（写真で見る）")
+        settle(2)
         picture("share")
         let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["閉じる", "Close", "キャンセル"])).firstMatch
         if close.exists {

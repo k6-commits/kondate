@@ -211,9 +211,13 @@ const waited = await ready(device.udid).catch((e) => `確かめられない：${
 say(waited);
 
 const results = await test(device.udid, 'main', (opt.tests ?? 'test1FirstRun,test2Talk,test3Timer,test4Share,test5Turned').split(','));
-if (results.some((r) => r.test === 'test1FirstRun')) {
-  const log = await readFile(join(OUT, 'main-app.log'), 'utf8').catch(() => '');
-  results.push({ test: '許可したあとに、通知を予約した', ok: /LocalNotifications schedule/.test(log), seconds: 0, why: [], notes: [] });
+// 画面の外で起きることは、アプリの記録で確かめる。
+const log = await readFile(join(OUT, 'main-app.log'), 'utf8').catch(() => '');
+for (const [after, what, proof] of [
+  ['test1FirstRun', '許可したあとに、通知を予約した', /LocalNotifications schedule/],
+  ['test4Share', '共有の画面が開いて、閉じた', /Share canceled/],
+]) {
+  if (results.some((r) => r.test === after)) results.push({ test: what, ok: proof.test(log), seconds: 0, why: [], notes: [] });
 }
 try {
   // 画面の保存（WebView の中）だけを消す。端末の控えから、家族と献立が戻るはず。
