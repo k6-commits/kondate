@@ -10,12 +10,20 @@ on:
       - mac/**
       - .github/workflows/mac.yml
   workflow_dispatch:
+    inputs:
+      macs:
+        description: 試す Mac（GitHub の名前の並び。macOS 27 は xcode-27）
+        default: '["macos-15", "macos-26", "macos-15-intel"]'
+      app_run:
+        description: 組み立てずに、前の実行でできたアプリを試すとき、その実行の番号
+        default: ''
 
 permissions:
   contents: read
+  actions: read # 前の実行でできたアプリを取ってくるため
 
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-${{ github.ref }}-${{ inputs.macs }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15", "macos-26", "macos-15-intel"]' || '["macos-15"]') }}
+        mac: ${{ fromJSON(inputs.macs || '["macos-15"]') }}
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
@@ -33,7 +41,8 @@ jobs:
           persist-credentials: false
       - name: 道具をそろえる
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app
+          # macOS 27 の Mac には、新しい Xcode しかない。
+          [ ! -d /Applications/Xcode_26.3.app ] || sudo xcode-select -s /Applications/Xcode_26.3.app
           sw_vers
           xcrun swiftc --version
           # いつもの Node が古い Mac もあるので、置いてある 24 を使う。
@@ -49,13 +58,30 @@ jobs:
           npm test
       - name: 組み立てる
         id: build
+        if: inputs.app_run == ''
         continue-on-error: true
         working-directory: mac
         run: |
           npm run app
           ditto -ck --keepParent out/きめとく.app "$RUNNER_TEMP/kimetoku-mac-app.zip"
+      - name: 前の実行でできたアプリを取ってくる
+        id: fetch
+        if: inputs.app_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-macos-15
+          path: ${{ runner.temp }}
+          run-id: ${{ inputs.app_run }}
+          github-token: ${{ github.token }}
+      - name: アプリの用意
+        id: app
+        if: steps.build.outcome == 'success' || steps.fetch.outcome == 'success'
+        run: |
+          mkdir -p mac/out
+          ditto -xk "$RUNNER_TEMP/kimetoku-mac-app.zip" mac/out
+          codesign --verify --strict --verbose=2 "mac/out/きめとく.app"
       - name: 日本語の Mac にする
-        if: github.event_name == 'workflow_dispatch' && steps.build.outcome == 'success'
+        if: github.event_name == 'workflow_dispatch' && steps.app.outcome == 'success'
         run: |
           sudo systemsetup -settimezone Asia/Tokyo || true
           sudo mdutil -a -i off > /dev/null || true # ファイル検索の索引づくりが、Mac を取り合うので止める
@@ -66,7 +92,7 @@ jobs:
           mkdir -p shots
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" > shots/allowed.txt 2>&1 || true
       - name: 渡す形にして、使う人と同じ手順で入れてみる
-        if: github.event_name == 'workflow_dispatch' && steps.build.outcome == 'success'
+        if: github.event_name == 'workflow_dispatch' && steps.app.outcome == 'success'
         continue-on-error: true
         run: |
           # スマホの分は偽物の道具で試すので、APK は空でよい。
@@ -74,7 +100,7 @@ jobs:
           bash mac/scripts/make-package.sh "mac/out/きめとく.app" "$RUNNER_TEMP/none.apk" "$RUNNER_TEMP"
           bash mac/checks/installer.sh "$RUNNER_TEMP/kimetoku-mac.zip" shots
       - name: 開いて、触って確かめる
-        if: github.event_name == 'workflow_dispatch' && steps.build.outcome == 'success'
+        if: github.event_name == 'workflow_dispatch' && steps.app.outcome == 'success'
         continue-on-error: true
         run: bash mac/checks/walk.sh "$HOME/Desktop/きめとく.app" shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
