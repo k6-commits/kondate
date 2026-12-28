@@ -195,7 +195,9 @@ final class AppUITests: XCTestCase {
         picture("talk-keyboard")
         aboveKeyboard(button("送る"), "［送る］")
         tap(button("送る"), "送る")
-        XCTAssertTrue(page.staticTexts.matching(named("@きめとく明日は飲み会")).firstMatch.waitForExistence(timeout: 20), "送った書き込みが、トークに載らない")
+        // 宛名（@きめとく）と文は、1つの文として読まれる iOS と、2つに分かれる iOS がある。
+        let sent = NSCompoundPredicate(orPredicateWithSubpredicates: [named("@きめとく明日は飲み会"), named("明日は飲み会")])
+        XCTAssertTrue(page.staticTexts.matching(sent).firstMatch.waitForExistence(timeout: 20), "送った書き込みが、トークに載らない")
         settle(2)
         picture("talk-sent")
     }

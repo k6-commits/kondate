@@ -1,6 +1,7 @@
 # 調べ用（古い iOS の小さい iPhone で、ひととおり触る）。調べ終わったら消す。
 name: 古い iPhone
 on:
+  workflow_dispatch:
   push:
     paths: ['.github/workflows/probe.yml']
 permissions:
@@ -12,7 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { ios: '16.4', os: macos-15, xcode: '26.3', get: true }
           - { ios: '17.5', os: macos-15, xcode: '26.3', get: true }
+          - { ios: '18.6', os: macos-15, xcode: '26.3' }
+          - { ios: '26.5', os: macos-26, xcode: '26.6' }
     # 組み立ては少し前の Xcode（26.3）。古い iOS での画面の動きを見るだけなので、これで足りる（混んでいる xcode-27 の Mac を待たない）。
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
