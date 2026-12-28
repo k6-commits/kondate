@@ -1,72 +1,100 @@
-# 調べ用（画面を出す部品（WebView）がまったくないときの案内を、新しい Android で写す）。調べ終わったら消す。
-name: 部品がないときの案内
+# 調べ用（古い iOS と、小さい iPhone で確かめる）。調べ終わったら消す。
+name: 古い iPhone
 on:
   push:
     paths: ['.github/workflows/probe.yml']
 permissions:
   contents: read
-  actions: read
 jobs:
-  probe:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 25
+  old:
+    name: 古い iPhone
+    runs-on: xcode-27
+    timeout-minutes: 120
     continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Android 17, slug: a17, image: 'system-images;android-37.0;google_apis;x86_64', profile: pixel_7 }
-          - { name: Android 14, slug: a14, image: 'system-images;android-34;google_apis;x86_64', profile: pixel_6a }
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: android
-          path: app
-          run-id: 52195376271
-          github-token: ${{ github.token }}
-      - name: 端末を作る
+          persist-credentials: false
+      - name: 入っている物
+        run: |
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep iPhone
+          df -h /
+          sysctl -n hw.ncpu hw.memsize
+      - name: 道具をそろえる
+        run: |
+          sudo systemsetup -settimezone Asia/Tokyo || true
+          npm ci --prefix prototype --no-audit --no-fund
+          npm ci --prefix mobile --no-audit --no-fund
+      - name: アプリの中身
+        working-directory: mobile
+        run: npm run sync:ios
+      - name: シミュレーターに入れる形で組み立てる
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/sim.log" | head -40; tail -30 "$RUNNER_TEMP/sim.log"; exit 1; }
+      - name: いちばん古い iOS を取ってくる
+        id: oldest
+        run: |
+          mkdir -p shots/oldest
+          time xcodebuild -downloadPlatform iOS -buildVersion 16.4 > shots/oldest/get.log 2>&1 || true
+          tail -5 shots/oldest/get.log
+          xcrun simctl list runtimes
+          df -h /
+      - name: いちばん古い iOS で、画面を1つずつ開いて写す
+        run: |
+          runtime=$(xcrun simctl list -j runtimes | python3 -c 'import json, sys; print(next((r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["version"].startswith("16.")), ""))')
+          [ -n "$runtime" ] || { echo '16 がない'; exit 1; }
+          id=$(xcrun simctl create 'いちばん古い iPhone' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")
+          time xcrun simctl bootstatus "$id" -b | tail -2
+          app="$RUNNER_TEMP/old/App.app"
+          mkdir -p "$RUNNER_TEMP/old"
+          cp -R "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app" "$app"
+          cp "$app/public/index.html" "$RUNNER_TEMP/index.html"
+          look() {
+            xcrun simctl launch --console-pty --terminate-running-process "$id" app.netlify.kimetoku > "shots/oldest/$1.log" 2>&1 &
+            sleep "$2"
+            xcrun simctl io "$id" screenshot "shots/oldest/$1.png"
+            xcrun simctl terminate "$id" app.netlify.kimetoku || true
+          }
+          xcrun simctl install "$id" "$app"
+          look welcome 40
+          xcrun simctl uninstall "$id" app.netlify.kimetoku
+          xcrun simctl install "$id" "$app"
+          xcrun simctl spawn "$id" defaults write app.netlify.kimetoku 'CapacitorStorage.kimetoku:v1:mirror' "$(python3 -c 'import base64, os, zlib; print(zlib.decompress(base64.b64decode(os.environ["SEED"])).decode())')"
+          for s in talk today week shopping household fridge osusume world passport; do
+            sed "s|<head>|<head><script>history.replaceState(null, '', '#$s')</script>|" "$RUNNER_TEMP/index.html" > "$app/public/index.html"
+            xcrun simctl install "$id" "$app"
+            look "$s" 14
+          done
+          xcrun simctl ui "$id" appearance dark
+          look dark 14
+          xcrun simctl shutdown "$id"
+          grep -ahiE 'error|exception|unhandled' shots/oldest/*.log | sort | uniq -c | sort -rn | head -20 || true
         env:
-          IMAGE: ${{ matrix.image }}
-          PROFILE: ${{ matrix.profile }}
-        run: |
-          mkdir -p shots
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          bin="$ANDROID_HOME/cmdline-tools/latest/bin"
-          (yes || true) | "$bin/sdkmanager" --install emulator platform-tools "$IMAGE" > "$RUNNER_TEMP/sdk.log" 2>&1 || { tail -30 "$RUNNER_TEMP/sdk.log"; exit 1; }
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$bin/avdmanager" create avd --force --name check --package "$IMAGE" --device "$PROFILE"
-          printf 'hw.ramSize=4096\ndisk.dataPartition.size=6G\nhw.keyboard=no\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/check.avd/config.ini"
-          nohup emulator -avd check -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
-          timeout 300 adb wait-for-device
-          for _ in $(seq 300); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 1; done
-          sleep 40
-      - name: 部品をなくして、案内を写す
-        run: |
-          adb shell settings put global hide_error_dialogs 1
-          adb install app/kimetoku-trial.apk
-          adb shell pm uninstall --user 0 com.google.android.webview || adb shell pm disable-user --user 0 com.google.android.webview || true
-          sleep 5
-          adb shell dumpsys webviewupdate | tee shots/webview.txt | head -20
-          adb shell input keyevent 82 || true
-          look() { adb shell am force-stop app.netlify.kimetoku.trial; sleep 1; timeout 60 adb shell am start -W -n app.netlify.kimetoku.trial/app.netlify.kimetoku.MainActivity || true; sleep 6; adb exec-out screencap -p > "shots/z-$1.png"; }
-          look plain
-          adb shell settings put system font_scale 2.0; sleep 2; look big
-          adb shell settings put system font_scale 1.0; adb shell cmd uimode night yes || true; sleep 2; look dark
-          adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3; look turned
-          adb logcat -d | grep -E 'AndroidRuntime|FATAL|WebView' | tail -20 || true
-      - name: 端末の記録を残す
+          SEED: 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
+      - name: 古い iOS を取ってくる
         if: always()
-        run: timeout 60 adb logcat -d > shots/logcat.txt || true
+        run: |
+          for v in 17.0.1 17.0 17.2 17.4 17.5 18.0 18.1 18.2; do
+            if xcodebuild -downloadPlatform iOS -buildVersion "$v" > "$RUNNER_TEMP/get.log" 2>&1; then echo "取れた：$v"; break; fi
+            echo "$v は取れない：$(tail -2 "$RUNNER_TEMP/get.log" | tr '\n' ' ')"
+          done
+          xcrun simctl list runtimes
+          df -h /
+      - name: 古い iOS の小さい iPhone で、触って確かめる
+        if: always()
+        working-directory: mobile
+        run: |
+          runtime=$(xcrun simctl list -j runtimes | python3 -c 'import json, sys; r = [x for x in json.load(sys.stdin)["runtimes"] if "iOS" in x["identifier"] and not x["version"].startswith("16.")]; r.sort(key=lambda x: [int(n) for n in x["version"].split(".")]); print(r[0]["identifier"])')
+          echo "$runtime"
+          xcrun simctl create '小さい iPhone' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime"
+          node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots/old --device '小さい iPhone'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: nowebview-${{ matrix.slug }}
-          path: shots
+          name: shots-old
+          path: |
+            shots
+            !shots/*/*.xcresult
           retention-days: 7
