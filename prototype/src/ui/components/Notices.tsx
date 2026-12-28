@@ -1,6 +1,7 @@
-// スマホの通知（スマホアプリだけ）：はじめの1回だけ、受け取るかを聞く札と、「家族と設定」の通知の欄。
+// 端末の通知（端末に入れるアプリだけ）：はじめの1回だけ、受け取るかを聞く札と、「家族と設定」の通知の欄。
+// 文は「スマホ」で書いておき、Mac のアプリでは forDevice が「Mac」にする。
 import { useEffect, useRef, useState } from 'react';
-import { device } from '../../device';
+import { device, forDevice, onMac } from '../../device';
 import { cls } from '../lib';
 import type { NoticePrefs } from '../notices';
 import { NOTICE_DEFAULTS, isNoticeTime } from '../notices';
@@ -20,6 +21,8 @@ export const NOTICE_TEXT = {
   /** 時刻どおりに知らせる許しがない Android：毎日の通知は、ほかの用事とまとめて出されるので、遅れることがある。 */
   late: '通知が遅れるときは、スマホの設定で「アラームとリマインダー」を許可してください。',
   note: 'このスマホの中だけで知らせます。アプリを2週間開かないと、通知は止まります。',
+  /** Mac は、閉じているあいだは動かない。 */
+  noteMac: 'この Mac の中だけで、Mac を開いているあいだに知らせます。アプリを2週間開かないと、通知は止まります。',
 } as const;
 
 /** はじめの1回だけ出す札。押すまで出しておく（ほかの操作は止めない）。 */
@@ -29,7 +32,7 @@ export function NoticeCard({ inert = false, onAccept, onDecline }: { inert?: boo
   return (
     <section className="update-banner notice-card" aria-label="通知の案内" inert={inert}>
       <Art name="bell" size={44} />
-      <p className="update-text">{NOTICE_CARD_TEXT}</p>
+      <p className="update-text">{forDevice(NOTICE_CARD_TEXT)}</p>
       <div className="update-actions">
         <button type="button" className="btn btn--small" aria-disabled={asking ? 'true' : undefined} onClick={() => !asking && onDecline()}>
           いらない
@@ -70,9 +73,9 @@ export function NoticeSettings({ tools, paid, onDenied }: { tools: NoticeTools; 
       </BlockTitle>
       {tools.permission === 'denied' ? (
         <div className="notice-help" role="note">
-          <p>{NOTICE_TEXT.denied}</p>
+          <p>{forDevice(NOTICE_TEXT.denied)}</p>
           <button type="button" className="btn btn--small" onClick={tools.openSettings}>
-            スマホの設定を開く
+            {forDevice('スマホの設定を開く')}
           </button>
         </div>
       ) : null}
@@ -103,7 +106,7 @@ export function NoticeSettings({ tools, paid, onDenied }: { tools: NoticeTools; 
           </button>
         </div>
       ) : null}
-      <p className="field-note">{NOTICE_TEXT.note}</p>
+      <p className="field-note">{onMac() ? NOTICE_TEXT.noteMac : NOTICE_TEXT.note}</p>
     </section>
   );
 }

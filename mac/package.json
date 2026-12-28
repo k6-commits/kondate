@@ -1,0 +1,30 @@
+{
+  "name": "kimetoku-mac",
+  "private": true,
+  "version": "1.0.0",
+  "description": "きめとくの Mac アプリ。画面と計算は ../prototype のものを、そのまま使う",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build": "vite build --mode native && node scripts/check-dist.mjs",
+    "check": "npm run typecheck && npm test && npm run build",
+    "app": "npm run build && bash scripts/build-app.sh"
+  },
+  "dependencies": {
+    "@fontsource/biz-udpgothic": "5.3.1",
+    "@fontsource/zen-maru-gothic": "5.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  }
+}

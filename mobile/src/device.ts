@@ -36,7 +36,7 @@ function isCancel(e: unknown): boolean {
   return typeof e === 'object' && e !== null && /cancel/i.test(String((e as { message?: unknown }).message));
 }
 
-export function createDevice(platform: Device['platform'], version: string, mirror: Device['mirror']): Device {
+export function createDevice(platform: Exclude<Device['platform'], 'mac'>, version: string, mirror: Device['mirror']): Device {
   return {
     platform,
     version,

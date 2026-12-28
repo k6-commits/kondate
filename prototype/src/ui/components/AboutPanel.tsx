@@ -1,6 +1,6 @@
 // 案内パネル「このプロトタイプについて」（本番の版は「きめとくについて」）。PC では左に、スマホでは「?」で開く。
 import { useEffect, useRef } from 'react';
-import { device } from '../../device';
+import { device, onMac } from '../../device';
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, READ_AI_PRIVACY_TEXT, RULES_ONLY_TEXT } from '../ai';
@@ -90,6 +90,8 @@ export const ABOUT_TEXT = {
   scope: {
     web: 'LINE のグループで使う想定のトーク画面（試作）と、今週の献立・買い物リスト・家族と設定の画面を、ブラウザだけで再現しています。はじめは、デモの家族（大人2人、小学生1人、幼児1人。小学生の子が卵アレルギー）で動きます。',
     pwa: '予定や特売はトークに書いてください。今週の献立・買い物リスト・家族と設定は、下のメニューから開けます。',
+    /** Mac のアプリ（広い窓では、メニューが左に出る）。 */
+    mac: '予定や特売はトークに書いてください。今週の献立・買い物リスト・家族と設定は、絵のメニューから開けます。',
   },
   /** 使い方の見出し。 */
   tryTitle: { web: '試してほしいこと', pwa: '使い方の例' },
@@ -127,7 +129,7 @@ export function AboutPanel({
 }) {
   const live = isLive(target);
   const version = live ? 'pwa' : 'web';
-  /** スマホアプリだけ：アプリの版の番号を出す（困ったときに、どの版かわかるように）。 */
+  /** 端末に入れるアプリだけ：アプリの版の番号を出す（困ったときに、どの版かわかるように）。 */
   const app = device();
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -149,7 +151,7 @@ export function AboutPanel({
       </div>
       <img className="about-hero" src={artUrl('hero')} alt="" width={1120} height={623} draggable={false} />
       <p>{ABOUT_TEXT.lead[version]}</p>
-      <p>{ABOUT_TEXT.scope[version]}</p>
+      <p>{ABOUT_TEXT.scope[onMac() ? 'mac' : version]}</p>
 
       <h3 className="about-sub">{ABOUT_TEXT.tryTitle[version]}</h3>
       <ul className="try-list">

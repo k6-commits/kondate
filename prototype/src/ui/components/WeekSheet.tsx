@@ -56,6 +56,7 @@ export function WeekSheet({
   catalog,
   weekStart,
   day = null,
+  jump,
   onWeekChange,
   onAction,
   onCook,
@@ -70,6 +71,8 @@ export function WeekSheet({
   weekStart: ISODate | null;
   /** はじめに見せる日（トークの上の帯から開いたとき）。なければ、いちばん上から見せる。 */
   day?: ISODate | null;
+  /** 開いたままで、その日へ送り直すときに変える数（Mac のアプリの広い窓。トークの横に、いつも出しているので）。 */
+  jump?: number;
   onWeekChange: (weekStart: ISODate) => void;
   onAction: (action: Action) => void;
   /** その日の作り方（料理モード）を開く。 */
@@ -108,10 +111,10 @@ export function WeekSheet({
   const title = `${when}の献立`;
   const fridge = fridgeDays(state);
 
-  // 開いたときだけ（日を変えた・作ったを押したあとには動かさない）。
+  // 開いたときと、開いたままその日を選び直したときだけ（日を変えた・作ったを押したあとには動かさない）。
   useEffect(() => {
     if (day) showDay(day, true);
-  }, []);
+  }, [jump]);
 
   return (
     <Sheet id="week" title={title} onBack={onBack}>

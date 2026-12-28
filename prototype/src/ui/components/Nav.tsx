@@ -7,6 +7,7 @@ export type NavScreen = 'talk' | 'week' | 'shopping' | 'household';
 
 export function Nav({
   current,
+  beside = false,
   busy,
   inert,
   onTalk,
@@ -17,6 +18,8 @@ export function Nav({
 }: {
   /** 今の画面（印を付ける）。メニューにない画面（世界の料理・料理パスポート）では null。 */
   current: NavScreen | null;
+  /** トークを横に並べて、いつも出しているか（Mac のアプリの広い窓）。そのときは、［トーク］はいらない。 */
+  beside?: boolean;
   /** AI の読み取り中。トークに書き込む［今日のごはん］は押せない。 */
   busy: boolean;
   /** 案内を重ねて開いているあいだは、外へフォーカスが出ないようにする。 */
@@ -37,7 +40,7 @@ export function Nav({
   ];
   return (
     <nav className="menu" aria-label="メニュー" inert={inert}>
-      {tiles.map((t) => (
+      {(beside ? tiles.filter((t) => t.screen !== 'talk') : tiles).map((t) => (
         <button
           key={t.art}
           type="button"

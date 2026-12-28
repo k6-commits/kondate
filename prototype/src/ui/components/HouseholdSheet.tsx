@@ -26,7 +26,7 @@ import {
   withDinnerWeekdays,
 } from '../../engine';
 import { BACK_LEVEL, useDeviceBack } from '../../device/back';
-import { canShareText, clipboard, shareText } from '../../device';
+import { canShareText, clipboard, forDevice, sendLabel, shareText } from '../../device';
 import type { AppTarget } from '../../pwa';
 import type { AiMode, AiStatus } from '../ai';
 import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, READ_AI_PRIVACY_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
@@ -97,7 +97,7 @@ export const CLOCK_MODES: { id: ClockMode; label: string; note: string }[] = [
 
 /**
  * データの欄などの文のうち、本番の版（ホーム画面に置く版と、スマホアプリ。pwa）で言い方を変えるもの（ブラウザ・ページの
- * 言い方を、この端末・このアプリの言い方にする）。native は、スマホアプリだけの言い方。
+ * 言い方を、この端末・このアプリの言い方にする）。native は、端末に入れるアプリだけの言い方（Mac では forDevice が「Mac」にする）。
  */
 export const DATA_TEXT = {
   stored: {
@@ -924,7 +924,7 @@ function TrialRecord({
       <p className="setting-name" id="trial-title">
         試用の記録
       </p>
-      <p className="field-note">{canShare ? TRIAL_NOTE.share : TRIAL_NOTE.copy}</p>
+      <p className="field-note">{canShare ? TRIAL_NOTE.share.replace('LINE などで送る', sendLabel()) : TRIAL_NOTE.copy}</p>
       <label className="toggle-row" htmlFor="trial-texts">
         <input id="trial-texts" type="checkbox" checked={includeTexts} onChange={(e) => setIncludeTexts(e.target.checked)} />
         <span className="toggle-text">読み取れなかった書き込みの文も入れる（読み取りの改善に使います）</span>
@@ -938,7 +938,7 @@ function TrialRecord({
         <div className="row-actions">
           <button type="button" className="btn btn--small" onClick={() => shareText(SHARE_TITLE, text, () => onToast(SHARE_FAILED_TOAST))}>
             <Icon name="share" size={16} />
-            LINE などで送る
+            {sendLabel()}
           </button>
           {copyButton}
         </div>
@@ -1009,7 +1009,7 @@ function DataTools({
         データ
       </BlockTitle>
       {saveFailed ? (
-        <p className="field-note">{DATA_TEXT.saveFailed[target]}</p>
+        <p className="field-note">{forDevice(DATA_TEXT.saveFailed[target])}</p>
       ) : (
         <p className="field-note">{DATA_TEXT.stored[version]}</p>
       )}

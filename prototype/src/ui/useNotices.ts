@@ -1,4 +1,4 @@
-// スマホの通知（スマホアプリだけ）を、端末に頼む：受け取ってよいかを聞く・予約する・取り消す・押されたら開く。
+// 端末の通知（端末に入れるアプリだけ）を、端末に頼む：受け取ってよいかを聞く・予約する・取り消す・押されたら開く。
 // いつ・どんな文で出すかは notices.ts。ブラウザで動く版では、何もしない（available が false）。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppState, Catalog } from '../engine';

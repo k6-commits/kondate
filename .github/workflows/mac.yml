@@ -1,0 +1,78 @@
+# Mac アプリ（mac/）を組み立てる。mac/ を変えて push したときに、画面のテストと組み立て。
+# 手で動かしたとき（Actions → Mac アプリ → Run workflow）は、組み立てたアプリを開いて、人と同じように触って確かめるところも。
+# できたアプリ（kimetoku-mac-app.zip）と写真は、実行の画面のいちばん下の Artifacts に残る。鍵や秘密は使わない（Apple の開発者の署名はしない）。
+# GitHub の Mac が15分のうちに空かないと、始まらないまま取り消される（あとで、もう一度動かす）。
+name: Mac アプリ
+
+on:
+  push:
+    paths:
+      - mac/**
+      - .github/workflows/mac.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 道具をそろえる
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          sw_vers
+          xcrun swiftc --version
+          # この Mac のいつもの Node は古いので、置いてある 24 を使う。
+          node=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/arm64/bin | tail -1)
+          echo "$node" >> "$GITHUB_PATH"
+          PATH="$node:$PATH"
+          npm ci --prefix prototype --no-audit --no-fund
+          npm ci --prefix mac --no-audit --no-fund
+      - name: 画面のテスト
+        working-directory: mac
+        run: npm run typecheck && npx vitest run --passWithNoTests
+      - name: 組み立てる
+        id: build
+        continue-on-error: true
+        working-directory: mac
+        run: |
+          npm run app
+          ditto -ck --keepParent out/きめとく.app "$RUNNER_TEMP/kimetoku-mac-app.zip"
+      - name: 開いて、触って確かめる
+        if: github.event_name == 'workflow_dispatch' && steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          sudo systemsetup -settimezone Asia/Tokyo || true
+          sudo mdutil -a -i off > /dev/null || true # ファイル検索の索引づくりが、Mac を取り合うので止める
+          # 使う人の Mac と同じ、日本語にする。
+          defaults write -g AppleLanguages -array ja
+          defaults write -g AppleLocale ja_JP
+          killall NotificationCenter Dock Finder SystemUIServer || true
+          mkdir -p shots
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" > shots/allowed.txt 2>&1 || true
+          cp -R "mac/out/きめとく.app" "$HOME/Desktop/"
+          sleep 3
+          bash mac/checks/walk.sh "$HOME/Desktop/きめとく.app" shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.build.outcome == 'success'
+        with:
+          name: kimetoku-mac-app
+          path: ${{ runner.temp }}/kimetoku-mac-app.zip
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          name: shots-mac
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14

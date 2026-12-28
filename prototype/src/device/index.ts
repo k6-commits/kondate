@@ -1,9 +1,10 @@
-// 端末の機能への窓口。スマホアプリ（mobile/。Android と iPhone）だけが、起動のときに setDevice で端末の機能を渡す。
+// 端末の機能への窓口。端末に入れるアプリ（mobile/ のスマホアプリと、mac/ の Mac アプリ）だけが、起動のときに setDevice で端末の機能を渡す。
 //
 // ブラウザで動く版（claude.ai の Artifact・ホーム画面に置く版・開発用）では device() が null のままで、画面は、いつもどおり
 // ブラウザの機能（navigator.share・クリップボード・wakeLock・fetch）を使う。
 //
-// ここは Capacitor（スマホアプリの土台）を知らない。Capacitor の部品を使うのは mobile/ だけで、画面（src/ui）はここだけを見る。
+// ここは、アプリの土台（スマホは Capacitor、Mac は Swift で書いた小さな窓）を知らない。土台を使うのは mobile/ と mac/ だけで、画面（src/ui）は
+// ここだけを見る。
 
 /** 共有の結果。shared：相手のアプリに渡した／cancelled：送らずに閉じた／failed：共有の画面を出せなかった。 */
 export type ShareResult = 'shared' | 'cancelled' | 'failed';
@@ -21,7 +22,7 @@ export interface DeviceRequest {
   timeoutMs: number;
 }
 
-/** 端末の通知を、出してよいか。prompt：まだ聞いていない（聞ける）／denied：断られた（スマホの設定で変える）。 */
+/** 端末の通知を、出してよいか。prompt：まだ聞いていない（聞ける）／denied：断られた（端末の設定で変える）。 */
 export type NoticePermission = 'granted' | 'prompt' | 'denied';
 
 /** daily：今日の夕食・買い物の日。timer：料理のタイマー（できるだけ時刻どおりに、音を出して）。 */
@@ -52,20 +53,20 @@ export interface DeviceNotice {
   target: NoticeTarget;
 }
 
-/** 端末の通知。どれも、このスマホの中だけで出す（サーバーは使わない）。 */
+/** 端末の通知。どれも、この端末の中だけで出す（サーバーは使わない）。 */
 export interface DeviceNotices {
   permission(): Promise<NoticePermission>;
-  /** 出してよいかを、スマホの確認の画面で聞く（断られたあとは、画面は出ずに denied が返るだけ）。 */
+  /** 出してよいかを、端末の確認の画面で聞く（断られたあとは、画面は出ずに denied が返るだけ）。 */
   ask(): Promise<NoticePermission>;
   /** その種類の予約を、list の物だけにする（ほかの予約は取り消す）。もう出ている通知は、そのまま。 */
   replace(kind: NoticeKind, list: readonly DeviceNotice[]): Promise<void>;
   /** もう出ている、その種類の通知を片づける。 */
   clear(kind: NoticeKind): Promise<void>;
-  /** 時刻どおりに知らせてよいか（Android だけの決まり。iPhone はいつも true）。 */
+  /** 時刻どおりに知らせてよいか（Android だけの決まり。iPhone と Mac は、いつも true）。 */
   exact(): Promise<boolean>;
   /** 時刻どおりに知らせるための、スマホの設定の画面を開く（Android だけ）。 */
   askExact(): Promise<void>;
-  /** スマホの設定の、このアプリの通知の画面を開く（断ったあとで、出せるようにする所）。 */
+  /** 端末の設定の、このアプリの通知の画面を開く（断ったあとで、出せるようにする所）。 */
   openSettings(): Promise<void>;
   /** 通知を押したとき（押してアプリが開いたときも）に呼ぶ。返した関数で、やめる。 */
   onTap(handle: (target: NoticeTarget) => void): () => void;
@@ -82,9 +83,9 @@ export function readNoticeTarget(v: unknown): NoticeTarget | null {
   return null;
 }
 
-/** スマホアプリだけが持つ、端末の機能。 */
+/** 端末に入れるアプリだけが持つ、端末の機能。 */
 export interface Device {
-  platform: 'android' | 'ios';
+  platform: 'android' | 'ios' | 'mac';
   /** アプリの版（「きめとくについて」に出す）。 */
   version: string;
   /**
@@ -106,17 +107,35 @@ export interface Device {
 
 let current: Device | null = null;
 
-/** 端末の機能を渡す（スマホアプリが、画面を出す前に1回だけ呼ぶ。テストでは null で元に戻す）。 */
+/** 端末の機能を渡す（アプリが、画面を出す前に1回だけ呼ぶ。テストでは null で元に戻す）。 */
 export function setDevice(next: Device | null): void {
   current = next;
 }
 
-/** 端末の機能。スマホアプリでなければ null。 */
+/** 端末の機能。端末に入れるアプリでなければ null。 */
 export function device(): Device | null {
   return current;
 }
 
-/** クリップボードに書く口（使えなければ undefined）。スマホアプリでは、端末の機能で書く。 */
+/** Mac のアプリか（広い窓では、画面を横に並べる）。 */
+export function onMac(): boolean {
+  return current?.platform === 'mac';
+}
+
+/**
+ * 画面の文の中の「スマホ」を、いま動いている端末の呼び方にする（文は「スマホ」で書いておく）。
+ * Mac のアプリ：「スマホの設定で」→「Mac の設定で」、「このスマホの中だけで」→「この Mac の中だけで」。
+ */
+export function forDevice(text: string): string {
+  return onMac() ? text.replace(/([\p{L}ー])?スマホ/gu, (_, before?: string) => (before ? `${before} Mac ` : 'Mac ')) : text;
+}
+
+/** 共有の画面を出すボタンの名前。Mac の共有の画面には LINE が並ばないので（メールやメモが並ぶ）、そう言わない。 */
+export function sendLabel(): string {
+  return onMac() ? 'メールなどで送る' : 'LINE などで送る';
+}
+
+/** クリップボードに書く口（使えなければ undefined）。端末に入れるアプリでは、端末の機能で書く。 */
 export function clipboard(): { writeText: (text: string) => Promise<void> } | undefined {
   const d = current;
   if (d) return { writeText: (text) => d.copy(text) };

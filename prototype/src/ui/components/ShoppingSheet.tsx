@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Action, AppState, Catalog, ISODate, ShoppingList } from '../../engine';
 import { AISLE_LABEL, AISLE_ORDER, WEEKDAY_JA, addDays, formatJa, listCost, renderCardText, weekdayOf, yenText } from '../../engine';
-import { clipboard, device, shareText } from '../../device';
+import { clipboard, device, sendLabel, shareText } from '../../device';
 import { ingredientArt } from '../art';
 import { cls, leftCount, quantityOf } from '../lib';
 import { Art } from './Art';
@@ -133,12 +133,12 @@ export function ShoppingSheet({
             <BuyProgress state={state} list={current} />
             <div className="buy-foot">
               {current.items.length > 0 ? <ListCost list={current} catalog={catalog} /> : null}
-              {/* スマホアプリ：買い物を頼む人に、そのまま送れる。 */}
+              {/* 端末に入れるアプリ：買い物を頼む人に、そのまま送れる。 */}
               {device() ? (
                 <div className="buy-send">
                   <button type="button" className="btn btn--small" onClick={send}>
                     <Icon name="share" size={18} />
-                    LINE などで送る
+                    {sendLabel()}
                   </button>
                   {copyButton}
                 </div>

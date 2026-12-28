@@ -4,7 +4,8 @@
 // 本番の版（isLive。ホーム画面に置く版 'pwa' と、スマホアプリ 'native'）：デモ（デモの家族・［翌日へ進む］・上の帯のプランの
 // 切り替え・「ためしに」の例）はなく、日付はいつも本物の日付で進める。はじめての起動では、はじめの画面を出す。
 // 新しい版の知らせ・ホーム画面への追加・「データを残す」の依頼は、ホーム画面に置く版だけ（PWA のことは src/pwa からだけ使う）。
-// 端末の機能（戻るボタン・共有・保存の控え）は、スマホアプリだけ（src/device からだけ使う）。
+// 端末の機能（戻るボタン・共有・保存の控え）は、端末に入れるアプリだけ（src/device からだけ使う）。
+// Mac のアプリの広い窓では、トークを左に、ほかの画面を右に並べる（split。見た目は mac.css）。
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import type {
@@ -37,6 +38,7 @@ import {
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { BACK_LEVEL, useDeviceBack } from '../device/back';
 import type { NoticeTarget } from '../device';
+import { forDevice, onMac } from '../device';
 import type { AppTarget } from '../pwa';
 import {
   APP_TARGET,
@@ -154,7 +156,7 @@ export const SAVE_FAILED_TOAST_PWA = 'この端末に保存できません。ア
 export const NOTICE_ACCEPTED_TOAST = '通知で知らせます。時刻は［家族と設定］で変えられます。';
 export const NOTICE_DECLINED_TOAST = '通知は、［家族と設定］でいつでも入れられます。';
 
-/** 案内を左に常に出す広い画面（styles.css の @media (min-width: 900px) と同じ幅）。 */
+/** 広い画面（styles.css の @media (min-width: 900px) と同じ幅）。案内を左に常に出す。Mac のアプリでは、案内の代わりに、画面を横に並べる。 */
 export const WIDE_QUERY = '(min-width: 900px)';
 
 function wideMedia(): MediaQueryList | null {
@@ -469,6 +471,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const [weekParam, setWeekParam] = useState<ISODate | null>(null);
   /** 今週の献立を開いたときに、はじめに見せる日（トークの上の帯から開いたとき）。 */
   const [weekDay, setWeekDay] = useState<ISODate | null>(null);
+  /** その日を見せるように頼んだ回数（並べているときは、今週の献立を開いたまま、ほかの日へ送る）。 */
+  const [weekJump, setWeekJump] = useState(0);
   const [shoppingParam, setShoppingParam] = useState<ISODate | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -496,8 +500,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const aboutReturn = useRef<HTMLElement | null>(null);
   const cookReturn = useRef<HTMLElement | null>(null);
 
-  // 広い画面では案内が左に出ているので、重ねて開く案内は出さない（開いたまま幅が広がったら閉じる）。
-  const wide = useWide();
+  const broad = useWide();
+  const mac = onMac();
+  // 広い画面では案内が左に出ているので、重ねて開く案内は出さない（開いたまま幅が広がったら閉じる）。Mac のアプリでは、いつも重ねて開く。
+  const wide = broad && !mac;
   const aboutVisible = aboutOpen && !wide;
   useEffect(() => {
     if (!wide) return;
@@ -849,16 +855,21 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   /** 料理モードを開いているか（アプリの上に重なる）。base は、その下（ふだんは今）の画面。 */
   const cooking = route === 'cook' && !welcome;
   const base: Route = route === 'cook' ? (under === 'start' ? 'talk' : under) : route;
-  const sheetOpen = isSheet(base);
+  /** 画面を横に並べるか（Mac のアプリの広い窓）：トークは左に、ほかの画面は右に、どちらもいつも出しておく。 */
+  const split = broad && mac && !welcome && route !== 'start';
+  /** トークのほかに出す画面。並べているときは、何も開いていなければ今週の献立。 */
+  const side: Route = split && base === 'talk' ? 'week' : base;
+  /** トークの上に、ほかの画面が重なっているか（並べているときは、重ならない）。 */
+  const sheetOpen = isSheet(base) && !split;
 
   // トークでは、知らせを上の帯（今日の夕食）のすぐ下に出す。下に出すと、いま押してほしい返事のボタンに重なるため。
   useLayoutEffect(() => {
     const region = toastRegion.current;
     const frame = region?.parentElement;
     if (!region || !frame) return;
-    const log = sheetOpen ? null : frame.querySelector('.log');
+    const log = sheetOpen || split ? null : frame.querySelector('.log');
     region.style.top = log ? `${log.getBoundingClientRect().top - frame.getBoundingClientRect().top + 10}px` : '';
-  }, [toast, sheetOpen]);
+  }, [toast, sheetOpen, split]);
 
   // シートや案内を閉じたら、開いたときのボタンにフォーカスを戻す（キーボードで続けて操作できるように）。
   const prevSheetOpen = useRef(sheetOpen);
@@ -923,7 +934,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const closeTop = (): boolean => {
     if (aboutVisible) setAboutOpen(false);
     else if (isOver(route)) goBack();
-    else if (sheetOpen) navigate('talk');
+    else if (isSheet(base)) navigate('talk');
     else return false;
     return true;
   };
@@ -1197,6 +1208,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   const openWeek = (ws: ISODate | null, day: ISODate | null = null) => {
     setWeekParam(ws);
     setWeekDay(day);
+    setWeekJump((n) => n + 1);
     navigate('week');
   };
   const openShopping = (date: ISODate | null) => {
@@ -1287,7 +1299,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
   };
 
   /** 通知を受け取るかを聞く札を出すか（家族を設定したあと、トークで、決めるまで）。 */
-  const askNotices = notices.available && notices.permission !== null && !notices.prefs && !welcome && base === 'talk';
+  const askNotices = notices.available && notices.permission !== null && !notices.prefs && !welcome && (base === 'talk' || split);
   /** 札を閉じると、押したボタンは消える。フォーカスを BODY に落とさず、今の画面の始まりへ移す。 */
   const noticeFocus = useRef(false);
   useEffect(() => {
@@ -1349,10 +1361,12 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     : 'none';
 
   return (
-    <div className={cls('shell', live && 'shell--pwa')}>
-      <aside className="about-col" aria-labelledby="about-title">
-        <AboutPanel aiStatus={aiStatus} aiMode={aiMode} clock={clock} target={target} onStartOver={() => navigate('start')} />
-      </aside>
+    <div className={cls('shell', live && 'shell--pwa', mac && 'shell--mac')} data-split={split ? 'on' : undefined}>
+      {mac ? null : (
+        <aside className="about-col" aria-labelledby="about-title">
+          <AboutPanel aiStatus={aiStatus} aiMode={aiMode} clock={clock} target={target} onStartOver={() => navigate('start')} />
+        </aside>
+      )}
       <main className="phone" aria-label={live ? 'きめとく' : 'きめとく（試作）'}>
         {pwa ? (
           <UpdateBanner
@@ -1420,7 +1434,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
               onPlanChange={setPlan}
               onHelp={openAbout}
             />
-            <div className="app" data-screen={sheetOpen ? base : 'talk'} data-timers={timersBar ? 'on' : undefined} inert={cooking}>
+            <div className="app" data-screen={side} data-timers={timersBar ? 'on' : undefined} inert={cooking}>
               <div className="screens">
                 <div className="talk-layer" inert={sheetOpen || aboutVisible}>
                   <Talk
@@ -1446,12 +1460,13 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                 </div>
                 {/* 案内を重ねて開いているあいだは、シートにもフォーカスが出ないようにする（display: contents の入れ物）。 */}
                 <div className="sheet-layer" inert={aboutVisible}>
-                  {base === 'week' ? (
+                  {side === 'week' ? (
                     <WeekSheet
                       state={state}
                       catalog={catalog}
                       weekStart={weekParam}
                       day={weekDay}
+                      jump={weekJump}
                       onWeekChange={setWeekParam}
                       onAction={(a) => runAction(a, { toast: true })}
                       onCook={(date) => startCook({ date, dishId: null })}
@@ -1530,7 +1545,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       target={target}
                       saveFailed={saveFailed}
                       notices={notices.available ? notices : undefined}
-                      onNoticeDenied={() => showToast(NOTICE_DENIED_TOAST)}
+                      onNoticeDenied={() => showToast(forDevice(NOTICE_DENIED_TOAST))}
                       onClockChange={changeClock}
                       onAiModeChange={(mode) => {
                         setAiMode(mode);
@@ -1551,7 +1566,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                 <CookTimers className="timers--bar" timers={cook.timers} onOpen={openTimer} onStop={(t) => setCook((c) => c && stopTimer(c, t))} />
               ) : null}
               <Nav
-                current={isOver(base) || base === 'start' ? null : (base satisfies NavScreen)}
+                current={isOver(side) || side === 'start' ? null : (side satisfies NavScreen)}
+                beside={split}
                 busy={busy}
                 inert={aboutVisible}
                 onTalk={() => navigate('talk')}

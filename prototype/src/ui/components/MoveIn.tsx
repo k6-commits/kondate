@@ -1,7 +1,8 @@
-// ホーム画面の「きめとく」を先に使っていた人が、家族と記録をスマホアプリへ移す所（はじめの画面の中。スマホアプリだけ）。
+// ほかの所（ホーム画面・スマホ）の「きめとく」を先に使っていた人が、家族と記録を移す所（はじめの画面の中。端末に入れるアプリだけ）。
 // 前の版で書き出した文（家族と設定 → データ）を、ここに貼り付けてもらう。ふだんは1行だけ出し、押したら開く。
 import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../engine';
+import { onMac } from '../../device';
 import { BACK_LEVEL, useDeviceBack } from '../../device/back';
 import { parseImportedState } from '../storage';
 import { Icon } from './Icon';
@@ -13,6 +14,9 @@ export const MOVE_IN_TEXT = {
   step2: 'このアプリに戻り、下の欄に貼り付けて［移す］を押します。',
   placeholder: 'コピーした文を貼り付けてください',
   empty: 'コピーした文を、欄に貼り付けてください。',
+  /** Mac のアプリ：移す元は、スマホか、ブラウザの「きめとく」。 */
+  openMac: 'スマホなどの「きめとく」から記録を移す',
+  sendMac: 'スマホから移すときは、コピーした文をメールなどで自分に送り、Mac でコピーします。',
 } as const;
 
 export function MoveIn({ onMove }: { /** 移す。移せなければ、わけを返す（その場で出す。貼り付けた文は消さない）。 */ onMove: (state: AppState) => string | null }) {
@@ -51,7 +55,7 @@ export function MoveIn({ onMove }: { /** 移す。移せなければ、わけを
   if (!open) {
     return (
       <button type="button" className="text-btn move-open" ref={openRef} onClick={() => setOpen(true)}>
-        {MOVE_IN_TEXT.open}
+        {onMac() ? MOVE_IN_TEXT.openMac : MOVE_IN_TEXT.open}
         <Icon name="next" size={16} />
       </button>
     );
@@ -63,6 +67,7 @@ export function MoveIn({ onMove }: { /** 移す。移せなければ、わけを
       </h2>
       <ol className="install-steps">
         <li>{MOVE_IN_TEXT.step1}</li>
+        {onMac() ? <li>{MOVE_IN_TEXT.sendMac}</li> : null}
         <li>{MOVE_IN_TEXT.step2}</li>
       </ol>
       <label className="sr-only" htmlFor="move-text">
