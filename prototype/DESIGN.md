@@ -27,6 +27,7 @@
 - **ホーム画面に置く版（PWA）**：同じ画面を Netlify で配り、試用の家族がスマホのホーム画面に置いて毎日開く（8章）。サーバーは使わない（書き込みは、主催者が Netlify に鍵を入れたときだけ、同じサイトの関数 `/api/parse` で AI にも読ませる。「今週のおすすめ」は `/api/osusume`。入れなければルールと計算だけで動く）。
 
 - **スマホアプリ（Android・iPhone）**：同じ画面とエンジンをアプリに入れた版。通知・控え・［戻る］・共有など、スマホの機能だけを足す（9章）。
+- **Mac アプリ**：同じ画面とエンジンを、小さな窓（Swift）に入れた版。広い窓では、トークとほかの画面を並べて出す（10章）。
 
 **作らないもの**：本物の課金、写真からの在庫登録、特売データ連携、栄養の数値。
 
@@ -50,7 +51,7 @@ prototype/
     art/        食べものの絵（3D で作って撮った、背景の透明な WebP）。どの食材・料理にどの絵を出すかは art.ts（4章の「食べものの絵」）
   src/report/   1週間の試用の集計ページ（report.html。主催者用。7章）
   src/pwa/      ホーム画面に置く版（PWA）の窓口（index.ts が契約、updates.ts がサービスワーカーの登録と新しい版。8章）
-  src/device/   スマホアプリの端末の機能への窓口（index.ts が契約、back.ts が［戻る］、mirror.ts が控え。9章）
+  src/device/   端末に入れるアプリ（スマホ・Mac）の、端末の機能への窓口（index.ts が契約、back.ts が［戻る］、mirror.ts が控え。9章・10章）
   public-pwa/   PWA の版だけに入れるファイル（icons/：元の絵 icon.svg と PNG）
   server/       Hono のサーバー（LINE webhook、LLM での解釈、JSON ファイルの保存）と、AI の口の中身（parse-api.ts・osusume-api.ts）
   netlify/functions/  ホーム画面の版の AI の口（parse.ts：/api/parse、osusume.ts：/api/osusume。中身は server/。5章）
@@ -59,7 +60,8 @@ prototype/
   vite.config.ts / vite.pwa.ts   ビルドの設定（mode：既定・single・report・pwa。vite.pwa.ts は pwa のときだけ読む）
 netlify.toml                     PWA を Netlify で公開する設定（リポジトリの直下。ビルドの命令・公開するフォルダ・ヘッダー。8章）
 mobile/                          スマホアプリ（リポジトリの直下。src/ の画面を読み、Android と iPhone のアプリにする。9章）
-.github/workflows/               スマホアプリを組み立てて、エミュレーター（mobile-android.yml）とシミュレーター（mobile-ios.yml）で確かめる
+mac/                             Mac アプリ（リポジトリの直下。src/ の画面を読み、Swift の窓に入れる。10章）
+.github/workflows/               アプリを組み立てて、エミュレーター（mobile-android.yml）・シミュレーター（mobile-ios.yml）・Mac（mac.yml）で確かめる
 ```
 
 - テストは Vitest。エンジンのテストは、マスタに頼らない小さなフィクスチャで書く（マスタの検査は src/data のテスト）。
@@ -573,3 +575,18 @@ mobile/                          スマホアプリ（リポジトリの直下�
 - **書体**：BIZ UDPゴシックと Zen 丸ゴシックを、アプリに入れる（電波がなくても同じ字）。起動の絵は、画面が描けて書体がそろうまで出しておく（最長4秒）。
 - **古い端末**：Android 8 から、iPhone は iOS 16.4 から。Android の画面を出す部品（WebView）が 105 より古いときは、更新のしかたのページを出す（:has() と @container が使えないため）。このページには Capacitor の部品が入らないので、起動の絵を消す頼みは、ページからアプリへじかに送る。WebView がまったくないときは、文だけの案内を出す（res/layout/no_webview.xml。Capacitor の物は字が大きすぎて、端まで詰まるので、置き換えた）。
 - **確かめ方**：Vitest（mobile/src の31個と、src/device・ui/native・ui/notices）、アプリに入れる画面の検査（check-dist.mjs：外から読む物がないこと）、GitHub のエミュレーターとシミュレーターで触る確認（scripts/android-check.mjs・ios-check.mjs。手で動かす。push のたびに動くのは、組み立てとテストだけ）。
+
+## 10. Mac アプリ
+
+`mac/` も、`src/` の画面とエンジンをそのまま読む。土台は、Swift で書いた小さな窓（AppKit と WKWebView だけ。ほかの部品は使わない）。使い方・入れ方・確かめ方は [../mac/README.md](../mac/README.md)。
+
+- **版（target）と窓口**：APP_TARGET は、スマホアプリと同じ 'native'。src/device の窓口も同じで、`device().platform` が 'mac' になる。画面が Mac かどうかを見るのは `onMac()` だけ。
+- **並べ方（ui/mac.css。mac だけが読む）**：窓が 900px より広いとき（App の split）は、左から、メニュー・トーク・ほかの画面を並べる。トークはいつも見えていて、右の画面だけが切り替わる（トークを選んでいるときは、右に今週の献立）。狭い窓では、スマホと同じ1列。窓の題の帯は、画面のいちばん上の帯が兼ねる（つかむと窓が動き、2回押すと Mac の設定のとおりに広がる）。
+- **言い方**：画面の文は「スマホ」で書いておき、`forDevice` が「Mac」に直す。共有のボタンは「メールなどで送る」（Mac の共有の画面には LINE が並ばない）。
+- **窓と画面の話し方（mac/src/bridge.ts と app/Bridge.swift）**：画面は `kimetoku://app/` という場所で開く（ファイルのまま開くと、画面の部品の読み込みと、記録の保存ができない）。この場所からは、AI の口への fetch・クリップボード・共有が使えないので、窓のほうに頼む。窓が聞くのは、アプリの中の画面からの、決まった頼みごとだけ。通信の相手も `kimetoku.netlify.app` だけ。外へのリンクは、いつものブラウザで開く。
+- **控え**：スマホアプリと同じ仕組み（mirror.ts）で、Mac の設定の置き場（UserDefaults）に置く。
+- **通知**：時刻と文は、スマホアプリと同じ計算（ui/notices.ts）。Mac の通知に予約する。
+- **閉じる・終わる**：窓を閉じても、アプリは終わらない（通知を押したときに、すぐ開ける）。終わるときは、窓をしまって画面に「裏に回った」と知らせ、ためている予約と控えを済ませてから終わる（長くても1.5秒）。新しい版を入れる係（install.sh）に閉じられるときも同じ。
+- **署名**：Apple の開発者の署名（年 US$99）はしていない。ブラウザで受け取ったアプリには「インターネットから取ってきた」印が付き、署名がないと、はじめて開くときに止められる。入れる係は、使う人が自分で動かしたときに、印を写さずにデスクトップに置く。配る相手が広がるときは、署名と公証がいる。
+- **スマホにも入れる係**：つないだ Android に APK を入れる道具（adb）は、使う決まりで配れないので、同意を聞いてから Google の所から取ってきて、終わったら消す。
+- **確かめ方**：Vitest（mac/src の14個と、src/ui/mac.test.tsx・src/device）、アプリに入れる画面の検査（check-dist.mjs）、GitHub の Mac で、使う人と同じ手順で入れて触る確認（mac/checks。手で動かす。push のたびに動くのは、組み立てとテストだけ）。

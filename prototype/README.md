@@ -5,7 +5,7 @@
 - 企画：[../docs/app-proposal.md](../docs/app-proposal.md)
 - 設計とエンジンのルール：[DESIGN.md](DESIGN.md)
 
-このプロトタイプは、企画の中核の体験を触って確かめるためのもの。本物の課金、写真からの在庫登録、特売データとの連携、栄養の数値は作っていない。Android と iPhone のアプリは、ここの画面をそのまま使って、[../mobile](../mobile/README.md) で組み立てる。
+このプロトタイプは、企画の中核の体験を触って確かめるためのもの。本物の課金、写真からの在庫登録、特売データとの連携、栄養の数値は作っていない。Android と iPhone のアプリは [../mobile](../mobile/README.md)、Mac のアプリは [../mac](../mac/README.md) で、ここの画面をそのまま使って組み立てる。
 
 ## 確かめたい体験（DESIGN.md 1章）
 
@@ -380,7 +380,7 @@ uv pip install --python ~/food3d-venv/bin/python bpy==5.3.1 numpy pillow    # Bl
 - `src/report/` のテスト：集計（続行の目安・北極星・家族ごとの数・同じ記録の重なり）と、集計ページ。
 - `src/pwa/*.test.ts`：PWA の窓口（'web' では何もしないこと、サービスワーカーの登録・新しい版の知らせと切り替え・インストールの確認・データを残す依頼。偽物のサービスワーカーで、失敗のときも）。
 - `src/ui/pwa.test.tsx`：PWA の版だけの画面（はじめの画面と追加の案内、新しい版の知らせ、ルールだけの説明、この端末・このアプリの言い方、［LINE などで送る］、初回設定の履歴）と、'web' が今までどおりであること。
-- スマホアプリだけの分：`src/ui/notices.test.ts`（通知をいつ・どんな文で出すか）、`src/ui/native.test.tsx`（通知の案内と設定・戻るボタン・記録の引っ越し・買い物リストを送る・保存できないとき）、`src/device/*.test.*`（端末の機能への窓口・［戻る］の順・控え）、`src/pwa/native-target.test.ts`（スマホアプリでは、ホーム画面の版の仕組みを使わないこと）。端末につなぐ所のテストは、`../mobile`。
+- スマホアプリだけの分：`src/ui/notices.test.ts`（通知をいつ・どんな文で出すか）、`src/ui/native.test.tsx`（通知の案内と設定・戻るボタン・記録の引っ越し・買い物リストを送る・保存できないとき）、`src/device/*.test.*`（端末の機能への窓口・［戻る］の順・控え）、`src/pwa/native-target.test.ts`（スマホアプリでは、ホーム画面の版の仕組みを使わないこと）。端末につなぐ所のテストは、`../mobile`。Mac アプリだけの分は `src/ui/mac.test.tsx`（画面の並べ方・言い方・窓の帯）と、`../mac`。
 - `npm run build:pwa` の最後の check-pwa.mjs：出来上がった dist-pwa/ の検査（テストではなくビルドの検査）。
 
 ## 制限と、今後の候補
@@ -437,5 +437,6 @@ uv pip install --python ~/food3d-venv/bin/python bpy==5.3.1 numpy pillow    # Bl
   - 朝ごはん・お弁当・お昼、自由に書いた定番、材料を変えた定番には、作り方がない。LINE には、作り方を送らない。
   - タイマーの音・振動と、画面を消さない設定は、本物の iPhone・Android ではまだ確かめていない。アプリを閉じているあいだは鳴らない（スマホアプリでは、通知で知らせる）。
 - **スマホアプリ**：できること・まだ確かめていないこと・ストアに出すまでの手順は、[../mobile/README.md](../mobile/README.md)。
+- **Mac アプリ**：できること・入れ方・確かめたことは、[../mac/README.md](../mac/README.md)。
 - **作らないもの**（DESIGN.md 1章）：本物の課金、写真からの在庫登録、特売データの連携、栄養の数値。
 - **今後**：お弁当への取り分け、カレーの甘口の取り分け、ネット注文との連携、高齢の親・単身・健康目標などへの対応は、企画の後の段階（[../docs/app-proposal.md](../docs/app-proposal.md)）。
