@@ -58,7 +58,7 @@ npm run app           # out/きめとく.app（Apple のチップと Intel の�
 bash scripts/make-package.sh out/きめとく.app kimetoku-trial.apk 出す所   # 渡す zip
 ```
 
-- Mac がなくても、GitHub で作れる（下の「確かめ方」）。できた `kimetoku-mac-app` を取ってきて、`make-package.sh` にかける（`make-package.sh` は Linux でも動く）。
+- Mac がなくても、GitHub で作れる（下の「確かめ方」）。できた `app-macos-15` を取ってきて、`make-package.sh` にかける（`make-package.sh` は Linux でも動く）。
 - 版は、`package.json` の `version` だけに書く。
 - 絵（`app/AppIcon.icns`）は [scripts/make-icon.mjs](scripts/make-icon.mjs) で作って、リポジトリに入れてある。
 
@@ -78,7 +78,7 @@ bash scripts/make-package.sh out/きめとく.app kimetoku-trial.apk 出す所  
 
 ## 確かめ方（GitHub）
 
-`mac/` を変えて push すると、GitHub の Mac で、テストと組み立てが動く。手で動かすと（Actions → [Mac アプリ](../.github/workflows/mac.yml) → Run workflow）、続けて次の2つもする。
+`mac/` を変えて push すると、GitHub の Mac で、テストと組み立てが動く。手で動かすと（Actions → [Mac アプリ](../.github/workflows/mac.yml) → Run workflow）、続けて次の2つも、3種類の Mac（macOS 15・26 と、Intel の macOS 15）でする。
 
 - 渡す zip にして、使う人と同じ手順（上の1行）で入れてみる（`checks/installer.sh`）。スマホの分は偽物の道具で。本物の道具とエミュレーターの Android で試すのは、[スマホアプリ（Android）](../.github/workflows/mobile-android.yml)の中。
 - 入れたアプリを開いて、本物のマウスとキーボードの合図で触る（`checks/walk.sh`）：はじめの設定、通知の許可、トーク、上のメニュー、共有とコピー、窓の大きさ、閉じる・開く・終わる、控えから戻す、料理のタイマーの通知、暗い見た目、Intel の Mac の分。
