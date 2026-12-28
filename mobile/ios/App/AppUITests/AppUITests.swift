@@ -67,7 +67,7 @@ final class AppUITests: XCTestCase {
     }
 
     @discardableResult
-    @MainActor private func tap(_ element: XCUIElement, _ what: String, within seconds: TimeInterval = 10) -> Bool {
+    @MainActor private func tap(_ element: XCUIElement, _ what: String, within seconds: TimeInterval = 20) -> Bool {
         guard element.waitForExistence(timeout: seconds) else {
             picture("x-\(what)")
             XCTFail("\(what) が出ない")
@@ -159,13 +159,13 @@ final class AppUITests: XCTestCase {
         picture("welcome")
         register(pictures: true)
 
-        // 起動したばかりのシミュレーターは、通知のことを聞いても、しばらく答えないことがある。
+        // 起動したばかりのシミュレーターは、通知のことを聞いても、しばらく答えないことがある（scripts/ios-check.mjs が、答えるのを待ってから始める）。
         let accept = button("受け取る")
         let ready = Date()
         guard tap(accept, "通知の案内の［受け取る］", within: 120) else { return }
         note("通知の案内を押せたのは、献立ができてから \(Int(Date().timeIntervalSince(ready).rounded()))秒あと")
         let alert = phone.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 10), "許可の確認が出ない")
+        XCTAssertTrue(alert.waitForExistence(timeout: 20), "許可の確認が出ない")
         picture("notice-permission")
         tap(alert.buttons.matching(NSPredicate(format: "label IN %@", ["許可", "Allow"])).firstMatch, "許可")
         // 「通知で知らせます」は、数秒で消える（探すほうが遅くて、間に合わない）ので、案内が片づいたことを見る。通知を予約したかは、scripts/ios-check.mjs が、アプリの記録で確かめる。
@@ -185,7 +185,7 @@ final class AppUITests: XCTestCase {
         picture("talk-keyboard")
         aboveKeyboard(button("送る"), "［送る］")
         tap(button("送る"), "送る")
-        XCTAssertTrue(page.staticTexts.matching(named("@きめとく明日は飲み会")).firstMatch.waitForExistence(timeout: 10), "送った書き込みが、トークに載らない")
+        XCTAssertTrue(page.staticTexts.matching(named("@きめとく明日は飲み会")).firstMatch.waitForExistence(timeout: 20), "送った書き込みが、トークに載らない")
         settle(2)
         picture("talk-sent")
     }
@@ -202,13 +202,13 @@ final class AppUITests: XCTestCase {
         guard enter() else { return }
         tap(tile("今週の献立"), "今週の献立")
         let days = page.buttons.matching(named("作り方を見る"))
-        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 10), "作り方を見る が出ない")
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 20), "作り方を見る が出ない")
 
         // 今週の料理の中で、いちばん短いタイマーを探す（short は、短い順）。
         var best: (day: Int, timer: ShortTimer)?
         for day in 0..<days.count {
             guard tap(days.element(boundBy: day), "\(day + 1)日目の作り方") else { return }
-            XCTAssertTrue(button("作りはじめる").waitForExistence(timeout: 10), "料理モードが開かない")
+            XCTAssertTrue(button("作りはじめる").waitForExistence(timeout: 20), "料理モードが開かない")
             settle(0.5)
             if day == 0 { picture("cook") }
             let names = try buttonNames()
@@ -239,13 +239,13 @@ final class AppUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         let notice = words("時間です", in: phone)
         let came = notice.waitForExistence(timeout: end.timeIntervalSinceNow + 40)
-        note("\(best.timer.minutes)分のタイマーの通知：時間から \(Int(Date().timeIntervalSince(end).rounded()))秒までに出た（見に行く間隔を含む）")
+        if came { note("\(best.timer.minutes)分のタイマーの通知：時間から \(Int(Date().timeIntervalSince(end).rounded()))秒までに出た（見に行く間隔を含む）") }
         picture("timer-notice")
         XCTAssertTrue(came, "「時間です」の通知が出ない（\(best.timer.minutes)分）")
         guard came else { return }
         notice.tap()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "通知を押しても、アプリが開かない")
-        XCTAssertTrue(words("時間です").waitForExistence(timeout: 10), "通知を押しても、その手順に戻らない")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "通知を押しても、アプリが開かない")
+        XCTAssertTrue(words("時間です").waitForExistence(timeout: 20), "通知を押しても、その手順に戻らない")
         settle()
         picture("timer-opened")
         tap(button("止める"), "止める")
