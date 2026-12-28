@@ -65,7 +65,7 @@ cd android
 
 `mobile/` か `prototype/src/` を変えて push すると、GitHub で2つの確認が動く。鍵や秘密は使わない。
 
-- **[Android](../.github/workflows/mobile-android.yml)**：組み立てて、エミュレーター（Android 17・14・16のタブレット・古い部品の8）に入れ、人と同じように触って確かめる（はじめの設定、通知の許可、タイマーの通知が何秒おくれるか、［戻る］、暗い画面、大きな文字、電波なし、共有、再起動のあとの予約など）。
+- **[Android](../.github/workflows/mobile-android.yml)**：組み立てて、エミュレーター（Android 17・14・16のタブレットと、画面を出す部品が古い11・8）に入れ、人と同じように触って確かめる（はじめの設定、通知の許可、タイマーの通知が何秒おくれるか、［戻る］、暗い画面、大きな文字、電波なし、共有、再起動のあとの予約など）。
 - **[iPhone](../.github/workflows/mobile-ios.yml)**：実機に入れる形で組み立ててから、シミュレーター（iPhone と iPad）で触って確かめる。
 - 写真と結果は、実行の画面のいちばん下の Artifacts にある（14日で消える）。Android のほうの `android` の中の `kimetoku-trial.apk` が、スマホに入れて試せるアプリ。
 
