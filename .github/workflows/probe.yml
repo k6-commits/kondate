@@ -1,4 +1,4 @@
-# 調べ用（古い iOS と、小さい iPhone で確かめる）。調べ終わったら消す。
+# 調べ用（古い iOS の小さい iPhone で開いて、順に押していく）。調べ終わったら消す。
 name: 古い iPhone
 on:
   push:
@@ -6,95 +6,155 @@ on:
 permissions:
   contents: read
 jobs:
-  old:
-    name: 古い iPhone
+  build:
+    name: 組み立てる
     runs-on: xcode-27
-    timeout-minutes: 120
-    continue-on-error: true
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: 入っている物
+      - name: アプリの中身
         run: |
-          xcrun simctl list runtimes
-          xcrun simctl list devicetypes | grep iPhone
-          df -h /
-          sysctl -n hw.ncpu hw.memsize
-      - name: 道具をそろえる
-        run: |
-          sudo systemsetup -settimezone Asia/Tokyo || true
           npm ci --prefix prototype --no-audit --no-fund
           npm ci --prefix mobile --no-audit --no-fund
-      - name: アプリの中身
-        working-directory: mobile
-        run: npm run sync:ios
+          npm run sync:ios --prefix mobile
       - name: シミュレーターに入れる形で組み立てる
         working-directory: mobile/ios/App
         run: |
-          xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/sim.log" | head -40; tail -30 "$RUNNER_TEMP/sim.log"; exit 1; }
-      - name: いちばん古い iOS を取ってくる
-        id: oldest
+          xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/sim.log" | head -40; tail -30 "$RUNNER_TEMP/sim.log"; exit 1; }
+          tar -C "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator" -czf "$RUNNER_TEMP/App.tgz" App.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sim-app
+          path: ${{ runner.temp }}/App.tgz
+          retention-days: 7
+  walk:
+    name: 古い iOS で開く
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 75
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sim-app
+      - name: 台本を入れる
         run: |
-          mkdir -p shots/oldest
-          time xcodebuild -downloadPlatform iOS -buildVersion 16.4 > shots/oldest/get.log 2>&1 || true
-          tail -5 shots/oldest/get.log
-          xcrun simctl list runtimes
-          df -h /
-      - name: いちばん古い iOS で、画面を1つずつ開いて写す
-        run: |
-          runtime=$(xcrun simctl list -j runtimes | python3 -c 'import json, sys; print(next((r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["version"].startswith("16.")), ""))')
-          [ -n "$runtime" ] || { echo '16 がない'; exit 1; }
-          id=$(xcrun simctl create 'いちばん古い iPhone' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")
-          time xcrun simctl bootstatus "$id" -b | tail -2
-          app="$RUNNER_TEMP/old/App.app"
-          mkdir -p "$RUNNER_TEMP/old"
-          cp -R "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app" "$app"
-          cp "$app/public/index.html" "$RUNNER_TEMP/index.html"
-          look() {
-            xcrun simctl launch --console-pty --terminate-running-process "$id" app.netlify.kimetoku > "shots/oldest/$1.log" 2>&1 &
-            sleep "$2"
-            xcrun simctl io "$id" screenshot "shots/oldest/$1.png"
-            xcrun simctl terminate "$id" app.netlify.kimetoku || true
-          }
-          xcrun simctl install "$id" "$app"
-          look welcome 40
-          xcrun simctl uninstall "$id" app.netlify.kimetoku
-          xcrun simctl install "$id" "$app"
-          xcrun simctl spawn "$id" defaults write app.netlify.kimetoku 'CapacitorStorage.kimetoku:v1:mirror' "$(python3 -c 'import base64, os, zlib; print(zlib.decompress(base64.b64decode(os.environ["SEED"])).decode())')"
-          for s in talk today week shopping household fridge osusume world passport; do
-            sed "s|<head>|<head><script>history.replaceState(null, '', '#$s')</script>|" "$RUNNER_TEMP/index.html" > "$app/public/index.html"
-            xcrun simctl install "$id" "$app"
-            look "$s" 14
-          done
-          xcrun simctl ui "$id" appearance dark
-          look dark 14
-          xcrun simctl shutdown "$id"
-          grep -ahiE 'error|exception|unhandled' shots/oldest/*.log | sort | uniq -c | sort -rn | head -20 || true
-        env:
-          SEED: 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
-      - name: 古い iOS を取ってくる
-        if: always()
-        run: |
-          for v in 17.0.1 17.0 17.2 17.4 17.5 18.0 18.1 18.2; do
-            if xcodebuild -downloadPlatform iOS -buildVersion "$v" > "$RUNNER_TEMP/get.log" 2>&1; then echo "取れた：$v"; break; fi
-            echo "$v は取れない：$(tail -2 "$RUNNER_TEMP/get.log" | tr '\n' ' ')"
-          done
-          xcrun simctl list runtimes
-          df -h /
-      - name: 古い iOS の小さい iPhone で、触って確かめる
-        if: always()
-        working-directory: mobile
-        run: |
-          runtime=$(xcrun simctl list -j runtimes | python3 -c 'import json, sys; r = [x for x in json.load(sys.stdin)["runtimes"] if "iOS" in x["identifier"] and not x["version"].startswith("16.")]; r.sort(key=lambda x: [int(n) for n in x["version"].split(".")]); print(r[0]["identifier"])')
+          sudo systemsetup -settimezone Asia/Tokyo || true
+          mkdir -p shots app
+          tar -xzf App.tgz -C app
+          cat > app/App.app/public/walk.js <<'JS'
+          // 調べ用：ページの中から、人と同じ順に押していく。写真は、WALK SHOT の行を見た側が撮る。
+          (async () => {
+            const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+            const flat = (text) => (text || '').replace(/\s/g, '');
+            const find = (name) => [...document.querySelectorAll('button')].filter((b) => !b.disabled && b.getClientRects().length && (flat(b.textContent) === name || flat(b.getAttribute('aria-label')) === name));
+            const press = async (name, last = false) => {
+              for (let i = 0; i < 120; i++) {
+                const all = find(name);
+                if (all.length) { all[last ? all.length - 1 : 0].click(); await wait(900); return true; }
+                await wait(250);
+              }
+              console.log('WALK NG ' + name + ' がない');
+              return false;
+            };
+            const write = async (text) => {
+              const box = [...document.querySelectorAll('input[type=text], input:not([type])')].filter((e) => e.getClientRects().length).pop();
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, text);
+              box.dispatchEvent(new Event('input', { bubbles: true }));
+              await wait(400);
+            };
+            const shot = async (name) => {
+              const page = document.documentElement;
+              const out = [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && r.right > innerWidth + 1 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[inert],[aria-hidden=true]'); }).slice(0, 3).map((e) => e.className || e.tagName);
+              console.log(`WALK SHOT ${name} 幅${page.scrollWidth}/${innerWidth}${out.length ? ' はみ出し：' + out.join('、') : ''}`);
+              await wait(5000);
+            };
+            addEventListener('error', (e) => console.log('WALK NG ' + e.message + ' ' + (e.filename || '') + ':' + (e.lineno || '')));
+            addEventListener('unhandledrejection', (e) => console.log('WALK NG ' + String(e.reason && (e.reason.message || e.reason))));
+            console.log('WALK ' + navigator.userAgent);
+            while (!find('自分の家族で始める').length) await wait(300);
+            await wait(2500);
+            await shot('01-welcome');
+            await press('自分の家族で始める');
+            await write('ママ');
+            for (let i = 1; i <= 5; i++) { await shot('02-setup' + i); await press(i < 5 ? '次へ' : 'この内容で始める'); }
+            await wait(2500);
+            await shot('03-talk');
+            await write('明日は飲み会');
+            await press('送る');
+            await wait(2500);
+            await shot('04-sent');
+            for (const name of ['week', 'shopping', 'household', 'fridge', 'osusume', 'world', 'passport']) {
+              location.hash = name;
+              await wait(1200);
+              await shot('05-' + name);
+            }
+            location.hash = 'osusume';
+            await wait(800);
+            await press('3つの案を見る');
+            await wait(2500);
+            await shot('06-cards');
+            location.hash = 'week';
+            await wait(800);
+            await press('作り方を見る');
+            await shot('07-cook');
+            await press('作りはじめる');
+            for (let i = 0; i < 2; i++) await press('次へ');
+            await shot('08-step');
+            await press('戻る');
+            console.log('WALK DARK');
+            await wait(4000);
+            for (const name of ['talk', 'week', 'shopping']) {
+              location.hash = name;
+              await wait(1200);
+              await shot('09-dark-' + name);
+            }
+            console.log('WALK END');
+          })();
+          JS
+          sed -i '' 's|</head>|<script src="/walk.js"></script></head>|' app/App.app/public/index.html
+          grep -c walk.js app/App.app/public/index.html
+          cat > walk.sh <<'SH'
+          runtime=$(xcrun simctl list -j runtimes | python3 -c 'import json, sys; print(next((r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "iOS" in r["identifier"] and r["version"].startswith(sys.argv[1])), ""))' "$1")
+          [ -n "$runtime" ] || { echo "iOS $1 がない"; exit 1; }
           echo "$runtime"
-          xcrun simctl create '小さい iPhone' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime"
-          node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out ../shots/old --device '小さい iPhone'
+          dir="shots/ios$1"; mkdir -p "$dir"
+          id=$(xcrun simctl create "小さい iPhone $1" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")
+          time xcrun simctl bootstatus "$id" -b | tail -1
+          xcrun simctl install "$id" app/App.app
+          ( sleep 480; xcrun simctl terminate "$id" app.netlify.kimetoku ) > /dev/null 2>&1 &
+          guard=$!
+          xcrun simctl launch --console-pty "$id" app.netlify.kimetoku 2>&1 | tee "$dir/app.log" | while IFS= read -r line; do
+            case "$line" in
+              *'WALK SHOT '*) name=${line#*WALK SHOT }; name=${name%% *}; xcrun simctl io "$id" screenshot "$dir/$name.png" > /dev/null 2>&1 < /dev/null; echo "${line#*WALK }" ;;
+              *'WALK DARK'*) xcrun simctl ui "$id" appearance dark < /dev/null ;;
+              *'WALK END'*) echo 最後まで行けた; xcrun simctl terminate "$id" app.netlify.kimetoku < /dev/null ;;
+              *'WALK '*) echo "${line#*WALK }" ;;
+            esac
+          done
+          kill "$guard" 2> /dev/null || true
+          xcrun simctl shutdown "$id"
+          SH
+      - name: iOS 18
+        run: bash walk.sh 18.
+      - name: iOS 26
+        if: always()
+        run: bash walk.sh 26.
+      - name: いちばん古い iOS を取ってくる
+        if: always()
+        run: |
+          (time xcodebuild -downloadPlatform iOS -buildVersion 16.4) > shots/get.log 2>&1 || (time xcodes runtimes install 'iOS 16.4') >> shots/get.log 2>&1 || true
+          tail -c 600 shots/get.log
+          xcrun simctl list runtimes
+          df -h /
+      - name: iOS 16.4
+        if: always()
+        run: bash walk.sh 16.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: shots-old
-          path: |
-            shots
-            !shots/*/*.xcresult
+          path: shots
           retention-days: 7
