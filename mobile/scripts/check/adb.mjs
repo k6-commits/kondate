@@ -29,7 +29,13 @@ export async function colors() {
   return (x, y) => [...raw.subarray(from + (Math.floor(height * y) * width + Math.floor(width * x)) * 4).subarray(0, 3)];
 }
 
-/** 開く・閉じるなどの動きが止まるまで待つ（止まらなければ、ms であきらめる）。そのときの、画面の色の種類の数を返す（描けていなければ、とても少ない）。 */
+/** 色の種類がこれだけしかない画面は、まだ何も描けていない（地の色と、上のバーだけ）。 */
+export const BLANK = 5;
+
+/**
+ * 画面が描けて、開く・閉じるなどの動きも止まるまで待つ（ms であきらめる）。そのときの、画面の色の種類の数を返す。
+ * 開いたばかりのアプリは、起動の絵が消えてから中身が出るまでに、地の色だけの間がある（遅い端末では、2秒ほど）。
+ */
 export async function still(ms = 8000) {
   const look = async () => {
     const at = await colors();
@@ -40,7 +46,8 @@ export async function still(ms = 8000) {
   for (;;) {
     await sleep(300);
     const is = await look();
-    if (String(is) === String(was) || Date.now() > end) return new Set(is).size;
+    const kinds = new Set(is).size;
+    if ((String(is) === String(was) && kinds > BLANK) || Date.now() > end) return kinds;
     was = is;
   }
 }

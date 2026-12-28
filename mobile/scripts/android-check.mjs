@@ -85,7 +85,7 @@ const must = (ok, why) => {
 async function settled(name) {
   const kinds = await phone.still();
   await shot(name);
-  must(kinds > 5, `「${name}」の画面が、描けていない`);
+  must(kinds > phone.BLANK, `「${name}」の画面が、描けていない`);
 }
 
 // ---------------------------------------------------------------- 触る
