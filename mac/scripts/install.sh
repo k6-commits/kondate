@@ -1,6 +1,6 @@
 #!/bin/bash
 # きめとくを、この Mac のデスクトップに置く。続けて、ケーブルでつないだ Android のスマホにも入れる。
-# 使う人に渡すフォルダ（きめとく.app・kimetoku.apk・これ）の中で、ターミナルから動かす：
+# 使う人に渡すフォルダ（きめとく.app・kimetoku.apk・これ。make-package.sh で作る）の中に置いて、ターミナルから動かす：
 #   bash install.sh          Mac とスマホ
 #   bash install.sh phone    スマホだけ
 #
@@ -25,21 +25,31 @@ older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n
 
 # ---------------------------------------------------------------- この Mac
 
+# info 物.app 名前 … アプリの情報（Info.plist）を1つ読む。
+info() { /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2> /dev/null; }
+
 mac() {
-  local from=$HERE/きめとく.app to=$HOME/Desktop/きめとく.app needs
+  local from=$HERE/きめとく.app to=$HOME/Desktop/きめとく.app needs waited=0
   say "［1］この Mac"
-  needs=$(plutil -extract LSMinimumSystemVersion raw "$from/Contents/Info.plist") || return 1
+  if ! needs=$(info "$from" LSMinimumSystemVersion); then
+    stop "「きめとく」が、このフォルダの中に見つかりません。もう一度ダウンロードして、動かしてください。"
+    return
+  fi
   if older "$(sw_vers -productVersion)" "$needs"; then
     stop "この Mac の macOS は $(sw_vers -productVersion) です。きめとくは、macOS $needs からの Mac で動きます。"
     return
   fi
   if [ -e "$to" ]; then
-    if [ "$(plutil -extract CFBundleIdentifier raw "$to/Contents/Info.plist" 2> /dev/null)" != "$MAC_ID" ]; then
+    if [ "$(info "$to" CFBundleIdentifier)" != "$MAC_ID" ]; then
       stop "デスクトップに、同じ名前の別の物があります。名前を変えてから、もう一度動かしてください。"
       return
     fi
-    # 前に入れた物と入れ替える（記録は別の所にあるので、残る）。
-    pkill -x kimetoku && sleep 1
+    # 前に入れた物と入れ替える（記録は別の所にあるので、残る）。開いていたら、閉じてもらってから。
+    pkill -x kimetoku
+    while pgrep -x kimetoku > /dev/null && [ $waited -lt 10 ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
     rm -rf "$to"
   fi
   if ! ditto --noqtn "$from" "$to"; then
@@ -68,14 +78,19 @@ get_adb() {
   [ -n "$ADB" ] || ADB=$(command -v adb) || { [ -x "$own" ] && ADB=$own; }
   [ -n "$ADB" ] && return
   say "  スマホに入れるために、Google の道具（Platform-Tools）を取ってきます。終わったら消します。"
-  say "  使う決まり：$TERMS_URL"
-  printf '  同意して進むなら Return キー、スマホはあとにするなら n と Return： '
-  read -r answer || answer=n
-  case $answer in [nNｎＮ]*)
-    say "  スマホは、あとで入れられます： bash \"$HERE/install.sh\" phone"
-    return 1
-    ;;
-  esac
+  say "  この道具を使う決まり： $TERMS_URL"
+  # Return だけでは進まない（貼り付けたときの余分な改行で、同意したことにしない）。
+  while :; do
+    printf '  決まりに同意して進むなら y、スマホはあとにするなら n を押して、Return： '
+    read -r answer || answer=n
+    case $answer in
+      y | Y | ｙ | Ｙ | yes | はい) break ;;
+      n | N | ｎ | Ｎ | no | いいえ)
+        say "  スマホは、あとで入れられます。ターミナルで： bash $(printf %q "$HERE/install.sh") phone"
+        return 0
+        ;;
+    esac
+  done
   work=$(mktemp -d) || return
   curl -fL --progress-bar -o "$work/tools.zip" "$TOOLS_URL" && unzip -q "$work/tools.zip" -d "$work" || {
     stop "道具を取ってこられませんでした。インターネットにつながっているかを見て、もう一度動かしてください。"
@@ -88,7 +103,7 @@ get_adb() {
 look() {
   local line
   # 使える物を先に。
-  line=$("$ADB" devices 2> /dev/null | awk 'NR > 1 && NF >= 2 { print ($2 == "device" ? 0 : 1), $1, $2 }' | sort | head -1)
+  line=$("$ADB" devices 2> /dev/null | awk -F '\t' 'NF == 2 { print ($2 == "device" ? 0 : 1), $1, $2 }' | sort | head -1)
   read -r _ serial state <<< "$line"
   state=${state:-none}
 }
@@ -96,12 +111,13 @@ look() {
 phone() {
   say "［2］Android のスマホ"
   say "  はじめての1回だけ、スマホで「USB デバッグ」を入れます。"
-  say "    1. ［設定］→［デバイス情報］（［端末情報］）→［ビルド番号］を、続けて7回押す"
-  say "       （Galaxy は［端末情報］→［ソフトウェア情報］の中）"
+  say "    1. ［設定］→［デバイス情報］→［ビルド番号］を、続けて7回押す"
   say "    2. ［設定］→［システム］→［開発者向けオプション］→［USB デバッグ］を入れる"
-  say "       （Galaxy は［設定］のいちばん下）"
-  say "    3. ケーブルで、この Mac につなぐ"
+  say "    3. ケーブルで、この Mac につなぐ（Mac が「接続しますか？」と聞いたら［許可］）"
+  say "  Galaxy は、1 が［端末情報］→［ソフトウェア情報］の中、2 が［設定］のいちばん下です。"
+  say "  うまく入らないときは、［セキュリティおよびプライバシー］→［自動ブロッカー］を、いったん切ってください。"
   get_adb || return
+  [ -n "$ADB" ] || return 0
   "$ADB" start-server > /dev/null 2>&1
 
   local serial state before="" waited=0 out name sdk

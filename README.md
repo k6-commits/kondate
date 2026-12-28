@@ -8,6 +8,7 @@ LLMを活用した献立アプリ「きめとく」のリポジトリ。調査�
 |---|---|
 | [prototype/](prototype/README.md) | アプリの本体（画面・献立の計算・料理のデータ・AI の口）。スマホのホーム画面に置く版は https://kimetoku.netlify.app/ |
 | [mobile/](mobile/README.md) | 同じ画面を入れた、Android と iPhone のアプリ。ストアには、まだ出していない |
+| [mac/](mac/README.md) | 同じ画面を入れた、Mac のアプリ |
 
 ## ドキュメント
 

@@ -40,10 +40,18 @@ now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
 since() { perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
 running() { pgrep -f "$APP_PATH/Contents/MacOS/kimetoku" > /dev/null; }
 start() { open "$APP_PATH"; }
+# 閉じるように言って、終わるのを待つ。
+stop() {
+  pkill -f "$APP_PATH/Contents/MacOS/kimetoku"
+  for _ in $(seq 50); do
+    running || break
+    sleep 0.1
+  done
+  sleep 0.5
+}
 # 終わらせて、記録を全部消す。
 fresh() {
-  pkill -f "$APP_PATH/Contents/MacOS/kimetoku"
-  sleep 1
+  stop
   defaults delete "$ID" > /dev/null 2>&1
   rm -rf "$HOME/Library/WebKit/$ID" "$HOME/Library/Caches/$ID"
 }
@@ -223,8 +231,7 @@ echo "== 暗い見た目"
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
 sleep 2
 shot dark
-pkill -f "$APP_PATH/Contents/MacOS/kimetoku"
-sleep 1
+stop
 start
 "$T" wait 今週の献立 30
 sleep 1
@@ -233,13 +240,12 @@ ps -A -o rss,%cpu,comm | grep -i -E 'kimetoku|WebKit' > "$OUT/memory.txt"
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' || defaults delete -g AppleInterfaceStyle
 
 echo "== Intel の Mac の分"
-pkill -f "$APP_PATH/Contents/MacOS/kimetoku"
-sleep 1
+stop
 open --arch x86_64 "$APP_PATH"
 check "Intel の Mac の分も開く" "$T" wait 今週の献立 60
 sleep 1
 shot intel
-pkill -f "$APP_PATH/Contents/MacOS/kimetoku"
+stop
 
 log show --last 20m --style compact --predicate 'process == "kimetoku"' > "$OUT/app-log.txt" 2>&1
 ls "$HOME/Library/Logs/DiagnosticReports" > "$OUT/crashes.txt" 2>&1
