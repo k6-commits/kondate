@@ -36,6 +36,7 @@ jobs:
           node --version
           xcodebuild -version
           sudo systemsetup -settimezone Asia/Tokyo || true
+          sudo mdutil -a -i off > /dev/null || true # ファイル検索の索引づくりが、シミュレーターと Mac を取り合うので止める
           npm ci --prefix prototype --no-audit --no-fund
           npm ci --prefix mobile --no-audit --no-fund
       - name: アプリの中身
@@ -104,6 +105,7 @@ jobs:
           npm ci --prefix mobile --no-audit --no-fund
           npm run sync:ios --prefix mobile
           sudo systemsetup -settimezone Asia/Tokyo || true
+          sudo mdutil -a -i off > /dev/null || true # ファイル検索の索引づくりが、シミュレーターと Mac を取り合うので止める
       - name: シミュレーターに入れる形で組み立てる
         working-directory: mobile/ios/App
         run: |

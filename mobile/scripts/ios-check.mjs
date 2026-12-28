@@ -108,6 +108,23 @@ async function restart(id) {
 }
 
 /**
+ * 起動したばかりの端末は、見えない所の支度で Mac を使い切り、通知も画面も何十秒もおくれることがある。
+ * それを測っても、アプリのことは分からない。Mac の手が半分空くまで待つ（長くて10分）。
+ */
+async function calm() {
+  const start = Date.now();
+  for (;;) {
+    const { stdout } = await run('top', ['-l', '2', '-n', '0', '-s', '10']).catch(() => ({ stdout: '' }));
+    // 1回めの数は、起動してからの平均。2回めが、いまの数。
+    const free = [...stdout.matchAll(/([\d.]+)% idle/g)].at(-1)?.[1];
+    const waited = Math.round((Date.now() - start) / 1000);
+    if (free === undefined) return 'Mac の混み具合は分からない';
+    if (Number(free) >= 50 || waited > 600) return `Mac が落ち着くまで ${waited}秒（空き ${Math.round(Number(free))}％）`;
+    await sleep(10_000);
+  }
+}
+
+/**
  * 起動したばかりの端末は、通知を受け持つ所の支度に、10分より長くかかることがある（そのあいだ、アプリの問い合わせに答えず、ほかの動きも遅い）。
  * 答えるようになってから、試験を始める。答えなければ、1回だけ起動し直す。
  */
@@ -150,6 +167,7 @@ async function test(id, name, tests) {
     if (i > 0) {
       say(`${name}：試験が1つも始まらないまま終わったので、端末を起動し直して、もう1回走らせる（混み具合 ${loadavg()[0].toFixed(1)}）`);
       await restart(id).catch((e) => say(`起動し直せない：${e.message.slice(0, 300)}`));
+      say(await calm());
     }
     await rm(bundle, { recursive: true, force: true });
     ({ text, code } = await xcodebuild(args, join(OUT, `${name}.log`), i > 0 ? 'a' : 'w'));
@@ -227,7 +245,7 @@ const device = await findDevice(opt.device);
 say(`端末：${device.name}（iOS ${device.version.join('.')}）`);
 await boot(device.udid);
 say('起動した');
-const waited = await ready(device.udid).catch((e) => `確かめられない：${e.message.slice(0, 300)}`);
+const waited = `${await ready(device.udid).catch((e) => `確かめられない：${e.message.slice(0, 300)}`)}、${await calm()}`;
 say(waited);
 
 const results = await test(device.udid, 'main', (opt.tests ?? 'test1FirstRun,test2Talk,test3Timer,test4Share,test5Turned').split(','));

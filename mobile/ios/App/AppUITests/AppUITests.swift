@@ -96,7 +96,7 @@ final class AppUITests: XCTestCase {
     /// キーボードの上に、ちゃんと見えているか（画面が、キーボードの分だけ縮んでいるか）。
     @MainActor private func aboveKeyboard(_ element: XCUIElement, _ what: String) {
         let keys = app.keyboards.firstMatch
-        guard keys.waitForExistence(timeout: 5) else { return XCTFail("キーボードが出ない") }
+        guard keys.waitForExistence(timeout: 20) else { return XCTFail("キーボードが出ない") }
         let top = keys.frame.minY
         let end = page.frame.maxY
         let place = element.frame
@@ -257,7 +257,7 @@ final class AppUITests: XCTestCase {
             let how = closed ? "アプリを終わらせたあと" : "ホーム画面に戻ったあと"
             guard tap(button("はかる"), "はかる") else { return }
             let end = Date().addingTimeInterval(Double(best.timer.minutes) * 60)
-            XCTAssertTrue(button("止める").waitForExistence(timeout: 5), "タイマーが動かない")
+            XCTAssertTrue(button("止める").waitForExistence(timeout: 20), "タイマーが動かない")
             settle()
             if !closed { picture("timer") }
 
@@ -273,8 +273,11 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(came, "「時間です」の通知が出ない（\(best.timer.minutes)分、\(how)）")
             guard came else { return }
             notice.tap()
-            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "通知を押しても、アプリが開かない（\(how)）")
+            let tapped = Date()
+            // ふつうは4秒までに開くが、混んだ Mac では、30秒あまりかかったことがある。長く待って、かかった時間を残す。
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "通知を押しても、アプリが開かない（\(how)）")
             XCTAssertTrue(words("時間です").waitForExistence(timeout: 30), "通知を押しても、その手順に戻らない（\(how)）")
+            note("通知を押してから、その手順が見えるまで \(Int(Date().timeIntervalSince(tapped).rounded()))秒（\(how)）")
             settle(closed ? 4 : 1) // 起動したばかりだと、絵は文字より少しあとに出る。
             picture(closed ? "timer-opened-closed" : "timer-opened")
             tap(button("止める"), "止める")
