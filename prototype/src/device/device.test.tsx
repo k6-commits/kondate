@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 端末の機能への窓口：スマホアプリでは端末の機能を、ブラウザでは、これまでどおりブラウザの機能を使う。［戻る］は、手前から。
 import { cleanup, render } from '@testing-library/react';
-import { canShareText, clipboard, device, setDevice, shareText } from './index';
+import { canShareText, clipboard, device, forDevice, onMac, sendLabel, setDevice, shareText } from './index';
 import type { Device, ShareResult } from './index';
 import { pressBack, useDeviceBack } from './back';
 
@@ -83,6 +83,22 @@ describe('共有とコピー', () => {
     shareText('題', '文', fail);
     await settle();
     expect(fail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Mac の言い方', () => {
+  test('Mac のアプリだけ、文の「スマホ」を「Mac」にして、前後を空ける', () => {
+    const text = 'スマホの設定で変えられます。このスマホの中だけで、スマホの通知で知らせます。';
+    expect(onMac()).toBe(false);
+    expect(forDevice(text)).toBe(text);
+    setDevice(fakeDevice({ platform: 'ios' }));
+    expect(onMac()).toBe(false);
+    expect(forDevice(text)).toBe(text);
+    expect(sendLabel()).toBe('LINE などで送る');
+    setDevice(fakeDevice({ platform: 'mac' }));
+    expect(onMac()).toBe(true);
+    expect(forDevice(text)).toBe('Mac の設定で変えられます。この Mac の中だけで、Mac の通知で知らせます。');
+    expect(sendLabel()).toBe('メールなどで送る');
   });
 });
 

@@ -10,10 +10,10 @@ final class WebFiles: NSObject, WKURLSchemeHandler {
     private let root = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true).standardizedFileURL
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, let file = file(for: url), let data = try? Data(contentsOf: file),
+        guard let url = task.request.url, let file = find(url), let data = try? Data(contentsOf: file),
             let head = HTTPURLResponse(
                 url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": Self.type(of: file), "Content-Length": String(data.count)])
+                headerFields: ["Content-Type": Self.kind(of: file), "Content-Length": String(data.count)])
         else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
@@ -27,12 +27,12 @@ final class WebFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
     /// web/ の中のファイルだけを出す。
-    private func file(for url: URL) -> URL? {
+    private func find(_ url: URL) -> URL? {
         let file = root.appendingPathComponent(url.path).standardizedFileURL
         return file.path.hasPrefix(root.path + "/") ? file : nil
     }
 
-    private static func type(of file: URL) -> String {
+    private static func kind(of file: URL) -> String {
         switch file.pathExtension {
         // JS と CSS は、この型でないと、画面が読まない。
         case "html": return "text/html; charset=utf-8"

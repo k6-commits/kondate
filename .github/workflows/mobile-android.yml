@@ -118,6 +118,17 @@ jobs:
           mkdir -p shots
           nohup emulator -avd check -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
           node mobile/scripts/android-check.mjs --apk app/inspect.apk --timers app/timers.json --out shots --only "$ONLY" --name "$NAME" || { tail -25 shots/emulator.log; exit 1; }
+      - name: Mac から入れる係（mac/scripts/install.sh）の、スマホの分
+        if: matrix.only == ''
+        run: |
+          mkdir give
+          cp mac/scripts/install.sh give/
+          cp app/kimetoku-trial.apk give/kimetoku.apk
+          adb uninstall app.netlify.kimetoku.trial
+          bash give/install.sh phone
+          sleep 5
+          adb shell dumpsys activity activities | grep -m1 -i 'ResumedActivity' | tee shots/installed.txt
+          grep -q app.netlify.kimetoku.trial shots/installed.txt
       - name: 端末の記録を残す
         if: always()
         run: |

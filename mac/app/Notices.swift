@@ -67,7 +67,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         content.title = title
         content.body = body
         // アプリの中の timer.wav（「ピピピッ」を5回）。
-        content.sound = kind == "timer" ? UNNotificationSound(named: UNNotificationSoundName("timer.wav")) : .default
+        content.sound = kind == "timer" ? UNNotificationSound(named: UNNotificationSoundName("timer.wav")) : UNNotificationSound.default
         // 予約には null を入れられない（入れると、頼んだときに落ちる）。
         content.userInfo = ["target": target.filter { !($0.value is NSNull) }]
         return UNNotificationRequest(

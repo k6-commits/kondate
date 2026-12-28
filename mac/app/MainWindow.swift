@@ -47,6 +47,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         bridge.main = self
         notices.onTap = { [weak self] target in
             self?.show()
+            // ほかのアプリを使っているときに押された：手前に出す。
+            NSApp.activate(ignoringOtherApps: true)
             self?.tell("tap", target)
         }
 
@@ -97,7 +99,6 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         placeLights()
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// 画面が描けた。
@@ -137,7 +138,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     /// 画面の拡大と、フルスクリーンかどうか（いちばん上の帯の高さと、丸の場所をあけるかが変わる）。
     private func tellLook() {
-        tell("look", ["zoom": Double(page.pageZoom), "full": window.styleMask.contains(.fullScreen)])
+        tell("look", ["zoom": Double(page.pageZoom), "full": window.styleMask.contains(.fullScreen)] as [String: Any])
     }
 
     // MARK: - 上のメニュー
