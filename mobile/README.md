@@ -80,6 +80,8 @@ GitHub の Mac は数が少なく、15分待っても空かないと取り消さ
 2. 「この提供元のアプリを許可」と出たら、許可して［インストール］。Google Play プロテクトが確かめると言ったら、そのまま進める。
 3. ホーム画面の「きめとくβ」を開く。
 
+Mac があれば、ケーブルでつないで入れることもできる（[../mac/README.md](../mac/README.md) の入れる係。スマホの「USB デバッグ」を使う）。Galaxy で入らないときは、［セキュリティおよびプライバシー］→［自動ブロッカー］を、入れるあいだだけ切る（[Samsung の説明](https://www.samsung.com/us/support/answer/ANS10003636)）。
+
 試し用は、名前が「きめとくβ」、番号が `app.netlify.kimetoku.trial` で、ストアのアプリとは別のアプリになる（並べて入れられる）。鍵（`android/app/trial.keystore`）はリポジトリに入れてあり、秘密ではない。新しい APK は、上から入れれば記録が残る。
 
 iPhone には、APK のような入れ方がない。下の TestFlight か、Mac の Xcode からつないで入れる（無料の Apple Account だけだと、入れたアプリは7日で開けなくなる）。
