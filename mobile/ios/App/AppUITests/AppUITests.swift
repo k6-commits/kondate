@@ -275,7 +275,7 @@ final class AppUITests: XCTestCase {
             notice.tap()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "通知を押しても、アプリが開かない（\(how)）")
             XCTAssertTrue(words("時間です").waitForExistence(timeout: 30), "通知を押しても、その手順に戻らない（\(how)）")
-            settle()
+            settle(closed ? 4 : 1) // 起動したばかりだと、絵は文字より少しあとに出る。
             picture(closed ? "timer-opened-closed" : "timer-opened")
             tap(button("止める"), "止める")
         }
