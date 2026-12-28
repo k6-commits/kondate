@@ -121,12 +121,32 @@ export async function booted(ms = 300_000) {
   await sleep(1500);
 }
 
+/** ほかのアプリの「応答していません」「停止しました」の窓が出ていれば、閉じる（忙しい端末で、ホーム画面などが出す）。閉じた窓の名前を返す。 */
+export async function closeDialogs() {
+  const closed = [];
+  while (closed.length < 5) {
+    const name = /Window\{\S+ u\d+ (Application (?:Not Responding|Error): [^\s}]+)\}/.exec(await shell('dumpsys window windows').catch(() => ''))?.[1];
+    if (!name) break;
+    closed.push(name);
+    await shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
+    await sleep(1500);
+  }
+  return closed;
+}
+
+/** 端末（Android）が、そのアプリを終わらせた記録：[{ id: 番号, why: 理由 }]。道具が閉じた分は、入れない。 */
+export async function kills(app) {
+  const lines = await shell(`logcat -d -s ActivityManager:I | grep -E "Killing [0-9]+:${app}/"`).catch(() => '');
+  return [...lines.matchAll(/Killing (\d+):\S+ \(adj -?\d+\): (.+)/g)].map(([, id, why]) => ({ id, why })).filter((k) => !k.why.startsWith(`stop ${app}`));
+}
+
 /**
- * 端末の設定（見た目の部品・向きなど）の変化が落ち着くまで待つ。
+ * 端末が落ち着くまで待つ（設定も、Google の部品とホーム画面の番号も、quiet のあいだ変わらない）。
  * 起動し直した直後は、Android が見た目の部品を入れ替えて、開いているアプリの画面を作り直すことがある。
+ * はじめて使う端末では、Google の部品（Play 開発者サービス）が、新しい設定を受け取って、自分を起動し直す。
  */
-export async function calm(ms = 90_000, quiet = 12_000) {
-  const read = () => shell('dumpsys activity processes | grep -m1 -E "mGlobalConfiguration|mConfiguration"').catch(() => '');
+export async function calm(ms = 180_000, quiet = 30_000) {
+  const read = () => shell('dumpsys activity processes | grep -m1 -E "mGlobalConfiguration|mConfiguration"; pidof com.google.android.gms.persistent com.google.android.gms com.google.android.apps.nexuslauncher; true').catch(() => '');
   const end = Date.now() + ms;
   let was = await read();
   let since = Date.now();

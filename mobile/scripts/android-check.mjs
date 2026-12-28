@@ -38,18 +38,39 @@ async function shot(name) {
   return file;
 }
 
+/** 端末がアプリを終わらせた理由のうち、まだ見ていない分。 */
+const seenKills = new Set();
+const newKills = async () => (await phone.kills(APP)).filter((k) => !seenKills.has(k.id) && seenKills.add(k.id)).map((k) => k.why);
+
 /** 1つの確認。失敗しても、次へ進む。 */
 async function check(title, fn) {
   const notes = [];
+  const note = (text) => notes.push(text);
   const from = Date.now();
   let why = '';
-  // 前の確認の途中で、つなぎ目が切れたままなら、つなぎ直してから始める。
-  if (!web && !page.socket && (await phone.pid(APP))) await connect().catch(() => undefined);
-  try {
-    await fn((text) => notes.push(text));
-  } catch (e) {
-    why = e.message;
-    await shot(`x-${title.slice(0, 12)}`).catch(() => undefined);
+  const go = async () => {
+    try {
+      await fn(note);
+      why = '';
+    } catch (e) {
+      why = e.message;
+      await shot(`x-${title.slice(0, 12)}`).catch(() => undefined);
+    }
+  };
+  if (!web) {
+    for (const name of await phone.closeDialogs()) note(`始める前に、ほかのアプリの窓を閉じた（${name}）`);
+    await newKills();
+    // 前の確認の途中で、つなぎ目が切れたままなら、つなぎ直してから始める。
+    if (!page.socket && (await phone.pid(APP))) await connect().catch(() => undefined);
+  }
+  await go();
+  // 端末の Google の部品が入れ替わると、それを使っているアプリも、一緒に終わらされる（Android の決まり）。開き直して、もう一度だけ。
+  const swapped = why && !web ? (await newKills()).find((k) => k.startsWith('depends on')) : undefined;
+  if (swapped) {
+    note(`途中で、端末がアプリを終わらせた（${swapped}）。開き直して、もう一度確かめた`);
+    await launch();
+    await connect().catch(() => undefined);
+    await go();
   }
   report.push({ title, ok: !why, why, notes });
   console.log(`${why ? '✗' : '✓'} ${title}（${Math.round((Date.now() - from) / 1000)}秒）${why ? `\n    ${why}` : ''}${notes.map((n) => `\n    ・${n}`).join('')}`);
@@ -702,6 +723,8 @@ async function healthy() {
     must(!crash, `落ちている：${crash.slice(0, 600)}`);
     const anr = await phone.shell(`logcat -d -s ActivityManager:E | grep "ANR in ${APP}" | head -3`).catch(() => '');
     must(!anr, `固まっている：${anr}`);
+    const ended = (await phone.kills(APP)).map((k) => k.why);
+    if (ended.length > 0) note(`端末に終わらされた記録：${ended.join('／')}`);
     if (page.errors.length > 0) note(`画面の記録：${[...new Set(page.errors)].slice(0, 8).join('／').slice(0, 900)}`);
     must(!page.errors.some((e) => /^\w*Error\b/.test(e)), '画面の中で失敗している');
   });
@@ -748,9 +771,11 @@ if (web) {
 } else {
   await phone.booted();
   await phone.root();
+  // 忙しい端末では、ホーム画面などの「応答していません」の窓が、アプリの上に重なる。出さない設定にする。
+  await phone.shell('settings put global hide_error_dialogs 1');
   if ((await phone.shell('getprop persist.sys.locale')) !== 'ja-JP') {
-    // 確認の画面や通知も、日本語で出るように。
-    await phone.shell('setprop persist.sys.locale ja-JP');
+    // 確認の画面や通知も、日本語で出るように。設定が書き込まれてから、起動し直す。
+    await phone.shell('setprop persist.sys.locale ja-JP; sleep 3; sync');
     await phone.adb('reboot');
     await sleep(5000);
     await phone.booted();
