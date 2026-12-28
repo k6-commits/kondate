@@ -26,7 +26,6 @@ jobs:
   ios:
     name: iPhone と iPad
     runs-on: xcode-27
-    continue-on-error: true
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,6 +70,55 @@ jobs:
         if: always() && steps.simulator.outcome == 'success'
         with:
           name: shots-ios
+          path: |
+            shots
+            !shots/*/*.xcresult
+          retention-days: 14
+
+  # 古い iOS の、小さい iPhone（16.4 は、使える中でいちばん古い）。新しい iOS では起きない不具合（起動したとたんに落ちる、記入欄が
+  # キーボードに隠れるなど）を見つけるため。手で動かしたときだけ。古い iOS が入るのは、少し前の Mac と Xcode（こちらは、空きが多い）。
+  old:
+    name: 古い iPhone（iOS ${{ matrix.ios }}）
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        ios: ['16.4', '17.5']
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      IOS: ${{ matrix.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 道具をそろえる
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          # この Mac のいつもの Node は古いので、置いてある 24 を使う。
+          node=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/arm64/bin | tail -1)
+          echo "$node" >> "$GITHUB_PATH"
+          PATH="$node:$PATH"
+          npm ci --prefix prototype --no-audit --no-fund
+          npm ci --prefix mobile --no-audit --no-fund
+          npm run sync:ios --prefix mobile
+          sudo systemsetup -settimezone Asia/Tokyo || true
+      - name: シミュレーターに入れる形で組み立てる
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/sim.log" | head -40; tail -30 "$RUNNER_TEMP/sim.log"; exit 1; }
+      - name: 古い iOS の iPhone を用意する
+        run: |
+          xcodebuild -downloadPlatform iOS -buildVersion "$IOS" > "$RUNNER_TEMP/get.log" 2>&1 || { tail -c 600 "$RUNNER_TEMP/get.log"; exit 1; }
+          xcrun simctl create "iPhone SE $IOS" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "com.apple.CoreSimulator.SimRuntime.iOS-${IOS/./-}"
+      - name: 触って確かめる
+        working-directory: mobile
+        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out "../shots/old-$IOS" --device "iPhone SE $IOS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots-ios-old-${{ matrix.ios }}
           path: |
             shots
             !shots/*/*.xcresult
