@@ -372,25 +372,31 @@ async function timers() {
   const allowed = () => page.js(() => Capacitor.nativePromise('LocalNotifications', 'checkExactNotificationSetting').then((r) => r.exact_alarm === 'granted'));
   const said = async () => ((await allowed()) ? '時刻どおりに出す許しがある' : '時刻どおりに出す許しは、ない');
 
+  /** 出ている通知を押して、アプリの、その手順に戻る。 */
+  async function press(name) {
+    await phone.shell('cmd statusbar expand-notifications');
+    await settled(`${name}-notice`);
+    await phone.tapNode('通知「時間です」', (n) => n.text === '時間です');
+    await inFront('アプリ', /kimetoku/);
+    await connect();
+    await until('押しても、その手順に戻らない', async () => (await text('.cook-clock')) === '時間です', 20_000);
+    await sleep(700);
+    await settled(`${name}-opened`);
+    await until('アプリに戻ったのに、通知が残っている', async () => !(await notice('時間です')), 8000);
+  }
+
   await check('ほかのアプリを開いていても、時間になったら通知が出る（はじめのまま）', async (note) => {
     must(ends > 0, 'タイマーが動いていない');
     note(await said());
     await phone.key('HOME');
     const late = await lateness(ends, '時間です', 240_000);
     note(`${late}秒おくれ`);
-    await phone.shell('cmd statusbar expand-notifications');
-    await settled('timer-notice');
-    await phone.tapNode('通知「時間です」', (n) => n.text === '時間です');
-    await inFront('アプリ', /kimetoku/);
-    await sleep(700);
-    await settled('timer-opened');
-    must((await text('.cook-clock')) === '時間です', `押しても、その手順に戻らない（${await text('.cook-clock')}）`);
-    must(!(await notice('時間です')), '戻ったのに、通知が残っている');
+    await press('timer');
     must(late < 10, `${late}秒も遅れた`);
   });
 
-  /** ［＋1分］を何回か押して、その時刻に通知が出るかを見る。 */
-  async function again(note, times) {
+  /** ［＋1分］を何回か押して、その時刻に通知が出るかを見る。closed：待っているあいだに、アプリを終わらせて、通知から開く。 */
+  async function again(note, times, closed = false) {
     for (let i = 0; i < times; i++) {
       await tap('＋1分');
       await sleep(400);
@@ -398,9 +404,17 @@ async function timers() {
     const timer = await until('のばしたタイマーの通知が、予約に入らない', async () => (await booked()).find((n) => n.title === '時間です' && +new Date(n.schedule.at) - now() > (times - 0.5) * 60_000));
     note(await said());
     await phone.key('HOME');
+    // 裏に回ったアプリは、端末が、いつ終わらせてもよいことになっている（使えるメモリーが足りないときなど）。
+    if (closed) {
+      await until('アプリを終わらせられない', async () => {
+        await phone.shell(`am kill ${APP}`);
+        return !(await phone.pid(APP));
+      }, 20_000, 1000);
+    }
     const late = await lateness(+new Date(timer.schedule.at), '時間です', 150_000);
     note(`${times}分のタイマーで、${late}秒おくれ`);
-    await launch();
+    if (closed) await press('timer-closed');
+    else await launch();
     await until('アプリに戻ったのに、通知が残っている', async () => !(await notice('時間です')), 8000);
     must(late < 10, `${late}秒も遅れた`);
   }
@@ -424,12 +438,12 @@ async function timers() {
     await settled('exact-on');
   });
 
-  await check('許したあとも、時間どおりに通知が出る', async (note) => {
+  await check('許したあとも、時間どおりに通知が出る（アプリが終わらされていても出て、押すとその手順に戻る）', async (note) => {
     // 料理モードは、閉じた所（時間をはかる手順）から開く。はじめから許されている端末では、まだ開いている。
     if (await page.has({ sel: '.cook .back-btn' })) await tap({ sel: '.cook .back-btn' });
     await open('今週の献立');
     await tap({ sel: '.cook-open', nth: target.day });
-    await again(note, 1);
+    await again(note, 1, true);
     await tap('止める');
   });
 }

@@ -137,7 +137,7 @@ export async function closeDialogs() {
 /** 端末（Android）が、そのアプリを終わらせた記録：[{ id: 番号, why: 理由 }]。道具が閉じた分は、入れない。 */
 export async function kills(app) {
   const lines = await shell(`logcat -d -s ActivityManager:I | grep -E "Killing [0-9]+:${app}/"`).catch(() => '');
-  return [...lines.matchAll(/Killing (\d+):\S+ \(adj -?\d+\): (.+)/g)].map(([, id, why]) => ({ id, why })).filter((k) => !k.why.startsWith(`stop ${app}`));
+  return [...lines.matchAll(/Killing (\d+):\S+ \(adj -?\d+\): (.+)/g)].map(([, id, why]) => ({ id, why })).filter((k) => !k.why.startsWith(`stop ${app}`) && k.why !== 'kill background');
 }
 
 /**
