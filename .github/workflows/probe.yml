@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 28]
+        api: [29, 30, 31, 33]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,7 +24,7 @@ jobs:
         with:
           name: android
           path: app
-          run-id: 52191477389
+          run-id: 52193428165
           github-token: ${{ github.token }}
       - name: 端末を作り、新しい表示部品に替える
         env:
