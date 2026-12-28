@@ -77,7 +77,9 @@ function MealStrip({
           {meal.status !== 'planned' && statusBadgeShown(state, meal) ? <StatusBadge meal={meal} /> : null}
           {minutes > 0 ? <span className="strip-min num">{minutes}分</span> : null}
         </span>
-        <span className="strip-main">{none ? NO_DINNER_TEXT : names[0] ? <NameText name={names[0]} /> : '外食や買ってきたもの'}</span>
+        <span className="strip-main">
+          <NameText name={none ? NO_DINNER_TEXT : names[0] || '外食や買ってきたもの'} />
+        </span>
         {names.length > 1 ? <span className="strip-sides">{names.slice(1).join('・')}</span> : null}
       </span>
       <Icon name="open" size={18} />

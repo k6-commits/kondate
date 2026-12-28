@@ -23,14 +23,14 @@ import {
   weeklySummary,
 } from '../../engine';
 import { dishArt, mealArt } from '../art';
-import { REACTIONS, SERVINGS_NOTE, cls, hasPartialServings, nobodyEats } from '../lib';
+import { REACTIONS, SERVINGS_NOTE, cls, dishNames, hasPartialServings, nobodyEats } from '../lib';
 import { worldText } from '../world';
 import { Art, ArtCluster } from './Art';
 import { Breaks } from './Breaks';
 import { SummaryBody } from './ChatCard';
 import { Icon } from './Icon';
 import { MealDetails, RakuBadge, StatusBadge, statusBadgeShown } from './MealDetails';
-import { NameText } from './NameText';
+import { MealNames, NameText } from './NameText';
 import { CostMeter, PRICE_SHORT_NOTE, USE_COST_NOTE, extrasLabelOf } from './SettingsFields';
 import { Sheet, scrollInSheet } from './Sheet';
 
@@ -310,7 +310,9 @@ function ExtraLines({ state, catalog, date }: { state: AppState; catalog: Catalo
             {EXTRA_SLOT_LABEL[x.slot]}
             <span className="sr-only">：</span>
           </span>
-          <span className="extra-name">{extraText(x)}</span>
+          <span className="extra-name">
+            <NameText name={extraText(x)} />
+          </span>
         </li>
       ))}
     </ul>
@@ -407,7 +409,9 @@ function DayCard({
                   <ArtCluster names={dishes[0] ? dishArt(dishes[0], catalog) : []} size={48} />
                   <span className="alt-body">
                     <span className="alt-no num">案{i + 1}</span>
-                    <span className="alt-names">{dishes.map((d, k) => d?.name ?? option[k]).join('／')}</span>
+                    <span className="alt-names">
+                      <MealNames names={dishNames(state, catalog, option)} />
+                    </span>
                   </span>
                   <span className="alt-min num">{minutes}分</span>
                 </button>

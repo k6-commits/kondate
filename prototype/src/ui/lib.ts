@@ -147,8 +147,9 @@ export function dishesOfMeal(state: AppState, catalog: Catalog, meal: PlannedMea
   return meal.dishIds.map((id) => findDish(state, catalog, id)).filter((d): d is Dish => !!d);
 }
 
-export function dishNames(state: AppState, catalog: Catalog, ids: string[]): string {
-  return ids.map((id) => findDish(state, catalog, id)?.name ?? id).join('／');
+/** 料理の名前（主菜が先）。 */
+export function dishNames(state: AppState, catalog: Catalog, ids: string[]): string[] {
+  return ids.map((id) => findDish(state, catalog, id)?.name ?? id);
 }
 
 /** 1食の目安時間：いちばん長い料理＋並行で作る分（エンジンの文面と同じ考え方）。 */

@@ -41,6 +41,7 @@ import { Art, ArtCluster } from './Art';
 import type { MemberDraft } from './Forms';
 import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, isMemberDraft, memberLine } from './Forms';
 import { Icon } from './Icon';
+import { NameText } from './NameText';
 import { NoticeSettings } from './Notices';
 import type { MealsValue } from './SettingsFields';
 import {
@@ -822,7 +823,9 @@ function FavoritesBlock({ state, catalog, live = false }: { state: AppState; cat
           {rows.map((r) => (
             <li key={r.id} className="fav-item">
               <ArtCluster names={r.arts} size={40} />
-              <span className="fav-name">{r.name}</span>
+              <span className="fav-name">
+                <NameText name={r.name} />
+              </span>
               {r.custom ? <span className="badge badge--planned">名前だけ</span> : null}
               {r.status === 'excluded' ? (
                 <span className="badge badge--warn">除外に当たるので出しません</span>

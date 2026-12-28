@@ -555,10 +555,6 @@
   font-weight: 700;
 }
 
-.pass-log-dishes {
-  word-break: auto-phrase;
-}
-
 .pass-log-count {
   font-size: 13px;
   color: var(--ink-soft);

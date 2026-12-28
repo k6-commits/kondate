@@ -514,7 +514,7 @@ function DishCard({
         {sides.length > 0 ? (
           <p className="fr-line">
             <span className="fr-key">いっしょに</span>
-            <span>{sides.join('／')}</span>
+            <NameText name={sides.join('・')} />
           </p>
         ) : null}
         <ul className="fr-uses" aria-label="使う物">

@@ -625,14 +625,20 @@ function DayRow({
         </span>
         <ArtCluster names={mealArt(state, catalog, meal)} size={54} />
         <span className="os-day-text">
-          <span className="os-day-name">{none ? NO_DINNER_TEXT : <NameText name={names[0] ?? '外食など'} />}</span>
+          <span className="os-day-name">
+            <NameText name={none ? NO_DINNER_TEXT : (names[0] ?? '外食など')} />
+          </span>
           {none ? null : (
             <>
               <span className={cls('os-day-fact', 'num', over && 'is-over')}>
                 {dayFact(state, catalog, meal)}
                 {over && desk.wish.minutes ? `（${desk.wish.minutes}分をこえます）` : ''}
               </span>
-              {names.length > 1 ? <span className="os-day-sides">{names.slice(1).join('／')}</span> : null}
+              {names.length > 1 ? (
+                <span className="os-day-sides">
+                  <NameText name={names.slice(1).join('・')} />
+                </span>
+              ) : null}
             </>
           )}
           {(meal.kind === 'raku' && !none) || kept || changed ? (
@@ -755,7 +761,11 @@ function SwapOptions({
                 <span className="os-day-name">
                   <NameText name={names[0] ?? ''} />
                 </span>
-                {names.length > 1 ? <span className="os-day-sides">{names.slice(1).join('／')}</span> : null}
+                {names.length > 1 ? (
+                  <span className="os-day-sides">
+                    <NameText name={names.slice(1).join('・')} />
+                  </span>
+                ) : null}
                 <span className="os-day-fact num">
                   {[o.after.country ? dayFact(state, catalog, o.after) : `${mealMinutes(state, catalog, o.after)}分`, yenDiffText(o.diff)].join('・')}
                 </span>

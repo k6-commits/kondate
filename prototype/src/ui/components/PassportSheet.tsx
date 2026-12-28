@@ -129,7 +129,9 @@ export function PassportSheet({
             {stamps.map((s) => (
               <li key={s.country}>
                 <span className="pass-log-country">{COUNTRY_LABEL[s.country]}</span>
-                <span className="pass-log-dishes">{s.dishIds.map((id) => findDish(state, catalog, id)?.name ?? id).join('・')}</span>
+                <span className="pass-log-dishes">
+                  <NameText name={s.dishIds.map((id) => findDish(state, catalog, id)?.name ?? id).join('・')} />
+                </span>
                 <span className="pass-log-count num">{s.count}回</span>
               </li>
             ))}

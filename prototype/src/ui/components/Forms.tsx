@@ -8,6 +8,7 @@ import { isRecord, isText, useDraftText } from '../drafts';
 import { ROLE_LABEL, ROLE_ORDER, WEEKDAYS_MON_FIRST, cls, normalizeForSearch } from '../lib';
 import { Art } from './Art';
 import { Icon } from './Icon';
+import { NameText } from './NameText';
 
 export interface MemberDraft {
   nickname: string;
@@ -669,7 +670,7 @@ export function DishPicker({
         onClick={() => toggle(d.id)}
       >
         {on ? <Icon name="check" size={15} /> : null}
-        {d.name}
+        <NameText name={d.name} />
         {s === 'excluded' ? <span className="chip-flag">除外</span> : s === 'uncertain' ? <span className="chip-flag">要確認</span> : null}
         {neverNote && levelOf(d) === 'never' ? <span className="chip-note">出さない国</span> : null}
       </button>

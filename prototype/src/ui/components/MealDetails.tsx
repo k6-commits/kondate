@@ -17,7 +17,7 @@ import {
 } from '../lib';
 import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
-import { NameText } from './NameText';
+import { MealNames, NameText } from './NameText';
 
 /**
  * 見出しに献立の状態の印（予定・未確認・作った など）を出すか。家で食べる人がいない日は出さない（中身の「夕食なし」で分かる）。
@@ -73,11 +73,13 @@ export function MealDetails({
         <div className="meal-top">
           <ArtCluster names={mealArt(state, catalog, meal)} size={72} />
           <div className="meal-main">
-            <p className="meal-empty">{NO_DINNER_TEXT}</p>
+            <p className="meal-empty">
+              <NameText name={NO_DINNER_TEXT} />
+            </p>
             {meal.dishIds.length > 0 ? (
               <p className="meal-was">
                 <span className="meal-was-key">もとの献立</span>
-                <span>{dishNames(state, catalog, meal.dishIds)}</span>
+                <MealNames names={dishNames(state, catalog, meal.dishIds)} />
               </p>
             ) : null}
           </div>

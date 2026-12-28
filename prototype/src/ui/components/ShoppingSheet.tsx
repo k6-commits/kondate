@@ -8,6 +8,7 @@ import { cls, leftCount, quantityOf } from '../lib';
 import { Art } from './Art';
 import { Breaks } from './Breaks';
 import { Icon } from './Icon';
+import { NameText } from './NameText';
 import { PACK_COST_NOTE, PRICE_SHORT_NOTE } from './SettingsFields';
 import { Sheet } from './Sheet';
 
@@ -188,7 +189,9 @@ export function ShoppingSheet({
                           />
                           <Art name={ingredientArt(item.ingredientId)} size={42} className="item-art" />
                           <label htmlFor={inputId} className="item-label">
-                            <span className="item-name">{item.name}</span>
+                            <span className="item-name">
+                              <NameText name={item.name} />
+                            </span>
                             <span className="item-qty num">{quantityOf(item.name, item.label)}</span>
                           </label>
                           {item.notes.length > 0 || item.uncertain || item.forDates.length > 0 ? (

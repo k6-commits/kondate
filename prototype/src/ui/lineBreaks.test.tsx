@@ -26,6 +26,23 @@ function pieces(box: Element): string[] {
   return text(box).split(/\s+/);
 }
 
+const DISHES = [...defaultCatalog.dishes, ...defaultCatalog.extras].map((d) => d.name);
+
+/**
+ * 料理の名前のすぐあとに、折ってよい所がないまま続く文（「さばの味噌煮／豆腐と…」）。名前は NameText で出すと、意味の切れ目で折れる。
+ * トークのふきだしは、ふつうの文なので見ない。
+ */
+function runTogether(): string[] {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const out: string[] = [];
+  while (walker.nextNode()) {
+    const text = walker.currentNode.nodeValue ?? '';
+    if (walker.currentNode.parentElement?.closest('.bubble')) continue;
+    if (DISHES.some((name) => ['／', '・', '（'].some((mark) => text.includes(name + mark) && !text.endsWith(name + mark)))) out.push(text);
+  }
+  return out;
+}
+
 it('breakParts：「、」「：」「・」のあとと、「（」の前で分ける。つなげると、もとの文と同じ', () => {
   expect(breakParts('買い物リストも、いっしょにできる')).toEqual(['買い物リストも、', 'いっしょにできる']);
   expect(breakParts('合計の目安：約1,420円')).toEqual(['合計の目安：', '約1,420円']);
@@ -39,6 +56,7 @@ it('どの画面でも、言葉の途中で折らない箱の文には、折っ�
   const look = (where: string) => {
     const missing = [...document.querySelectorAll(KEEP_ALL.join(','))].flatMap(pieces).filter((p) => /[、：・]./.test(p) || /.（/.test(p));
     expect(missing, where).toEqual([]);
+    expect(runTogether(), `${where}（続けて書いた料理の名前）`).toEqual([]);
     for (const s of KEEP_ALL) if (document.querySelector(s)) seen.add(s);
   };
   const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
@@ -68,6 +86,10 @@ it('どの画面でも、言葉の途中で折らない箱の文には、折っ�
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
   window.localStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ clock: 'calendar' }));
   for (const hash of ['talk', 'today', 'week', 'shopping', 'household', 'fridge', 'fridge-dishes', 'world', 'passport']) await open(`#${hash}`);
+  await open('#week');
+  fireEvent.click(screen.getAllByRole('button', { name: '差し替え' })[0]);
+  expect(document.querySelectorAll('.alt-names').length).toBeGreaterThan(0);
+  look('別の案');
   await open('#cook');
   press('作りはじめる');
   for (let step = 1; screen.queryByRole('button', { name: 'できた' }) === null; step++) {

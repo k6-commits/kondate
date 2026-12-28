@@ -1002,11 +1002,18 @@ h4 {
   overflow-wrap: anywhere;
 }
 
-/* 2つ以上の名前を続けて書く所は、文節で折り返す（対応しているブラウザだけ）。 */
-.week-names,
-.extra-name,
-.alt-names {
-  word-break: auto-phrase;
+/* 1食の料理の名前（主菜と、その下に小さく、ほかの料理。NameText.tsx の MealNames）。 */
+.meal-names {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.45;
+}
+
+.meal-sides {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--ink-soft);
 }
 
 .dish-name {

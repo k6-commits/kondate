@@ -14,3 +14,23 @@ export function NameText({ name }: { name: string }) {
     </span>
   );
 }
+
+/**
+ * 1食の料理の名前。主菜の下に、ほかの料理を小さく並べる。「／」でつないで1つの文にすると、せまい所で語の途中や「／」の前で折れて、
+ * どこからが次の料理か分かりにくい（「／」は、読み上げのための区切りとしてだけ残す）。
+ */
+export function MealNames({ names }: { names: string[] }) {
+  return (
+    <span className="meal-names">
+      <NameText name={names[0] ?? ''} />
+      {names.length > 1 ? (
+        <>
+          <span className="sr-only">／</span>
+          <span className="meal-sides">
+            <NameText name={names.slice(1).join('・')} />
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
+}

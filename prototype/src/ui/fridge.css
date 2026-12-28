@@ -4,7 +4,7 @@
  */
 
 /* 文は、言葉の途中で折り返さない（対応していないブラウザでは、ふつうに折り返す）。 */
-.sheet[data-sheet^="fridge"] :is(.hint, .empty, .os-by, .os-notice, .fr-reply, .fr-text, .fr-line, .fr-notices) {
+.sheet[data-sheet^="fridge"] :is(.hint, .empty, .os-by, .os-notice, .fr-reply, .fr-text, .fr-notices) {
   word-break: auto-phrase;
 }
 

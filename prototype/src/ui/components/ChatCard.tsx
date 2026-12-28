@@ -17,6 +17,7 @@ import { NO_DINNER_TEXT, cls, dishNames, leftCount, nobodyEats } from '../lib';
 import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
 import { MealDetails, RakuBadge, StatusBadge, statusBadgeShown } from './MealDetails';
+import { MealNames, NameText } from './NameText';
 
 export interface CardHandlers {
   onOpenWeek: (weekStart: ISODate) => void;
@@ -76,11 +77,13 @@ function WeekCard({ weekStart, state, catalog, handlers }: { weekStart: ISODate;
                 <ArtCluster names={mealArt(state, catalog, m)} size={40} />
                 <span className="week-names">
                   {none ? (
-                    <span className="week-none">{NO_DINNER_TEXT}</span>
+                    <span className="week-none">
+                      <NameText name={NO_DINNER_TEXT} />
+                    </span>
                   ) : (
                     <>
                       {m.kind === 'raku' ? <RakuBadge /> : null}
-                      <span>{m.dishIds.length > 0 ? dishNames(state, catalog, m.dishIds) : '外食や買ってきたもの'}</span>
+                      <MealNames names={m.dishIds.length > 0 ? dishNames(state, catalog, m.dishIds) : ['外食や買ってきたもの']} />
                     </>
                   )}
                 </span>
@@ -213,7 +216,7 @@ function AlternativesCard({ date, options, state, catalog }: { date: ISODate; op
                 <ArtCluster names={main ? dishArt(main, catalog) : []} size={44} />
                 <span className="alt-body">
                   <span className="alt-no num">案{i + 1}</span>
-                  <span>{o.map((id) => findDish(state, catalog, id)?.name ?? id).join('／')}</span>
+                  <MealNames names={dishNames(state, catalog, o)} />
                 </span>
               </li>
             );
