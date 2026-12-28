@@ -295,6 +295,8 @@
   font-weight: 700;
   line-height: 1.45;
   word-break: auto-phrase;
+  /* auto-phrase が使えない iPhone で、最後の1文字だけが次の行に落ちないように。 */
+  text-wrap: balance;
 }
 
 .point-text {
