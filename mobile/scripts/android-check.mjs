@@ -683,7 +683,7 @@ async function keeps() {
     must(JSON.stringify(after.household) === JSON.stringify(before.household), '家族の設定が違う');
     must(after.meals.length === before.meals.length, '献立が違う');
     note(`家族${after.household.members.length}人・献立${after.meals.length}日分が戻った`);
-    await shot('restored');
+    await settled('restored');
   });
 
   await check('夕方の通知（端末の時計を進めて確かめる）', async (note) => {
