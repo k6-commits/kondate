@@ -59,6 +59,7 @@ describe('nameParts', () => {
     // 「いまある物で作る」の札（1行に5〜6字）でも、語の途中で折れない
     expect(split('牛こま切れ肉')).toBe('牛こま|切れ肉');
     expect(split('スナップえんどう')).toBe('スナップ|えんどう');
+    expect(split('さやいんげん')).toBe('さや|いんげん');
     expect(split('冷凍ミックスベジタブル')).toBe('冷凍|ミックス|ベジタブル');
     expect(split('ライスペーパー')).toBe('ライス|ペーパー');
     for (const i of defaultCatalog.ingredients) {

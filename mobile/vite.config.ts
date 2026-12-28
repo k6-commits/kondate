@@ -21,8 +21,8 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     // Android は WebView 105 から（capacitor.config.ts の minWebViewVersion）、iPhone は iOS 16.4 から
-    // （書き込みを読む決まりで使う正規表現の「後読み」が、そこからなので）。
-    target: ['chrome105', 'safari16.4'],
+    // （書き込みを読む決まりで使う正規表現の「後読み」が、そこからなので）。safari と書くと Mac の Safari のことになり、iPhone だけに要る CSS（-webkit-text-size-adjust）が消える。
+    target: ['chrome105', 'ios16.4'],
     // 食べものの絵と書体は、JS・CSS に埋め込まず、ファイルのままにする（使うときに、アプリの中から読む）。
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 3000,

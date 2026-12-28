@@ -126,6 +126,8 @@ body {
   line-height: 1.65;
   /* 「ー」や小さい「ゃ」が行の頭に来ないようにする（「キーマカレ／ー」と折れない）。 */
   line-break: strict;
+  /* 最後の行が「す。」だけにならないように（対応しているブラウザだけ）。 */
+  text-wrap: pretty;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }

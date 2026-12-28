@@ -116,15 +116,10 @@ async function ready(id) {
   return again === null ? '起動し直しても、通知の問い合わせに答えない' : `起動し直して、通知の問い合わせに答えるまで ${again}秒`;
 }
 
-/** 試験を走らせる。結果の行だけを出し、全部の記録はファイルに残す。 */
-async function test(id, name, tests) {
-  const bundle = join(OUT, `${name}.xcresult`);
-  await rm(bundle, { recursive: true, force: true });
-  const log = createWriteStream(join(OUT, `${name}.log`));
-  const args = ['test-without-building', '-project', PROJECT, '-scheme', 'App', '-destination', `id=${id}`, '-derivedDataPath', resolve(opt.built), '-resultBundlePath', bundle, '-testLanguage', 'ja', '-testRegion', 'JP'];
-  const child = spawn('xcodebuild', [...args, ...tests.map((t) => `-only-testing:AppUITests/AppUITests/${t}`)], {
-    env: { ...process.env, TEST_RUNNER_TIMERS: JSON.stringify(await shortTimers()) },
-  });
+/** xcodebuild を走らせて、言ったことを全部返す。記録のファイルにも書く。 */
+async function xcodebuild(args, file, flags) {
+  const log = createWriteStream(file, { flags });
+  const child = spawn('xcodebuild', args, { env: { ...process.env, TEST_RUNNER_TIMERS: JSON.stringify(await shortTimers()) } });
   let text = '';
   for (const stream of [child.stdout, child.stderr]) {
     stream.on('data', (part) => {
@@ -134,6 +129,23 @@ async function test(id, name, tests) {
   }
   const code = await new Promise((done) => child.on('close', done));
   log.end();
+  return { text, code };
+}
+
+/**
+ * 試験を走らせる。結果の行だけを出し、全部の記録はファイルに残す。
+ * 試験の道具が、アプリを開く前に止まることがある（"The test runner hung before establishing connection."）。1つも始まらなかったら、1回だけやり直す。
+ */
+async function test(id, name, tests) {
+  const bundle = join(OUT, `${name}.xcresult`);
+  const args = ['test-without-building', '-project', PROJECT, '-scheme', 'App', '-destination', `id=${id}`, '-derivedDataPath', resolve(opt.built), '-resultBundlePath', bundle, '-testLanguage', 'ja', '-testRegion', 'JP', ...tests.map((t) => `-only-testing:AppUITests/AppUITests/${t}`)];
+  await rm(bundle, { recursive: true, force: true });
+  let { text, code } = await xcodebuild(args, join(OUT, `${name}.log`), 'w');
+  if (!text.includes("Test Case '-[")) {
+    say(`${name}：試験が1つも始まらないまま終わったので、もう1回走らせる`);
+    await rm(bundle, { recursive: true, force: true });
+    ({ text, code } = await xcodebuild(args, join(OUT, `${name}.log`), 'a'));
+  }
   const notes = await pictures(bundle, name).catch((e) => {
     say(`写真を取り出せない：${e.message}`);
     return {};
@@ -146,7 +158,7 @@ async function test(id, name, tests) {
     why: [...text.matchAll(new RegExp(`error: -\\[AppUITests\\.AppUITests ${t}\\] : (.+)`, 'g'))].map((m) => m[1]),
     notes: notes[t] ?? [],
   }));
-  if (code !== 0 && results.every((r) => r.ok)) results.push({ test: name, ok: false, seconds: 0, why: [text.split('\n').filter((l) => /error:|\*\* TEST/.test(l)).slice(-6).join('／') || `xcodebuild ${code}`], notes: [] });
+  if (code !== 0 && results.every((r) => r.ok)) results.push({ test: name, ok: false, seconds: 0, why: [text.split('\n').filter((l) => /error:|encountered an error|\*\* TEST/.test(l)).slice(-6).join('／') || `xcodebuild ${code}`], notes: [] });
   say(`${name}：${results.map((r) => `${r.ok ? '✓' : '✗'} ${r.test} ${r.seconds}秒`).join('、')}`);
   return results;
 }

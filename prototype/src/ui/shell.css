@@ -294,8 +294,10 @@
   font-size: 15.5px;
   font-weight: 700;
   line-height: 1.45;
+  /* auto-phrase が使えない iPhone では「、」のあとでだけ折る。最後の1文字だけが、次の行に落ちないように。 */
+  word-break: keep-all;
   word-break: auto-phrase;
-  /* auto-phrase が使えない iPhone で、最後の1文字だけが次の行に落ちないように。 */
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
@@ -412,8 +414,6 @@
   font-size: 14px;
   line-height: 1.5;
   color: var(--ink);
-  /* 最後の行が「す。」だけにならないように。 */
-  text-wrap: pretty;
 }
 
 .update-actions {

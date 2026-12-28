@@ -406,10 +406,8 @@ async function timers() {
     await phone.key('HOME');
     // 裏に回ったアプリは、端末が、いつ終わらせてもよいことになっている（使えるメモリーが足りないときなど）。
     if (closed) {
-      await until('アプリを終わらせられない', async () => {
-        await phone.shell(`am kill ${APP}`);
-        return !(await phone.pid(APP));
-      }, 20_000, 1000);
+      const stayed = await phone.close(APP);
+      if (stayed) note(`頼むだけでは終わらないので、端末がメモリーを空けるときと同じ合図で終わらせた（${stayed}）`);
     }
     const late = await lateness(+new Date(timer.schedule.at), '時間です', 150_000);
     note(`${times}分のタイマーで、${late}秒おくれ`);

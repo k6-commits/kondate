@@ -141,6 +141,26 @@ export async function closeDialogs() {
   return closed;
 }
 
+/**
+ * 裏に回ったアプリを終わらせる（強制停止とちがい、予約した通知は残る）。
+ * 頼むだけ（am kill）では終わらない端末（Android 8）では、管理者になって、端末がメモリーを空けるときと同じ合図を送る。そのときは、端末から見たアプリの様子を返す。
+ */
+export async function close(app) {
+  const asked = async () => {
+    await shell(`am kill ${app}`);
+    return !(await pid(app));
+  };
+  if (await until('終わらない', asked, 10_000, 1000).catch(() => false)) return '';
+  const how = await shell(`dumpsys activity oom | grep -m1 -A2 ":${app}/"`).catch(() => '');
+  await root();
+  await until('アプリを終わらせられない', async () => {
+    const id = await pid(app);
+    if (id) await shell(`kill -9 ${id}`);
+    return !id;
+  }, 10_000, 500);
+  return how.replace(/\s+/g, ' ').slice(0, 200);
+}
+
 /** 端末（Android）が、そのアプリを終わらせた記録：[{ id: 番号, why: 理由 }]。道具が閉じた分は、入れない。 */
 export async function kills(app) {
   const lines = await shell(`logcat -d -s ActivityManager:I | grep -E "Killing [0-9]+:${app}/"`).catch(() => '');

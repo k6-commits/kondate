@@ -77,6 +77,17 @@ final class AppUITests: XCTestCase {
         return true
     }
 
+    /// 押して、次の画面の物（next）が出るのを待つ。iOS 16 では、画面の外から自動で送ってきた直後の1回めが効かないことがあるので、出なければ、もう1回だけ押す。
+    @MainActor private func tap(_ element: XCUIElement, _ what: String, opens next: XCUIElement) -> Bool {
+        guard tap(element, what) else { return false }
+        if next.waitForExistence(timeout: 10) { return true }
+        if element.exists { element.tap() }
+        if next.waitForExistence(timeout: 20) { return true }
+        picture("x-\(what)")
+        XCTFail("\(what) を押しても、次の画面が出ない")
+        return false
+    }
+
     /// 動いている物（シートが開くところ・文字の知らせ）が止まるのを待つ。
     @MainActor private func settle(_ seconds: TimeInterval = 1) {
         Thread.sleep(forTimeInterval: seconds)
@@ -113,8 +124,8 @@ final class AppUITests: XCTestCase {
             tap(button("次へ"), "次へ（\(step)）")
             settle(0.7)
             if pictures && step == 2 { picture("onboarding") }
-            // 画面の下のほうにある欄。押すと、キーボードの上まで動いてくる。
-            let price = page.textFields.matching(named("ほかの金額")).firstMatch
+            // 画面の下のほうにある欄。押すと、キーボードの上まで動いてくる。iOS 16 は、欄の名前を別の部品として伝えてくるので、中に出ている例でも探す。
+            let price = page.textFields.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [named("ほかの金額"), NSPredicate(format: "placeholderValue == %@", "例：12000")])).firstMatch
             if pictures && step == 3, tap(price, "ほかの金額") {
                 settle()
                 picture("keyboard-low")
@@ -218,9 +229,9 @@ final class AppUITests: XCTestCase {
 
         // 今週の料理の中で、いちばん短いタイマーを探す（short は、短い順）。
         var best: (day: Int, timer: ShortTimer)?
+        let start = button("作りはじめる")
         for day in 0..<days.count {
-            guard tap(days.element(boundBy: day), "\(day + 1)日目の作り方") else { return }
-            XCTAssertTrue(button("作りはじめる").waitForExistence(timeout: 20), "料理モードが開かない")
+            guard tap(days.element(boundBy: day), "\(day + 1)日目の作り方", opens: start) else { return }
             settle(0.5)
             if day == 0 { picture("cook") }
             let names = try buttonNames()
@@ -234,10 +245,10 @@ final class AppUITests: XCTestCase {
         }
         guard let best else { return XCTFail("時間をはかる手順がない") }
 
-        tap(days.element(boundBy: best.day), "作り方")
+        guard tap(days.element(boundBy: best.day), "作り方", opens: start) else { return }
         tap(button(best.timer.name), best.timer.name)
         settle(0.5)
-        tap(button("作りはじめる"), "作りはじめる")
+        tap(start, "作りはじめる")
         for _ in 0..<best.timer.step {
             tap(button("次へ"), "次へ")
             settle(0.5)

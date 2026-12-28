@@ -83,7 +83,8 @@
   margin: 2px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  /* スマホの幅（360〜440px）では、いつも4列。5列だと札が細くて、「さやいんげ／ん」のように折れる。 */
+  grid-template-columns: repeat(auto-fill, minmax(76.5px, 1fr));
   gap: 8px;
 }
 
