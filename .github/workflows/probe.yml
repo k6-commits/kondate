@@ -15,7 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 30, 31, 33]
+        include:
+          - { api: 26, walk: true }
+          - { api: 33, walk: false }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,7 +26,7 @@ jobs:
         with:
           name: android
           path: app
-          run-id: 52193428165
+          run-id: 52195376271
           github-token: ${{ github.token }}
       - name: 端末を作り、新しい表示部品に替える
         env:
@@ -69,7 +71,7 @@ jobs:
             adb install webview.apk
           else
             # Android 8 のこの端末は、使える部品の一覧に、Google の名前（com.google.android.webview など）しか載っていない。
-            # 一覧を上書きする小さなアプリ（オーバーレイ）を作って置き、部品はシステムの場所に、じかに置く。
+            # 一覧を上書きする小さなアプリ（オーバーレイ）を作って置き、部品は、ふつうのアプリとして入れる（システムの場所に置くと、中のプログラムが見つからない）。
             mkdir -p ov/res/xml
             printf '%s' '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="probe.webview.overlay" android:versionCode="1" android:versionName="1"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="26"/><overlay android:targetPackage="android" android:priority="1" android:isStatic="true"/><application android:hasCode="false"/></manifest>' > ov/AndroidManifest.xml
             printf '%s' '<webviewproviders><webviewprovider description="Android WebView" packageName="com.android.webview" availableByDefault="true"/></webviewproviders>' > ov/res/xml/config_webview_packages.xml
@@ -79,21 +81,36 @@ jobs:
             keytool -genkeypair -keystore ov/k.jks -storepass android -alias a -keyalg RSA -keysize 2048 -validity 3650 -dname CN=probe
             "$tools/apksigner" sign --ks ov/k.jks --ks-pass pass:android --out ov/overlay.apk ov/raw.apk
             adb remount
-            adb shell mkdir -p /vendor/overlay /system/app/webview
+            adb shell mkdir -p /vendor/overlay
             adb push ov/overlay.apk /vendor/overlay/webview-list.apk
-            adb push webview.apk /system/app/webview/webview.apk
-            adb shell "chmod 755 /vendor/overlay /system/app/webview; chmod 644 /vendor/overlay/webview-list.apk /system/app/webview/webview.apk; restorecon -R /vendor/overlay /system/app/webview; ls -lZ /vendor/overlay /system/app/webview"
+            adb shell "chmod 755 /vendor/overlay; chmod 644 /vendor/overlay/webview-list.apk; restorecon -R /vendor/overlay; ls -lZ /vendor/overlay"
             restart
-            adb shell pm path com.android.webview; adb shell dumpsys package com.android.webview | grep -m1 versionName || true
+            adb install webview.apk
+            adb shell dumpsys package com.android.webview | grep -E 'versionName|primaryCpuAbi|codePath' || true
             adb shell "ls -l /data/resource-cache; logcat -d | grep -i -E 'idmap|webviewupdat' | head -20" || true
           fi
           adb shell cmd webviewupdate set-webview-implementation com.android.webview || true
           sleep 5
           adb shell dumpsys webviewupdate | tee shots/webview.txt | head -20
       - name: 触って確かめる
+        if: matrix.walk
         env:
           API: ${{ matrix.api }}
         run: node mobile/scripts/android-check.mjs --apk app/inspect.apk --timers app/timers.json --out shots --name "Android API $API"
+      - name: 画面を出す部品がないときの案内を写す
+        if: always()
+        run: |
+          adb shell 'getprop persist.sys.locale'
+          [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" = ja-JP ] || { adb shell 'setprop persist.sys.locale ja-JP; stop; sleep 2; start'; sleep 40; timeout 60 adb wait-for-device; for _ in $(seq 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 1; done; sleep 15; }
+          adb shell settings put global hide_error_dialogs 1
+          adb uninstall com.android.webview || true
+          adb shell pm path app.netlify.kimetoku.trial || adb install app/inspect.apk
+          adb shell input keyevent 82 || true
+          look() { adb shell am force-stop app.netlify.kimetoku.trial; adb shell am start -W -n app.netlify.kimetoku.trial/app.netlify.kimetoku.MainActivity; sleep 5; adb exec-out screencap -p > "shots/z-$1.png"; }
+          look plain
+          adb shell settings put system font_scale 1.3; look big
+          adb shell settings put system font_scale 1.0; adb shell cmd uimode night yes || true; look dark
+          adb logcat -d | grep -E 'AndroidRuntime|FATAL' | tail -20 || true
       - name: 端末の記録を残す
         if: always()
         run: timeout 60 adb logcat -d > shots/logcat.txt || true
