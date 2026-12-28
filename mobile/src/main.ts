@@ -5,6 +5,7 @@ import { Keyboard } from '@capacitor/keyboard';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { setDevice } from '../../prototype/src/device';
 import { pressBack } from '../../prototype/src/device/back';
+import { followField } from '../../prototype/src/device/field';
 import { createMirror } from '../../prototype/src/device/mirror';
 import { mount } from '../../prototype/src/ui/mount';
 import { STORED_KEYS } from '../../prototype/src/ui/storage';
@@ -29,8 +30,12 @@ async function start(root: HTMLElement): Promise<void> {
   const [version] = await Promise.all([App.getInfo().then((info) => info.version, () => ''), mirror.restore()]);
   const ios = Capacitor.getPlatform() === 'ios';
   setDevice(createDevice(ios ? 'ios' : 'android', version, mirror.write));
-  // iPhone：キーボードの上に、閉じるボタンを出す（部品は、消してしまう。数字のキーボードには、ほかに閉じるキーがない）。
-  if (ios) void Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => undefined);
+  if (ios) {
+    // キーボードの上に、閉じるボタンを出す（部品は、消してしまう。数字のキーボードには、ほかに閉じるキーがない）。
+    void Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => undefined);
+    // キーボードを出したとき、押した欄がそのうしろに隠れないようにする（Android は、WebView が自分でそうする）。
+    followField();
+  }
 
   // 裏に回るとき：ためている控えを、すぐに書く（このあと、いつ終わらされるか分からない）。
   void App.addListener('pause', () => void mirror.flush());

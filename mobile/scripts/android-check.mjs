@@ -591,7 +591,7 @@ async function covered() {
 }
 
 async function keyboard() {
-  await check('キーボードの高さが変わっても、画面の下が隠れない', async (note) => {
+  await check('キーボードを出しても、画面の下と、下のほうの記入欄が隠れない', async (note) => {
     await restart();
     const field = { sel: '.composer textarea, .composer input' };
     await tap(field);
@@ -613,6 +613,29 @@ async function keyboard() {
     await shot('keyboard-kinds');
     must(seen.some((s) => s.hidden !== null), 'キーボードの場所が読めない');
     must(seen.every((s) => s.hidden === null || Math.abs(s.hidden) <= 4), '画面の下が、キーボードに隠れている（または、すき間がある）');
+    await back();
+
+    // 画面の下の端にある欄（食費の「ほかの金額」）を、そのまま指で押す。キーボードが出たら、その上まで動いて、全部見えるか。
+    await open('家族と設定');
+    const price = () =>
+      page.js(() => {
+        const e = document.querySelector('.budget-other input');
+        const r = e.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const seen = [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(x, y) === e);
+        return { x, y: (r.top + r.bottom) / 2, top: Math.round(r.top), bottom: Math.round(r.bottom), view: innerHeight, ok: seen && document.activeElement === e };
+      });
+    await page.js(() => document.querySelector('.budget-other input').scrollIntoView({ block: 'end', behavior: 'instant' }));
+    await phone.still();
+    const from = await price();
+    await tapAt(from.x, from.y);
+    await until('下のほうの記入欄を押しても、キーボードが出ない', async () => (await price()).view < from.view - 100, 12_000);
+    await sleep(1000);
+    const to = await price();
+    await shot('keyboard-low');
+    note(`下のほうの記入欄：${from.top}〜${from.bottom}（画面は ${from.view} まで）→ キーボードが出たあと ${to.top}〜${to.bottom}（${to.view} まで）`);
+    must(from.bottom > to.view, '確かめる欄が、はじめからキーボードより上にある');
+    must(to.ok, '下のほうの記入欄が、キーボードに隠れている');
     await back();
   });
 }
