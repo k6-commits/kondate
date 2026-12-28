@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 28, 29, 30, 31, 33]
+        api: [26, 28]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,7 +24,7 @@ jobs:
         with:
           name: android
           path: app
-          run-id: 52186525381
+          run-id: 52191477389
           github-token: ${{ github.token }}
       - name: 端末を作り、新しい表示部品に替える
         env:
@@ -68,13 +68,24 @@ jobs:
           if [ "$API" -ge 28 ]; then
             adb install webview.apk
           else
-            # Android 8 は、もとからシステムに入っている部品だけを使う。システムの場所に、じかに置く。
-            adb shell df /system; adb remount
-            adb shell mkdir -p /system/app/webview
+            # Android 8 のこの端末は、使える部品の一覧に、Google の名前（com.google.android.webview など）しか載っていない。
+            # 一覧を上書きする小さなアプリ（オーバーレイ）を作って置き、部品はシステムの場所に、じかに置く。
+            mkdir -p ov/res/xml
+            printf '%s' '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="probe.webview.overlay" android:versionCode="1" android:versionName="1"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="26"/><overlay android:targetPackage="android" android:priority="1" android:isStatic="true"/><application android:hasCode="false"/></manifest>' > ov/AndroidManifest.xml
+            printf '%s' '<webviewproviders><webviewprovider description="Android WebView" packageName="com.android.webview" availableByDefault="true"/></webviewproviders>' > ov/res/xml/config_webview_packages.xml
+            tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$tools/aapt2" compile --dir ov/res -o ov/res.zip
+            "$tools/aapt2" link -o ov/raw.apk --manifest ov/AndroidManifest.xml -I "$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)" ov/res.zip
+            keytool -genkeypair -keystore ov/k.jks -storepass android -alias a -keyalg RSA -keysize 2048 -validity 3650 -dname CN=probe
+            "$tools/apksigner" sign --ks ov/k.jks --ks-pass pass:android --out ov/overlay.apk ov/raw.apk
+            adb remount
+            adb shell mkdir -p /vendor/overlay /system/app/webview
+            adb push ov/overlay.apk /vendor/overlay/webview-list.apk
             adb push webview.apk /system/app/webview/webview.apk
-            adb shell "chmod 755 /system/app/webview; chmod 644 /system/app/webview/webview.apk; chcon -R u:object_r:system_file:s0 /system/app/webview"
+            adb shell "chmod 755 /vendor/overlay /system/app/webview; chmod 644 /vendor/overlay/webview-list.apk /system/app/webview/webview.apk; restorecon -R /vendor/overlay /system/app/webview; ls -lZ /vendor/overlay /system/app/webview"
             restart
             adb shell pm path com.android.webview; adb shell dumpsys package com.android.webview | grep -m1 versionName || true
+            adb shell "ls -l /data/resource-cache; logcat -d | grep -i -E 'idmap|webviewupdat' | head -20" || true
           fi
           adb shell cmd webviewupdate set-webview-implementation com.android.webview || true
           sleep 5
