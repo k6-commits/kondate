@@ -7,10 +7,18 @@ permissions:
   contents: read
 jobs:
   walk:
-    name: 古い iOS で開く
+    name: iOS ${{ matrix.ios }} で開く
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ios: '16.4', os: macos-15, xcode: '26.3', get: true }
+          - { ios: '17.5', os: macos-15, xcode: '26.3', get: true }
+          - { ios: '18.6', os: macos-15, xcode: '26.3' }
+          - { ios: '26.5', os: macos-26, xcode: '26.6' }
     # 組み立ては少し前の Xcode（26.3）。古い iOS での画面の動きを見るだけなので、これで足りる（混んでいる xcode-27 の Mac を待たない）。
-    runs-on: macos-15
-    timeout-minutes: 90
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -26,7 +34,7 @@ jobs:
           npm run sync:ios --prefix mobile
       - name: シミュレーターに入れる形で組み立てる
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app
+          sudo xcode-select -s /Applications/Xcode_${{ matrix.xcode }}.app
           xcodebuild -version
           cd mobile/ios/App
           xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/sim.log" | head -40; tail -30 "$RUNNER_TEMP/sim.log"; exit 1; }
@@ -114,7 +122,7 @@ jobs:
           echo "$runtime"
           dir="shots/ios$1"; mkdir -p "$dir"
           id=$(xcrun simctl create "小さい iPhone $1" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")
-          time xcrun simctl bootstatus "$id" -b | tail -1
+          date +%T; time xcrun simctl bootstatus "$id" -b | tail -1; date +%T
           xcrun simctl install "$id" app/App.app
           ( sleep 480; xcrun simctl terminate "$id" app.netlify.kimetoku ) > /dev/null 2>&1 &
           guard=$!
@@ -129,26 +137,22 @@ jobs:
           kill "$guard" 2> /dev/null || true
           xcrun simctl shutdown "$id"
           SH
-      - name: iOS 18
-        run: bash walk.sh 18.
-      - name: iOS 26
-        if: always()
-        run: bash walk.sh 26.
-      - name: いちばん古い iOS を取ってくる
-        if: always()
+      - name: 古い iOS を取ってくる
+        if: matrix.get
+        timeout-minutes: 30
         run: |
           df -g / | tail -1
           [ "$(df -g / | awk 'NR==2{print $4}')" -ge 25 ] || sudo rm -rf /Applications/Xcode_16.1.app /Applications/Xcode_16.2.app
-          (time xcodebuild -downloadPlatform iOS -buildVersion 16.4) > shots/get.log 2>&1 || (time xcodes runtimes install 'iOS 16.4') >> shots/get.log 2>&1 || true
+          (time xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.ios }}) > shots/get.log 2>&1 || (time xcodes runtimes install 'iOS ${{ matrix.ios }}') >> shots/get.log 2>&1 || true
           tail -c 600 shots/get.log
           xcrun simctl list runtimes
-          df -h /
-      - name: iOS 16.4
-        if: always()
-        run: bash walk.sh 16.
+          df -g / | tail -1
+      - name: 開いて、順に押す
+        timeout-minutes: 25
+        run: bash walk.sh ${{ matrix.ios }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: shots-old
+          name: shots-old-${{ matrix.ios }}
           path: shots
           retention-days: 7
