@@ -1855,7 +1855,7 @@ h4 {
   grid-column: 1;
   grid-row: 1;
   font-size: 15px;
-  /* 「約／7,670円」と金額の途中で折り返さない（「合計の目安：」のあとで折る）。 */
+  /* 「約／7,670円」と金額の途中で折り返さない（「合計の目安：」のあとで折る。components/Breaks.tsx）。 */
   word-break: keep-all;
 }
 

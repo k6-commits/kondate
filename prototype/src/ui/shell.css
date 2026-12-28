@@ -294,7 +294,7 @@
   font-size: 15.5px;
   font-weight: 700;
   line-height: 1.45;
-  /* auto-phrase が使えない iPhone では「、」のあとでだけ折る。最後の1文字だけが、次の行に落ちないように。 */
+  /* auto-phrase が使えない iPhone では、「、」のあとでだけ折る（components/Breaks.tsx）。最後の1文字だけが、次の行に落ちないように。 */
   word-break: keep-all;
   word-break: auto-phrase;
   overflow-wrap: anywhere;
@@ -735,7 +735,7 @@
   margin: 0;
 }
 
-/* 金額と時間の途中（「約」と数字のあいだ）で折り返さない。言葉の切れ目（読点・中黒・空白）で折り返す。 */
+/* 金額と時間の途中（「約」と数字のあいだ）で折り返さない。言葉の切れ目（読点・中黒・空白）で折り返す（components/Breaks.tsx）。 */
 .cost-sub,
 .week-cost > .hint {
   word-break: keep-all;

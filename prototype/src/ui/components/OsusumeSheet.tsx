@@ -45,6 +45,7 @@ import type { OsusumeStep } from '../osusume';
 import type { OsusumeDesk, OsusumeDraft, OsusumeTools } from '../useOsusume';
 import { countryChoices, shortDishName } from '../world';
 import { Art, ArtCluster } from './Art';
+import { Breaks } from './Breaks';
 import { RadioSeg, WeekdayPicker } from './Forms';
 import { Icon, Tick } from './Icon';
 import { RakuBadge, Warnings } from './MealDetails';
@@ -534,9 +535,13 @@ function WeekStep({ state, catalog, tools, desk, draft, onOpen, onDecide, onBack
       <section className="panel week-cost os-cost" aria-label="食費と時間の目安">
         <WishButton onOpen={onOpen} />
         <CostMeter label="食費" cost={plan.cost} budget={wish.budget} extrasLabel={extrasLabelOf(state.household.settings)} />
-        {store > 0 ? <p className="hint num">買い物では、パック単位で買うので、{yenText(store)}の見込みです。</p> : null}
+        {store > 0 ? (
+          <p className="hint num">
+            <Breaks text={`買い物では、パック単位で買うので、${yenText(store)}の見込みです。`} />
+          </p>
+        ) : null}
         <p className="hint num">
-          作る時間は、1日 平均 {plan.average}分{plan.longest > plan.average ? `、長い日で ${plan.longest}分` : ''}です。
+          <Breaks text={`作る時間は、1日 平均 ${plan.average}分${plan.longest > plan.average ? `、長い日で ${plan.longest}分` : ''}です。`} />
         </p>
       </section>
 

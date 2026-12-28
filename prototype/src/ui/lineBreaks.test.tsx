@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+// 言葉の途中で折らない箱（CSS の word-break: keep-all）の文に、折ってよい所（<wbr> か空白）が置いてあるか。
+// iPhone は、keep-all の文を「、」や「：」のあとでは折らない（Chrome は折るので、パソコンで見ても気づかない）。置き忘れると、1文字だけが
+// 次の行に落ちたり、買い物の合計がとなりのボタンの下に入ったりする（jsdom では測れないので、置いてあることを確かめる）。
+import { readFileSync, readdirSync } from 'node:fs';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { advanceDay, createInitialState } from '../engine';
+import { DEMO_ONBOARDING, defaultCatalog } from '../data';
+import { App } from './App';
+import { breakParts } from './components/Breaks';
+import { STORAGE_KEY, UI_STORAGE_KEY } from './storage';
+
+const MONDAY = '2026-11-09';
+
+/** keep-all を使っているセレクタ。 */
+const KEEP_ALL = readdirSync(import.meta.dirname)
+  .filter((f) => f.endsWith('.css'))
+  .flatMap((f) => [...readFileSync(`${import.meta.dirname}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+  .filter(([, , body]) => /word-break\s*:\s*keep-all/.test(body))
+  .flatMap(([, selectors]) => selectors.split(',').map((s) => s.trim()));
+
+/** その箱の文を、折ってよい所で分けたもの。 */
+function pieces(box: Element): string[] {
+  const text = (node: Node): string =>
+    node.nodeName === 'WBR' ? ' ' : node.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? '') : [...node.childNodes].map(text).join('');
+  return text(box).split(/\s+/);
+}
+
+it('breakParts：「、」「：」「・」のあとと、「（」の前で分ける。つなげると、もとの文と同じ', () => {
+  expect(breakParts('買い物リストも、いっしょにできる')).toEqual(['買い物リストも、', 'いっしょにできる']);
+  expect(breakParts('合計の目安：約1,420円')).toEqual(['合計の目安：', '約1,420円']);
+  expect(breakParts('材料費です（買い物では、多くなります）。')).toEqual(['材料費です', '（買い物では、', '多くなります）。']);
+  expect(breakParts('（メキシコ・タイ）')).toEqual(['（メキシコ・', 'タイ）']);
+  expect(breakParts('')).toEqual([]);
+});
+
+it('どの画面でも、言葉の途中で折らない箱の文には、折ってよい所がある', async () => {
+  const seen = new Set<string>();
+  const look = (where: string) => {
+    const missing = [...document.querySelectorAll(KEEP_ALL.join(','))].flatMap(pieces).filter((p) => /[、：・]./.test(p) || /.（/.test(p));
+    expect(missing, where).toEqual([]);
+    for (const s of KEEP_ALL) if (document.querySelector(s)) seen.add(s);
+  };
+  const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const open = async (hash: string, target?: 'pwa') => {
+    cleanup();
+    window.location.hash = hash;
+    await act(async () => render(<App target={target} todayFn={() => MONDAY} />));
+    look(hash);
+  };
+
+  // はじめの画面と、初回設定
+  window.localStorage.clear();
+  await open('', 'pwa');
+  press('自分の家族で始める');
+  fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'みどり' } });
+  for (let step = 1; step < 5; step++) {
+    look(`初回設定の${step}`);
+    press('次へ');
+  }
+  expect(screen.getByRole('button', { name: 'この内容で始める' })).toBeTruthy();
+  look('初回設定の5');
+
+  // 予算とお弁当のある家族の、2週目
+  let s = createInitialState(DEMO_ONBOARDING, defaultCatalog, '2026-11-02');
+  s = { ...s, household: { ...s.household, settings: { ...s.household.settings, meals: 'dinner_bento', lunchCount: 2, weeklyBudget: 30000 } } };
+  for (let day = 0; day < 7; day++) s = advanceDay(s, defaultCatalog).state;
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  window.localStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ clock: 'calendar' }));
+  for (const hash of ['talk', 'today', 'week', 'shopping', 'household', 'fridge', 'fridge-dishes', 'world', 'passport']) await open(`#${hash}`);
+  await open('#cook');
+  press('作りはじめる');
+  for (let step = 1; screen.queryByRole('button', { name: 'できた' }) === null; step++) {
+    look(`作り方の${step}`);
+    press('次へ');
+  }
+  look('作り方の終わり');
+  await open('#osusume');
+  press('3つの案を見る');
+  const plan = await screen.findByRole('button', { name: /^「.+」を見る$/ });
+  look('3つの案');
+  fireEvent.click(plan);
+  look('案の1週間');
+
+  expect(KEEP_ALL.filter((x) => !seen.has(x)), '見ていない箱').toEqual([]);
+});

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { AppState } from '../../engine';
 import { artUrl } from '../art';
 import { Art } from './Art';
+import { Breaks } from './Breaks';
 import { Hanko } from './Icon';
 import { MoveIn } from './MoveIn';
 
@@ -138,7 +139,9 @@ export function Welcome({
             <li key={p.art}>
               <Art name={p.art} size={56} />
               <span className="point-body">
-                <span className="point-title">{p.title}</span>
+                <span className="point-title">
+                  <Breaks text={p.title} />
+                </span>
                 <span className="point-text">{p.text}</span>
               </span>
             </li>

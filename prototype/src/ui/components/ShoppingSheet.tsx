@@ -6,6 +6,7 @@ import { clipboard, device, shareText } from '../../device';
 import { ingredientArt } from '../art';
 import { cls, leftCount, quantityOf } from '../lib';
 import { Art } from './Art';
+import { Breaks } from './Breaks';
 import { Icon } from './Icon';
 import { PACK_COST_NOTE, PRICE_SHORT_NOTE } from './SettingsFields';
 import { Sheet } from './Sheet';
@@ -286,7 +287,9 @@ function ListCost({ list, catalog }: { list: ShoppingList; catalog: Catalog }) {
   const { total, note } = listCostText(list, catalog);
   return (
     <p className="list-cost num">
-      <span className="list-cost-total">{total}</span>
+      <span className="list-cost-total">
+        <Breaks text={total} />
+      </span>
       {note ? <span className="list-cost-note">（{note}）</span> : null}
       <span className="list-cost-note">{PACK_COST_NOTE}</span>
       <span className="list-cost-note">{PRICE_SHORT_NOTE}</span>

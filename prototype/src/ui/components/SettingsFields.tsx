@@ -41,6 +41,7 @@ import { CUISINE_ART, MEALS_ART } from '../art';
 import { useDraftText } from '../drafts';
 import { WEEKDAYS_MON_FIRST, budgetText, cls, plainYen, weekdaysText } from '../lib';
 import { Art } from './Art';
+import { Breaks } from './Breaks';
 import { CountStepper, RadioSeg, WeekdayPicker } from './Forms';
 import { Icon } from './Icon';
 
@@ -519,7 +520,7 @@ export function CostMeter({
       </p>
       {roundYen(cost.extras) > 0 ? (
         <p className="cost-sub num">
-          夕食 {yenText(cost.dinners)}・{extrasLabel} {yenText(cost.extras)}
+          <Breaks text={`夕食 ${yenText(cost.dinners)}・${extrasLabel} ${yenText(cost.extras)}`} />
         </p>
       ) : null}
       {budget !== null ? (
@@ -541,7 +542,9 @@ export function CostMeter({
               予算より{yenText(total - budget)}多くなりそうです。
             </p>
           ) : (
-            <p className="cost-sub num">予算まで、あと{yenText(budget - total)}</p>
+            <p className="cost-sub num">
+              <Breaks text={`予算まで、あと${yenText(budget - total)}`} />
+            </p>
           )}
         </>
       ) : null}
