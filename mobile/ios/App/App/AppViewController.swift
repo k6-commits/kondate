@@ -1,13 +1,5 @@
-import SwiftUI
+import UIKit
 import Capacitor
-
-public struct CapacitorView: UIViewControllerRepresentable {
-    public func makeUIViewController(context: Context) -> CAPBridgeViewController {
-        AppViewController()
-    }
-
-    public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
-}
 
 /// 画面は1つだけ（中身は WebView で、mobile/dist を出す）。
 class AppViewController: CAPBridgeViewController {

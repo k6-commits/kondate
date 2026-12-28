@@ -50,6 +50,8 @@ jobs:
           app="$RUNNER_TEMP/device/Build/Products/Release-iphoneos/App.app"
           du -sh "$app"
           plutil -p "$app/Info.plist" | grep -E 'CFBundle(ShortVersionString|Version|DisplayName|Identifier)|MinimumOSVersion'
+          # SwiftUI を使うと、iOS 18 からしかない部品（SwiftUICore）につながることがあり、iOS 17 までの iPhone で起動できない。
+          if xcrun otool -L "$app/App" | grep SwiftUI; then exit 1; fi
       - name: シミュレーターに入れる形で組み立てる
         id: simulator
         if: github.event_name == 'workflow_dispatch'

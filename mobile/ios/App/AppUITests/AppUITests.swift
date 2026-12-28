@@ -87,9 +87,12 @@ final class AppUITests: XCTestCase {
         let keys = app.keyboards.firstMatch
         guard keys.waitForExistence(timeout: 5) else { return XCTFail("キーボードが出ない") }
         let top = keys.frame.minY
-        let bottom = element.frame.maxY
-        note("キーボードの上の端 \(Int(top))、画面の下の端 \(Int(page.frame.maxY))、\(what)の下の端 \(Int(bottom))")
-        XCTAssertLessThanOrEqual(bottom, top + 1, "\(what)が、キーボードに隠れている")
+        let end = page.frame.maxY
+        let place = element.frame
+        note("キーボードの上の端 \(Int(top))、画面の下の端 \(Int(end))、\(what)は \(Int(place.minY)) から \(Int(place.maxY))")
+        XCTAssertLessThanOrEqual(end, top + 1, "画面が、キーボードの分だけ縮まない")
+        XCTAssertLessThanOrEqual(place.maxY, end + 1, "\(what)が、キーボードに隠れている")
+        XCTAssertTrue(element.isHittable, "\(what)に、ほかの物がかぶっている")
     }
 
     /// はじめの画面から、家族を決めて、献立を組むところまで。
@@ -110,6 +113,13 @@ final class AppUITests: XCTestCase {
             tap(button("次へ"), "次へ（\(step)）")
             settle(0.7)
             if pictures && step == 2 { picture("onboarding") }
+            // 画面の下のほうにある欄。押すと、キーボードの上まで動いてくる。
+            let price = page.textFields.matching(named("ほかの金額")).firstMatch
+            if pictures && step == 3, tap(price, "ほかの金額") {
+                settle()
+                picture("keyboard-low")
+                aboveKeyboard(price, "［ほかの金額］")
+            }
         }
         tap(button("この内容で始める"), "この内容で始める")
     }
@@ -196,7 +206,7 @@ final class AppUITests: XCTestCase {
         let minutes: Int
     }
 
-    /// 料理のタイマーを動かして、ホーム画面に戻る。時間になったら通知が出て、押すとその手順に戻る。
+    /// 料理のタイマーを動かして、ホーム画面に戻る。時間になったら通知が出て、押すとその手順に戻る（アプリを終わらせたあとでも）。
     @MainActor func test3Timer() throws {
         let short = try JSONDecoder().decode([ShortTimer].self, from: Data((ProcessInfo.processInfo.environment["TIMERS"] ?? "[]").utf8))
         guard enter() else { return }
@@ -230,25 +240,32 @@ final class AppUITests: XCTestCase {
             tap(button("次へ"), "次へ")
             settle(0.5)
         }
-        guard tap(button("はかる"), "はかる") else { return }
-        let end = Date().addingTimeInterval(Double(best.timer.minutes) * 60)
-        XCTAssertTrue(button("止める").waitForExistence(timeout: 5), "タイマーが動かない")
-        settle()
-        picture("timer")
+        for closed in [false, true] {
+            let how = closed ? "アプリを終わらせたあと" : "ホーム画面に戻ったあと"
+            guard tap(button("はかる"), "はかる") else { return }
+            let end = Date().addingTimeInterval(Double(best.timer.minutes) * 60)
+            XCTAssertTrue(button("止める").waitForExistence(timeout: 5), "タイマーが動かない")
+            settle()
+            if !closed { picture("timer") }
 
-        XCUIDevice.shared.press(.home)
-        let notice = words("時間です", in: phone)
-        let came = notice.waitForExistence(timeout: end.timeIntervalSinceNow + 40)
-        if came { note("\(best.timer.minutes)分のタイマーの通知：時間から \(Int(Date().timeIntervalSince(end).rounded()))秒までに出た（見に行く間隔を含む）") }
-        picture("timer-notice")
-        XCTAssertTrue(came, "「時間です」の通知が出ない（\(best.timer.minutes)分）")
-        guard came else { return }
-        notice.tap()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "通知を押しても、アプリが開かない")
-        XCTAssertTrue(words("時間です").waitForExistence(timeout: 20), "通知を押しても、その手順に戻らない")
-        settle()
-        picture("timer-opened")
-        tap(button("止める"), "止める")
+            XCUIDevice.shared.press(.home)
+            if closed {
+                settle(2)
+                app.terminate()
+            }
+            let notice = words("時間です", in: phone)
+            let came = notice.waitForExistence(timeout: end.timeIntervalSinceNow + 40)
+            if came { note("\(best.timer.minutes)分のタイマーの通知（\(how)）：時間から \(Int(Date().timeIntervalSince(end).rounded()))秒までに出た（見に行く間隔を含む）") }
+            picture(closed ? "timer-notice-closed" : "timer-notice")
+            XCTAssertTrue(came, "「時間です」の通知が出ない（\(best.timer.minutes)分、\(how)）")
+            guard came else { return }
+            notice.tap()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "通知を押しても、アプリが開かない（\(how)）")
+            XCTAssertTrue(words("時間です").waitForExistence(timeout: 30), "通知を押しても、その手順に戻らない（\(how)）")
+            settle()
+            picture(closed ? "timer-opened-closed" : "timer-opened")
+            tap(button("止める"), "止める")
+        }
     }
 
     /// 買い物リストを、iPhone の共有の画面で送る。閉じたら、何も起きない。
