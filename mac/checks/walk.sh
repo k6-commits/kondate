@@ -310,13 +310,15 @@ shot timer-running
 sleep 49
 # 窓を閉じて待つ。
 "$T" key cmd+w
-if [ "$allowed" ]; then
-  check "窓を閉じていても、時間になったら通知が出る" env APP="$CENTER" "$T" wait 時間です 40
+if [ ! "$allowed" ]; then
+  sleep 15
+  start
+elif check "窓を閉じていても、時間になったら通知が出る" env APP="$CENTER" "$T" wait 時間です 40; then
   shot timer-notice
   center timer-notice
-  check "通知を押すと、窓が開く" env APP="$CENTER" "$T" click 時間です
+  check "通知を押すと、窓が開く" env APP="$CENTER" "$T" click 時間です || start
 else
-  sleep 15
+  center timer-missing
   start
 fi
 check "画面でも、時間になっている" "$T" wait 時間です 15
@@ -348,6 +350,8 @@ drawn intel
 stop
 
 log show --last 20m --style compact --predicate 'process == "kimetoku"' > "$OUT/app-log.txt" 2>&1
+# 通知の係が、このアプリの通知をどう扱ったか。
+log show --last 20m --info --style compact --predicate 'process == "usernoted" OR process == "NotificationCenter"' 2>&1 | grep -a "$ID" > "$OUT/notice-log.txt"
 ls "$HOME/Library/Logs/DiagnosticReports" > "$OUT/crashes.txt" 2>&1
 cp "$HOME"/Library/Logs/DiagnosticReports/kimetoku* "$OUT/" 2> /dev/null
 
