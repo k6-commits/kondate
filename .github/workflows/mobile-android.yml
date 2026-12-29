@@ -137,7 +137,8 @@ jobs:
       matrix:
         include:
           - { name: Android 17, slug: android-17, image: 'system-images;android-37.0;google_apis;x86_64', profile: pixel_7 }
-          - { name: Android 14, slug: android-14, image: 'system-images;android-34;google_apis;x86_64', profile: pixel_6a }
+          # gpu：いつもの描く係（swiftshader_indirect）は、Android 14 で、色が4段に変わる線（体重のつまみ）を描くと、エミュレーターごと落ちる（アプリではなく、描く係の間違い）。
+          - { name: Android 14, slug: android-14, image: 'system-images;android-34;google_apis;x86_64', profile: pixel_6a, gpu: swangle_indirect }
           - { name: Android 16 のタブレット, slug: android-tablet, image: 'system-images;android-36;google_apis_tablet;x86_64', profile: pixel_tablet, only: tablet }
           - { name: Android 8（古い部品）, slug: android-8, image: 'system-images;android-26;google_apis;x86_64', profile: pixel, only: unsupported }
           - { name: Android 11（古い部品）, slug: android-11, image: 'system-images;android-30;google_apis;x86_64', profile: pixel, only: unsupported }
@@ -176,9 +177,10 @@ jobs:
         env:
           ONLY: ${{ matrix.only }}
           NAME: ${{ matrix.name }}
+          GPU: ${{ matrix.gpu || 'swiftshader_indirect' }}
         run: |
           mkdir -p shots
-          nohup emulator -avd check -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
+          nohup emulator -avd check -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu "$GPU" -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
           [ ! -f app/before.apk ] || before=app/before.apk
           node mobile/scripts/android-check.mjs --apk app/inspect.apk --before "$before" --timers app/timers.json --out shots --only "$ONLY" --name "$NAME" || { tail -25 shots/emulator.log; sudo dmesg | tail -15; exit 1; }
       - name: Mac から入れる係（mac/scripts/install.sh）の、スマホの分

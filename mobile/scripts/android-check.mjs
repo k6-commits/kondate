@@ -82,6 +82,9 @@ const must = (ok, why) => {
   if (!ok) throw new Error(why);
 };
 
+/** 画面の動き（下から出るカードなど）が止まるまで待つ。 */
+const rest = () => (web ? sleep(500) : phone.still());
+
 /** 動きが止まってから写す。何も描けていない画面なら、投げる。 */
 async function settled(name) {
   const kinds = await phone.still();
@@ -358,7 +361,7 @@ async function personal() {
     await fits('目的');
     await tap({ sel: '.goal', text: 'ダイエット' });
     await shows('はじめる前の確かめ', 'あてはまらない');
-    await sleep(500);
+    await rest();
     await shot('body-check');
     if (!web) {
       await back();
@@ -398,7 +401,8 @@ async function personal() {
     await fits('時間');
     await shot('hours');
     await tap('つぎへ');
-    await shows('アレルギー', { sel: '.set-tab', text: 'アレルギー' });
+    await shows('アレルギー', { sel: '.set-tab[aria-pressed="true"]', text: 'アレルギー' });
+    await rest();
     await fits('アレルギー');
     await shot('allergy');
     await tap('決める');
