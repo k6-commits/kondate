@@ -8,7 +8,7 @@ OUT=$(cd "$2" && pwd)
 
 try() {
   local name=$1 app=$2 began=$SECONDS op pid
-  echo "=== $name：$app"
+  echo "=== ${name}：$app"
   echo "-- 印："
   xattr -lr "$app" 2>&1 | head -12
   spctl -a -vv "$app" 2>&1

@@ -128,7 +128,7 @@ phone() {
       case $state in
         none) say "  スマホを待っています…（やめるときは、control と C を一緒に押します）" ;;
         unauthorized) say "  → スマホの画面に「USB デバッグを許可しますか？」と出ています。［許可］を押してください。" ;;
-        *) say "  → スマホの画面のロックを開けて、待ってください（$state）。" ;;
+        *) say "  → スマホの画面のロックを開けて、待ってください（${state}）。" ;;
       esac
       before=$state
       waited=0

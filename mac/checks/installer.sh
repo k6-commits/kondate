@@ -22,9 +22,10 @@ check() {
   local what=$1 said
   shift
   if said=$("$@" 2>&1); then
-    say "OK  $what${said:+（$said）}"
+    [ -z "$said" ] || said="（${said}）"
+    say "OK  $what$said"
   else
-    say "NG  $what：$said"
+    say "NG  ${what}：$said"
     bad=$((bad + 1))
   fi
 }
@@ -55,13 +56,14 @@ ls -la "$HOME/Downloads" "$GOT" | tee -a "$OUT/installer.txt"
 check "名前が化けずに開く" test -x "$GOT/きめとく.app/Contents/MacOS/kimetoku"
 check "取ってきた印が付いている（試しになっている）" marked "$GOT/きめとく.app"
 say "    そのまま開こうとすると：$(spctl -a -vv "$GOT/きめとく.app" 2>&1 | tr '\n' ' ')"
-check "貼り付けた1行が、最後まで動く" paste first STATES="none none unauthorized device"
+check "貼り付けた1行が、最後まで動く" paste first STATES="none none offline unauthorized device"
 check "デスクトップにある" test -x "$ON_DESK/Contents/MacOS/kimetoku"
 check "取ってきた印は写っていない" unmarked "$ON_DESK"
 check "署名は壊れていない" codesign --verify --strict "$ON_DESK"
 sleep 3
 first=$(pgrep -x kimetoku)
 check "開いている" test -n "$first"
+check "画面のロックを開けるように頼む" says "$OUT/installer-first.txt" 'ロックを開けて、待ってください（offline）'
 check "スマホの許しを頼む" says "$OUT/installer-first.txt" 'USB デバッグを許可しますか？'
 check "スマホに入れて、開く" says "$FAKE/log" "install -r $GOT/kimetoku.apk"
 check "スマホで開く" says "$FAKE/log" 'monkey -p app.netlify.kimetoku.trial'

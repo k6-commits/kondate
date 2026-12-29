@@ -34,7 +34,12 @@ ng() {
 check() {
   local what=$1 said
   shift
-  if said=$("$@" 2>&1); then ok "$what${said:+（$said）}"; else ng "$what：$said"; fi
+  if said=$("$@" 2>&1); then
+    [ -z "$said" ] || said="（${said}）"
+    ok "$what$said"
+  else
+    ng "${what}：$said"
+  fi
 }
 now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
 since() { perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
@@ -112,7 +117,7 @@ shot talk-sent
 
 echo "== 上のメニュー"
 for name in 買い物リスト 家族と設定 今週のおすすめ いまある物で作る 世界の料理 料理パスポート 今週の献立 トーク; do
-  check "メニューの［$name］" "$T" menu 移動 "$name"
+  check "メニューの［${name}］" "$T" menu 移動 "$name"
   sleep 1.2
   shot "menu-$name"
 done
