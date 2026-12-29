@@ -378,6 +378,11 @@ final class AppUITests: XCTestCase {
         let top = thing("12時間").frame.maxY + 18
         let size = start.frame.minY - 14 - top
         let middle = CGPoint(x: start.frame.midX, y: top + size / 2)
+        // 輪（半径 122、太さ 34）の下の端が、下の段（［つぎへ］の 11 上から）に隠れていない。小さい iPhone では、時計のほうが小さくなる。
+        let ringEnd = middle.y + size * 139 / 300
+        let footTop = button("つぎへ").frame.minY - 11
+        note("時計の輪の下の端 \(Int(ringEnd))、下の段の上の端 \(Int(footTop))")
+        XCTAssertLessThanOrEqual(ringEnd, footTop, "時計の輪が、下の段に隠れている")
         /// 帯の上の、その時刻の所（昼の12時が上。1時間は15度）。
         func spot(_ hour: Double) -> CGPoint {
             let turn = CGFloat((hour - 12) * Double.pi / 12)

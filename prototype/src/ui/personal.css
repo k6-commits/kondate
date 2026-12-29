@@ -1030,10 +1030,17 @@ button.member-open {
 /* ------------------------------------------------------------------ 目的と体の設定 */
 
 .sheet[data-sheet="person-set"] .sheet-body {
-  /* 札を、すきまなく上に貼りつけるため。 */
-  padding-top: 0;
+  /* 上は、札をすきまなく貼りつけるため。下の余白は、箱の中（::after）に置く。iOS 16 の cqh は、箱の余白まで高さに数えるので、
+     箱に余白があると、時計が大きくなりすぎる。 */
+  padding-block: 0;
   /* 時計（.dial）の大きさを、いま見えている高さで決めるため。 */
   container-type: size;
+}
+
+/* 下の余白。すぐ上の、並びのすきま（14px）と合わせて 28px。 */
+.sheet[data-sheet="person-set"] .sheet-body::after {
+  content: "";
+  flex: 0 0 14px;
 }
 
 .set-tabs {
@@ -1200,7 +1207,7 @@ button.member-open {
 .dial {
   position: relative;
   width: 260px; /* cqh を知らない、古いブラウザー */
-  width: clamp(160px, calc(100cqh - 116px), 300px);
+  width: clamp(160px, calc(100cqh - 144px), 300px);
   max-width: 100%;
   aspect-ratio: 1;
   margin: 4px auto 0;

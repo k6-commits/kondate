@@ -37,7 +37,11 @@ it('文字の幅で決まる列と、baseline のそろえを、1つの grid で
 it('食べる時間の時計は、本文の見えている高さに合わせて小さくなる', () => {
   const body = (selector: string) => all.filter((r) => r.selector === selector).map((r) => r.body).join(';');
   expect(body('.dial')).toMatch(/width\s*:[^;]*\b100cqh\b/);
-  expect(body('.sheet[data-sheet="person-set"] .sheet-body')).toMatch(/container-type\s*:\s*size\b/);
+  const box = body('.sheet[data-sheet="person-set"] .sheet-body');
+  expect(box).toMatch(/container-type\s*:\s*size\b/);
+  // iOS 16 の cqh は、箱の上下の余白まで高さに数える。箱には余白を付けない（下の余白は ::after）。
+  expect(box).toMatch(/padding-block\s*:\s*0\s*(;|$)/);
+  expect(box).not.toMatch(/padding(-top|-bottom)?\s*:/);
   // 版や画面ごとの、別の大きさは決めない。
   expect(all.filter((r) => /(^|\s)\.dial$/.test(r.selector) && /\bwidth\s*:/.test(r.body)).map((r) => r.selector)).toEqual(['.dial']);
 });
