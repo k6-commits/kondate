@@ -42,8 +42,9 @@ function badLines(win) {
       if (/\s/.test(c)) { if (last) last.space = true; continue; }
       range.setStart(node, i);
       range.setEnd(node, i + 1);
-      const at = range.getClientRects()[0];
-      if (!at || at.width === 0) continue;
+      // 行のはじめの文字には、前の行の終わりにも、幅のない場所が付いてくる（WebKit）。
+      const at = [...range.getClientRects()].find((r) => r.width > 0);
+      if (!at) continue;
       count++;
       if (last && at.top > last.at.top + last.at.height * 0.6 && at.left < last.at.left + 1) {
         const inside = last.node === node && !last.space;
