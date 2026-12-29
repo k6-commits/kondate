@@ -345,11 +345,13 @@ async function updated() {
     const [was, before] = [await version(), await state()];
     page.close();
     await phone.adb('install', '-r', resolve(opt.apk));
+    // 入れた直後は、端末ぜんたいが、新しいアプリの用意（組み立てや、ほかのアプリへの知らせ）で混む。
+    const load = await phone.eased();
     await launch();
     await connect();
     await shows('トーク', { sel: '.tile', text: 'トーク' }, 20_000);
     const [is, after] = [await version(), await state()];
-    note(`${was} → ${is}`);
+    note(`${was} → ${is}（開いたときの、端末の混みぐあい ${load}%）`);
     for (const key of ['household', 'meals', 'shopping', 'history', 'inventory']) must(JSON.stringify(after[key]) === JSON.stringify(before[key]), `記録が変わった（${key}）`);
     const list = await until('通知の予約が、なくなった', async () => ((await booked()).length > 0 ? booked() : null), 15_000);
     note(`家族${after.household.members.length}人・献立${after.meals.length}日分・通知の予約${list.length}件が、そのまま`);
@@ -1003,7 +1005,7 @@ if (web) {
   else await setClock(nextMonday());
   console.log(`端末：${await phone.shell('getprop ro.product.model; getprop ro.build.version.release; getprop persist.sys.locale; date')}`.replace(/\n/g, '・'));
   await phone.adb('install', '-r', resolve((opt.only !== 'unsupported' && opt.before) || opt.apk));
-  if (opt.only !== 'unsupported') await phone.calm();
+  if (opt.only !== 'unsupported') console.log(`端末の混みぐあい：${await phone.calm()}%`);
   if (opt.only === 'unsupported') {
     await unsupported();
   } else {

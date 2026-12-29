@@ -167,10 +167,31 @@ export async function kills(app) {
   return [...lines.matchAll(/Killing (\d+):\S+ \(adj -?\d+\): (.+)/g)].map(([, id, why]) => ({ id, why })).filter((k) => !k.why.startsWith(`stop ${app}`) && k.why !== 'kill background');
 }
 
+/** 端末の混みぐあい：この10秒のうち、CPU の順番待ちがあった時間の割合（0〜100）。測れない端末では 0。 */
+const load = async () => Number(/some avg10=([\d.]+)/.exec(await shell('cat /proc/pressure/cpu; true').catch(() => ''))?.[1] ?? 0);
+
+/** ここまで下がったら、すいていることにする。 */
+const FREE = 30;
+
 /**
- * 端末が落ち着くまで待つ（設定も、Google の部品とホーム画面の番号も、quiet のあいだ変わらない）。
+ * 混んでいるあいだ、待つ（長くても ms まで）。混んだままアプリを開くと、画面を描くのが5秒を超えて、Android が「応答していません」として終わらせる（ホーム画面も、いっしょに固まる）。
+ * 待ったあとの混みぐあいを返す。
+ */
+export async function eased(ms = 90_000) {
+  const end = Date.now() + ms;
+  let is = await load();
+  while (is > FREE && Date.now() < end) {
+    await sleep(2000);
+    is = await load();
+  }
+  return is;
+}
+
+/**
+ * 端末が落ち着くまで待つ（設定も、Google の部品とホーム画面の番号も、quiet のあいだ変わらず、混んでもいない）。
  * 起動し直した直後は、Android が見た目の部品を入れ替えて、開いているアプリの画面を作り直すことがある。
  * はじめて使う端末では、Google の部品（Play 開発者サービス）が、新しい設定を受け取って、自分を起動し直す。
+ * 待ったあとの混みぐあいを返す。
  */
 export async function calm(ms = 180_000, quiet = 30_000) {
   const read = () => shell('dumpsys activity processes | grep -m1 -E "mGlobalConfiguration|mConfiguration"; pidof com.google.android.gms.persistent com.google.android.gms com.google.android.apps.nexuslauncher; true').catch(() => '');
@@ -182,6 +203,7 @@ export async function calm(ms = 180_000, quiet = 30_000) {
     const is = await read();
     if (is !== was) [was, since] = [is, Date.now()];
   }
+  return eased(Math.max(0, end - Date.now()));
 }
 
 /** 管理者（root）でつなぐ。起動し直した直後は、つなぎ目が切れることがあるので、できるまで繰り返す。 */
