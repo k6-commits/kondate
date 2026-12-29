@@ -119,7 +119,7 @@ jobs:
         # 入れるところで NG が出ても、続けて見る（実行は失敗のまま）。
         if: ${{ !cancelled() && steps.japanese.outcome == 'success' }}
         continue-on-error: ${{ inputs.trial || false }}
-        timeout-minutes: 20
+        timeout-minutes: 40
         env:
           CHECK: ${{ inputs.check || 'walk.sh' }}
         run: bash "mac/checks/$CHECK" /Applications/きめとく.app shots

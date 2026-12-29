@@ -34,5 +34,8 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- macOS 27 から：1つの所を押した動作が終わらないと、ほかの所を押しても受け付けない決まり。Xcode で作る新しいアプリと同じように、使わない。 -->
+	<key>NSViewGestureRecognizerIsExclusive</key>
+	<false/>
 </dict>
 </plist>
