@@ -53,11 +53,23 @@ into_applications() {
   APP=$FINDER "$T" drag $((x + 150)) $((y + 28 + 190)) 260 0
   until_ok 30 diff -rq "$DISK/きめとく.app" "$APP"
 }
-# 開いてよいかの問いを、答えずに片づける（係の名前が長いので、-x では見つからない）。
-unasked() {
+# asked 日本語 英語 … 開いてよいかの問いが出ていて、その名前のボタンがあるか（この係は、GitHub の Mac では英語で聞くことがある）。あれば、名前を出す。
+asked() {
+  local name
+  for name in "$@"; do
+    APP=$GATE "$T" wait "$name" 1 > /dev/null 2>&1 && echo "$name" && return 0
+  done
+  return 1
+}
+# answer 日本語 英語 … そのボタンを、マウスで押す。
+answer() {
+  local name
+  name=$(asked "$@") && APP=$GATE "$T" click "$name"
+}
+# 「確かめられないので、開きません」の知らせを読んで、閉じる（残っていると、次に触る窓にかぶさる）。
+told() {
   APP=$GATE "$T" list > "$OUT/disk-asked-$1.txt" 2>&1
-  pkill -f CoreServicesUIAgent
-  sleep 1
+  answer 完了 Done && sleep 1
 }
 quit() {
   pkill -x kimetoku
@@ -73,7 +85,7 @@ open "$DMG" &
 if [ "$PRACTICE" ] && ! until_ok 40 test -d "$DISK/きめとく.app"; then
   # 公証がないと、dmg を開くところで止められる。印を外して、もういちど開く。
   shot stopped
-  unasked dmg
+  check "知らせを閉じられる" told dmg
   pkill -f DiskImageMounter
   xattr -d com.apple.quarantine "$DMG"
   open "$DMG" &
@@ -99,15 +111,15 @@ if [ "$PRACTICE" ]; then
   check "公証がないので、Mac に止められる" judged rejected
   sleep 6
   shot asked
-  unasked app
+  check "知らせを閉じられる" told app
   quit
   xattr -dr com.apple.quarantine "$APP"
   open "$APP"
 else
   check "Apple の公証が付いている" judged 'source=Notarized Developer ID'
-  check "「開く」を選べる" until_ok 30 env APP=$GATE "$T" wait 開く 1
+  check "「開く」を選べる" until_ok 30 asked 開く Open
   shot asked
-  check "［開く］" env APP=$GATE "$T" click 開く
+  check "［開く］" answer 開く Open
 fi
 check "はじめの画面が出る" until_ok 20 "$T" wait 自分の家族で始める 2
 sleep 2

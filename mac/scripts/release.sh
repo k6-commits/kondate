@@ -14,7 +14,8 @@ trap 'rm -rf "$work"' EXIT
 
 # Apple に送って、結果を待つ。通らなければ、わけを出して終わる。
 notarize() {
-  xcrun notarytool submit "$1" --keychain-profile "$NOTARY" --keychain "$KEYCHAIN" --wait --timeout 40m --output-format json > "$work/answer.json"
+  # 通らなかったときも、下で、わけを出す。
+  xcrun notarytool submit "$1" --keychain-profile "$NOTARY" --keychain "$KEYCHAIN" --wait --timeout 40m --output-format json > "$work/answer.json" || true
   local id status
   id=$(/usr/bin/plutil -extract id raw "$work/answer.json")
   status=$(/usr/bin/plutil -extract status raw "$work/answer.json")
