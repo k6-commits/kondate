@@ -3,9 +3,17 @@ import WebKit
 
 /// 画面を出す WKWebView。ほかのアプリを使っているときでも、いちばん上の帯は、1回目に押したところから窓を動かせる。
 final class PageView: WKWebView {
+    /// 明るい・暗いの見た目が変わった。
+    var onLook: (() -> Void)?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         guard let event else { return false }
         return convert(event.locationInWindow, from: nil).y < MainWindow.bar
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onLook?()
     }
 }
 
@@ -54,6 +62,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         page.navigationDelegate = self
         page.uiDelegate = self
+        // 見た目が変わると、Mac が丸を元の場所に戻す。題の帯が描き直されたあとに、置き直す。
+        page.onLook = { [weak self] in
+            for wait in [0, 0.05, 0.3] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self?.placeLights() }
+            }
+        }
         page.underPageBackgroundColor = Self.door
         page.pageZoom = Self.zooms.first { $0 == CGFloat(UserDefaults.standard.double(forKey: Self.zoomKey)) } ?? 1
 

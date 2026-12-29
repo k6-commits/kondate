@@ -114,6 +114,55 @@ describe('控えの読み書き', () => {
   });
 });
 
+describe('通知を出してよいかの問い', () => {
+  test('Mac が聞いた答えを返す。答えのないうちに、重ねては聞かない', async () => {
+    let answer: (p: string) => void = () => undefined;
+    fake.answers.ask = () => new Promise((resolve) => (answer = resolve as typeof answer));
+    const notices = createNotices();
+    const both = Promise.all([notices.ask(), notices.ask()]);
+    await Promise.resolve();
+    answer('granted');
+    await expect(both).resolves.toEqual(['granted', 'granted']);
+    expect(fake.named('ask')).toHaveLength(1);
+    fake.answers.ask = () => 'denied';
+    await expect(notices.ask()).resolves.toBe('denied');
+  });
+
+  test('問いを見のがしても、Mac の設定で決めて窓に戻れば、それを答えにする', async () => {
+    let permission = 'prompt';
+    fake.answers.ask = () => new Promise(() => undefined);
+    fake.answers.permission = () => permission;
+    let got: string | undefined;
+    const asked = createNotices()
+      .ask()
+      .then((p) => (got = p));
+    const back = async () => {
+      window.dispatchEvent(new Event('focus'));
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    await back();
+    expect(got).toBeUndefined();
+    permission = 'granted';
+    await back();
+    await asked;
+    expect(got).toBe('granted');
+    // 決まったあとは、もう確かめない。
+    const checks = fake.named('permission').length;
+    await back();
+    expect(fake.named('permission')).toHaveLength(checks);
+  });
+
+  test('聞けなければ投げる。もう一度聞ける', async () => {
+    fake.answers.ask = () => {
+      throw new Error('だめ');
+    };
+    const notices = createNotices();
+    await expect(notices.ask()).rejects.toThrow('だめ');
+    fake.answers.ask = () => 'granted';
+    await expect(notices.ask()).resolves.toBe('granted');
+  });
+});
+
 describe('通知', () => {
   test('頼まれた順に、1つずつ頼む。過ぎた時刻の分は、頼まない', async () => {
     vi.useFakeTimers({ now: 1_000_000 });

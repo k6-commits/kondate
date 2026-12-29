@@ -27,8 +27,10 @@ export interface NoticeTools {
   /** 時刻どおりに知らせる許しが、スマホの設定にあるか（Android だけの決まり。料理のタイマーは、なくても遅れないようにしてある）。 */
   exact: boolean;
   timer: TimerNotice;
-  /** はじめの1回：受け取る（スマホの確認の画面を出す）。受け取れるようになったら true。 */
-  accept: () => Promise<boolean>;
+  /** 通知を出してよいかを、端末が聞いている途中か。 */
+  asking: boolean;
+  /** はじめの1回：受け取る（スマホの確認の画面を出す）。受け取れるようになったら true。答える前に［いらない］を押したら null。 */
+  accept: () => Promise<boolean | null>;
   /** はじめの1回：今日の夕食と買い物の日の通知は、いらない。 */
   decline: () => void;
   /** 設定を変える。入れるときに、まだ許可がなければ、スマホの確認の画面を出す。入れられなければ false（変えない）。 */
@@ -66,8 +68,10 @@ export function useNotices({
   const [api] = useState(() => device()?.notices ?? null);
   const [permission, setPermission] = useState<NoticePermission | null>(null);
   const [exact, setExact] = useState(true);
+  const [asking, setAsking] = useState(false);
 
-  // 許可は、スマホの設定でいつでも変えられる。開いたときと、アプリに戻ったときに、確かめ直す。
+  // 許可は、スマホの設定でいつでも変えられる。開いたときと、アプリに戻ったときに、確かめ直す（Mac は、設定を開いても
+  // アプリの窓が見えたままなので、窓に戻ったこと（focus）でも）。
   useEffect(() => {
     if (!api) return;
     let over = false;
@@ -88,9 +92,11 @@ export function useNotices({
     };
     check();
     document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
     return () => {
       over = true;
       document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
     };
   }, [api]);
 
@@ -183,21 +189,32 @@ export function useNotices({
 
   const ask = useCallback(async (): Promise<boolean> => {
     if (!api) return false;
+    setAsking(true);
     try {
       const p = await api.ask();
       setPermission(p);
       return p === 'granted';
     } catch {
       return false;
+    } finally {
+      setAsking(false);
     }
   }, [api]);
 
-  const accept = async (): Promise<boolean> => {
+  /** はじめの1回の答えを待っているか（待っているあいだに［いらない］を押したら、あとから来た答えでは変えない）。 */
+  const waiting = useRef(false);
+  const accept = async (): Promise<boolean | null> => {
+    waiting.current = true;
     const ok = await ask();
+    if (!waiting.current) return null;
+    waiting.current = false;
     onPrefs(ok ? NOTICE_DEFAULTS : OFF);
     return ok;
   };
-  const decline = () => onPrefs({ ...OFF, timer: true });
+  const decline = () => {
+    waiting.current = false;
+    onPrefs({ ...OFF, timer: true });
+  };
   const change = async (patch: Partial<NoticePrefs>): Promise<boolean> => {
     const turnsOn = patch.dinner === true || patch.shopping === true || patch.timer === true;
     if (turnsOn && permission !== 'granted' && !(await ask())) return false;
@@ -220,6 +237,7 @@ export function useNotices({
     permission,
     exact,
     timer: timerOn ? 'on' : 'app',
+    asking,
     accept,
     decline,
     change,

@@ -9,21 +9,26 @@ APP_PATH=$1
 OUT=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
 ID=app.netlify.kimetoku.mac
+CENTER=com.apple.notificationcenterui # Mac の通知を、画面に出す係
 TOOLS=$(mktemp -d)
 T=$TOOLS/touch
 mkdir -p "$OUT"
 : > "$OUT/results.txt"
 count=0
 bad=0
+photo=
 
 xcrun swiftc -O -swift-version 5 "$HERE/touch.swift" -o "$T" || exit 1
 (cd "$HERE/.." && node checks/seed.mjs "$TOOLS/seed") || exit 1
 
+say() { echo "$1" | tee -a "$OUT/results.txt"; }
 shot() {
   count=$((count + 1))
-  screencapture -x "$OUT/$(printf %02d "$count")-$1.png"
+  photo=$OUT/$(printf %02d "$count")-$1.png
+  # この Mac が自分で出した問いが、窓の上に出ていたら、よけてから写す。
+  "$T" aside 2> /dev/null | grep -v 'よける物はない' | tee -a "$OUT/results.txt"
+  screencapture -x "$photo"
 }
-say() { echo "$1" | tee -a "$OUT/results.txt"; }
 ok() { say "OK  $1"; }
 ng() {
   say "NG  $1"
@@ -41,6 +46,15 @@ check() {
     ng "${what}：$said"
   fi
 }
+# 出た物が、決まった物と同じか・前と変わったか。
+same() { echo "$1" && [ "$1" = "$2" ]; }
+changed() { echo "$1 → $2" && [ "$1" != "$2" ]; }
+# 写して、窓の中身が描けているかも見る（絵のある画面だけ）。
+drawn() {
+  shot "$1"
+  check "画面が描けている：$1" "$T" drawn "$photo"
+}
+lights() { check "窓の丸は、帯の真ん中：$1" "$T" lights; }
 now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
 since() { perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
 running() { pgrep -f "$APP_PATH/Contents/MacOS/kimetoku" > /dev/null; }
@@ -60,6 +74,10 @@ fresh() {
   defaults delete "$ID" > /dev/null 2>&1
   rm -rf "$HOME/Library/WebKit/$ID" "$HOME/Library/Caches/$ID"
 }
+# 通知の画面にある物を、書き出す（動いていなければ、失敗で終わる）。
+center() { APP=$CENTER "$T" list > "$OUT/list-$1.txt" 2>&1; }
+# 帯の、つかめる所（題の右の、何もない所）。
+bar() { "$T" window | awk '{ print int($1 + $3 / 2), $2 + 20 }'; }
 
 echo "== はじめて開く"
 fresh
@@ -68,7 +86,8 @@ start
 check "はじめの画面が出る" "$T" wait 自分の家族で始める 30
 say "    開いてから $(since "$began")秒"
 sleep 1
-shot welcome
+drawn welcome
+lights 開いたとき
 say "    窓：$("$T" window)"
 "$T" list > "$OUT/list-welcome.txt" 2>&1
 
@@ -88,16 +107,27 @@ shot onboarding-last
 check "［この内容で始める］" "$T" click この内容で始める
 check "通知の案内が出る" "$T" wait 受け取る 30
 sleep 1
-shot talk-first
+drawn talk-first
 "$T" list > "$OUT/list-talk.txt" 2>&1
 
 echo "== 通知の許し"
+notices=yes
+if ! center notice-none; then
+  notices=
+  say "--  この Mac では、通知を画面に出す係（NotificationCenter）が動いていない。通知が出るところは、見ていない"
+fi
 check "［受け取る］" "$T" click 受け取る
-sleep 3
-shot notice-ask
-APP=com.apple.notificationcenterui "$T" list > "$OUT/list-notice-ask.txt" 2>&1
-APP=com.apple.notificationcenterui "$T" act 許可 || APP=com.apple.notificationcenterui "$T" act Allow
+check "どこで答えるかを伝える" "$T" wait 画面の右上に出た 10
 sleep 2
+shot notice-ask
+center notice-ask
+if [ "$notices" ]; then
+  check "右上の知らせで［許可］" env APP="$CENTER" "$T" act 許可
+else
+  check "答える前でも［いらない］でやめられる" "$T" click いらない
+fi
+check "通知の案内が消える" "$T" gone 通知の案内 10
+sleep 1
 shot notice-asked
 "$T" list > "$OUT/list-after-ask.txt" 2>&1
 
@@ -110,7 +140,7 @@ sleep 0.5
 sleep 0.3
 "$T" key cmd+v
 sleep 0.5
-check "切り取って貼っても、同じ文" test "$("$T" value きめとくへの書き込み)" = 明日は飲み会
+check "切り取って貼っても、同じ文" same "$("$T" value きめとくへの書き込み)" 明日は飲み会
 check "［送る］" "$T" click 送る
 sleep 2
 shot talk-sent
@@ -139,6 +169,7 @@ echo "== 共有とコピー"
 check "［テキストでコピー］" "$T" click テキストでコピー
 sleep 0.5
 pbpaste > "$OUT/copied.txt"
+check "コピーした文に、買う物がある" grep -m1 '・' "$OUT/copied.txt"
 check "［メールなどで送る］" "$T" click メールなどで送る
 sleep 3
 shot share
@@ -148,17 +179,19 @@ sleep 1
 shot share-closed
 
 echo "== 窓"
-read -r x y w h < <("$T" window)
-"$T" drag $((x + w / 2)) $((y + 20)) 40 30
+before=$("$T" window)
+"$T" drag $(bar) 40 30
 sleep 0.5
-say "    帯をつかんで (40, 30) 動かす：$x $y → $("$T" window)"
-"$T" double $((x + 40 + w / 2)) $((y + 50))
+after=$("$T" window)
+check "帯をつかむと、窓が動く" changed "$before" "$after"
+"$T" double $(bar)
 sleep 1
-say "    帯を2回押す：$("$T" window)"
+check "帯を2回押すと、広がる" changed "$after" "$("$T" window)"
 shot zoomed
-"$T" double $((x + 40 + w / 2)) $((y + 50))
+lights 広げたとき
+"$T" double $(bar)
 sleep 1
-say "    もう一度：$("$T" window)"
+check "もう一度2回押すと、元の大きさに戻る" same "$("$T" window)" "$after"
 "$T" key cmd++
 "$T" key cmd++
 sleep 1
@@ -171,7 +204,8 @@ shot full
 "$T" list > "$OUT/list-full.txt" 2>&1
 "$T" key ctrl+cmd+f
 sleep 3
-say "    いちばん小さく：$("$T" size 200 200)"
+lights フルスクリーンから戻ったとき
+check "いちばん小さい窓は 400×560" same "$("$T" size 200 200 | cut -d' ' -f3-)" "400 560"
 sleep 1
 shot small
 say "    細い窓：$("$T" size 480 760)"
@@ -190,6 +224,7 @@ check "閉じても、動いている" running
 start
 sleep 1.5
 shot reopened
+lights 閉じて、また開いたとき
 began=$(now)
 "$T" key cmd+q
 while running && [ "$(perl -e 'print $ARGV[0] < 10 ? 1 : 0' "$(since "$began")")" = 1 ]; do sleep 0.1; done
@@ -200,7 +235,7 @@ start
 check "もう一度開くと、記録が残っている" "$T" wait 今週の献立 30
 say "    開いてから $(since "$began")秒"
 sleep 1
-shot again
+drawn again
 
 echo "== 控えから戻す・料理のタイマー"
 fresh
@@ -208,7 +243,7 @@ defaults write "$ID" kept:kimetoku:v1:mirror -string "$(cat "$TOOLS/seed/mirror"
 start
 check "画面の保存が消えても、控えから戻る" "$T" wait 作り方を見る 30
 sleep 1
-shot seeded
+drawn seeded
 check "［作り方を見る］" "$T" click 作り方を見る
 sleep 1
 shot recipe
@@ -220,36 +255,48 @@ for _ in $(seq "$(cat "$TOOLS/seed/step")"); do
 done
 shot cook
 pmset -g assertions > "$OUT/awake.txt"
+check "料理モードのあいだは、画面が消えない" grep -o -E 'kimetoku.*PreventUserIdleDisplaySleep' "$OUT/awake.txt"
 check "［はかる］" "$T" click はかる
-sleep 55
-"$T" key cmd+w
-check "時間になる" "$T" wait 時間です 30
 sleep 1
-shot timer
-APP=com.apple.notificationcenterui "$T" list > "$OUT/list-notice.txt" 2>&1
-sleep 5
-start
+shot timer-running
+sleep 49
+# 窓を閉じて待つ。
+"$T" key cmd+w
+if [ "$notices" ]; then
+  check "窓を閉じていても、時間になったら通知が出る" env APP="$CENTER" "$T" wait 時間です 40
+  shot timer-notice
+  center timer-notice
+  check "通知を押すと、窓が開く" env APP="$CENTER" "$T" click 時間です
+else
+  sleep 15
+  start
+fi
+check "画面でも、時間になっている" "$T" wait 時間です 15
 sleep 1
 shot timer-window
 
 echo "== 暗い見た目"
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
 sleep 2
-shot dark
+drawn dark
+lights 暗い見た目に変わったとき
 stop
 start
 "$T" wait 今週の献立 30
 sleep 1
-shot dark-again
+drawn dark-again
+lights 暗い見た目で開いたとき
 ps -A -o rss,%cpu,comm | grep -i -E 'kimetoku|WebKit' > "$OUT/memory.txt"
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' || defaults delete -g AppleInterfaceStyle
+sleep 1
+lights 明るい見た目に戻ったとき
 
 echo "== Intel の Mac の分"
 stop
 open --arch x86_64 "$APP_PATH"
 check "Intel の Mac の分も開く" "$T" wait 今週の献立 60
 sleep 1
-shot intel
+drawn intel
 stop
 
 log show --last 20m --style compact --predicate 'process == "kimetoku"' > "$OUT/app-log.txt" 2>&1

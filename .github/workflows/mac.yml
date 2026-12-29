@@ -17,6 +17,10 @@ on:
       app_run:
         description: 組み立てずに、前の実行でできたアプリを試すとき、その実行の番号
         default: ''
+      trial:
+        description: 確かめる道具のほうを直しているとき（NG があっても、実行を失敗にしない）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +48,7 @@ jobs:
           # macOS 27 の Mac には、新しい Xcode しかない。
           [ ! -d /Applications/Xcode_26.3.app ] || sudo xcode-select -s /Applications/Xcode_26.3.app
           sw_vers
+          sysctl hw.ncpu hw.memsize hw.model
           xcrun swiftc --version
           # いつもの Node が古い Mac もあるので、置いてある 24 を使う。
           node=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/*/bin | tail -1)
@@ -82,18 +87,46 @@ jobs:
         id: japanese
         if: github.event_name == 'workflow_dispatch'
         run: |
+          mkdir -p shots/seen
           sudo systemsetup -settimezone Asia/Tokyo || true
           sudo mdutil -a -i off > /dev/null || true # ファイル検索の索引づくりが、Mac を取り合うので止める
           # 使う人の Mac と同じ、日本語にする。
           defaults write -g AppleLanguages -array ja
           defaults write -g AppleLocale ja_JP
-          killall NotificationCenter Dock Finder SystemUIServer || true
-          mkdir -p shots/seen
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" > shots/allowed.txt 2>&1 || true
+          killall Dock Finder SystemUIServer || true
+          # 通知を画面に出す係が、GitHub の Mac では動いていないので、動かしてみる。
+          me=gui/$(id -u)
+          agent=$me/com.apple.notificationcenterui.agent
+          {
+            pgrep -lf -i notificationcenter
+            launchctl print-disabled "$me" | grep -i notif
+            launchctl enable "$agent"
+            launchctl bootstrap "$me" /System/Library/LaunchAgents/com.apple.notificationcenterui.plist
+            launchctl kickstart -k "$agent"
+            sleep 3
+            pgrep -lf -i notificationcenter
+            launchctl print "$agent" | head -40
+          } > shots/notification-center.txt 2>&1 || true
           # 画面を10秒ごとに写しておく（止まったときに、何が出ていたかを見るため）。
           nohup bash -c 'while :; do screencapture -x -t jpg "shots/seen/$(date +%H%M%S).jpg"; sleep 10; done' < /dev/null > /dev/null 2>&1 &
+      - name: 小さい Mac で、窓の中身が描けるようにする
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # macOS 27 の WebKit は、CPU が4つ未満の Mac で、何も描けないという報告がある（https://bugs.webkit.org/show_bug.cgi?id=323879）。
+          [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ] && [ "$(sysctl -n hw.ncpu)" -lt 4 ] || exit 0
+          look() {
+            open "mac/out/きめとく.app"
+            sleep 8
+            screencapture -x "shots/webkit-$1.png"
+            pkill -x kimetoku
+            sleep 2
+          }
+          look before
+          defaults write -g WebKit2GPUProcessForDOMRendering -bool true
+          look after
       - name: 渡す形にして、使う人と同じ手順で入れてみる
         if: github.event_name == 'workflow_dispatch'
+        continue-on-error: ${{ inputs.trial || false }}
         timeout-minutes: 8
         run: |
           # スマホの分は偽物の道具で試すので、APK は空でよい。
@@ -103,6 +136,7 @@ jobs:
       - name: 開いて、触って確かめる
         # 入れるところで NG が出ても、続けて見る（実行は失敗のまま）。
         if: ${{ !cancelled() && steps.japanese.outcome == 'success' }}
+        continue-on-error: ${{ inputs.trial || false }}
         timeout-minutes: 20
         run: bash mac/checks/walk.sh /Applications/きめとく.app shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

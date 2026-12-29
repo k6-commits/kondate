@@ -8,7 +8,7 @@ import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import type { Device, NoticePermission, ShareResult } from '../device';
 import { setDevice } from '../device';
 import { pressBack } from '../device/back';
-import { App, WIDE_QUERY } from './App';
+import { App, NOTICE_ACCEPTED_TOAST, NOTICE_DECLINED_TOAST, WIDE_QUERY } from './App';
 import { ABOUT_TEXT } from './components/AboutPanel';
 import { MOVE_IN_TEXT } from './components/MoveIn';
 import { NOTICE_TEXT } from './components/Notices';
@@ -19,6 +19,9 @@ const MON = '2026-11-09';
 const family = () => createInitialState(DEMO_ONBOARDING, defaultCatalog, MON);
 
 let permission: NoticePermission;
+/** Mac の問いの答え（ふつうは、すぐに permission が返る）。 */
+let ask: () => Promise<NoticePermission>;
+const openSettings = vi.fn(async () => undefined);
 const share = vi.fn(async (_title: string, _text: string): Promise<ShareResult> => 'shared');
 
 function fakeDevice(platform: Device['platform']): Device {
@@ -33,12 +36,12 @@ function fakeDevice(platform: Device['platform']): Device {
     mirror: () => undefined,
     notices: {
       permission: async () => permission,
-      ask: async () => permission,
+      ask: () => ask(),
       replace: async () => undefined,
       clear: async () => undefined,
       exact: async () => true,
       askExact: async () => undefined,
-      openSettings: async () => undefined,
+      openSettings,
       onTap: () => () => undefined,
     },
   };
@@ -107,6 +110,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
   permission = 'granted';
+  ask = async () => permission;
   scrolled = vi.fn();
   window.HTMLElement.prototype.scrollTo = scrolled as unknown as HTMLElement['scrollTo'];
   setDevice(fakeDevice('mac'));
@@ -249,6 +253,76 @@ describe('Mac の言い方', () => {
     await open(null);
     fireEvent.click(screen.getByText(MOVE_IN_TEXT.openMac));
     expect(screen.getByText(MOVE_IN_TEXT.sendMac)).toBeTruthy();
+  });
+});
+
+describe('Mac の、通知を出してよいかの問い（画面の右上に小さく出るだけなので、見のがすことがある）', () => {
+  /** 答えを、あとから決める。 */
+  function answerLater(): (p: NoticePermission) => Promise<void> {
+    let answer: (p: NoticePermission) => void = () => undefined;
+    permission = 'prompt';
+    ask = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    return async (p) => {
+      permission = p;
+      answer(p);
+      await settle();
+    };
+  }
+  const card = () => screen.queryByRole('region', { name: '通知の案内' });
+
+  it('［受け取る］：どこで答えるかを伝える。答えたら、案内は消える', async () => {
+    const answer = answerLater();
+    await open(family());
+    await press('受け取る');
+    expect(card()!.textContent).toContain(NOTICE_TEXT.waitingMac);
+    expect(screen.queryByRole('button', { name: '受け取る' })).toBeNull();
+    await press('Mac の設定を開く');
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    await answer('granted');
+    expect(card()).toBeNull();
+    expect(screen.getByText(NOTICE_ACCEPTED_TOAST)).toBeTruthy();
+  });
+
+  it('答える前でも［いらない］でやめられる。あとから許可が来ても、勝手に入れない', async () => {
+    const answer = answerLater();
+    await open(family(), 'household');
+    fireEvent.click(menu().getByRole('button', { name: 'トーク' }));
+    await settle();
+    await press('受け取る');
+    await press('いらない');
+    expect(card()).toBeNull();
+    expect(screen.getByText(NOTICE_DECLINED_TOAST)).toBeTruthy();
+    await answer('granted');
+    expect(screen.queryByText(NOTICE_ACCEPTED_TOAST)).toBeNull();
+    await goTo('家族と設定');
+    expect((screen.getByRole('checkbox', { name: /今日の夕食/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('「家族と設定」で入れたときも、どこで答えるかを伝える', async () => {
+    const answer = answerLater();
+    await open(family(), 'household');
+    expect(screen.queryByText(NOTICE_TEXT.waitingMac)).toBeNull();
+    const dinner = screen.getByRole('checkbox', { name: /今日の夕食/ }) as HTMLInputElement;
+    fireEvent.click(dinner);
+    await settle();
+    expect(screen.getByText(NOTICE_TEXT.waitingMac)).toBeTruthy();
+    expect(dinner.checked).toBe(false);
+    await answer('granted');
+    expect(screen.queryByText(NOTICE_TEXT.waitingMac)).toBeNull();
+    expect(dinner.checked).toBe(true);
+  });
+
+  it('Mac の設定で許可を変えて、窓に戻ったら、確かめ直す（窓は見えたままなので、裏に回った合図は来ない）', async () => {
+    permission = 'denied';
+    await open(family(), 'household');
+    expect(screen.getByRole('button', { name: 'Mac の設定を開く' })).toBeTruthy();
+    permission = 'granted';
+    fireEvent.focus(window);
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Mac の設定を開く' })).toBeNull();
   });
 });
 

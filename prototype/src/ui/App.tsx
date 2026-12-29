@@ -1384,15 +1384,19 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
         {askNotices ? (
           <NoticeCard
             inert={aboutVisible || cooking}
-            onAccept={async () => {
+            asking={notices.asking}
+            onAccept={() => {
               noticeFocus.current = true;
-              showToast((await notices.accept()) ? NOTICE_ACCEPTED_TOAST : NOTICE_DECLINED_TOAST);
+              void notices.accept().then((ok) => {
+                if (ok !== null) showToast(ok ? NOTICE_ACCEPTED_TOAST : NOTICE_DECLINED_TOAST);
+              });
             }}
             onDecline={() => {
               noticeFocus.current = true;
               notices.decline();
               showToast(NOTICE_DECLINED_TOAST);
             }}
+            onSettings={notices.openSettings}
           />
         ) : null}
         {route === 'start' ? (

@@ -10,7 +10,7 @@
 .shell--mac {
   /* 帯の高さと、丸のためにあける幅は、画面を拡大しても変えない（--zoom は mac/src/window.ts が入れる）。 */
   --bar: calc(52px / var(--zoom, 1));
-  --lights: calc(86px / var(--zoom, 1));
+  --lights: calc(92px / var(--zoom, 1));
   /* 窓が広くても、読む文の行を長くしすぎないように、中身の左右にあける幅。 */
   --side: max(14px, calc((100% - 720px) / 2));
   padding: 0;
@@ -156,6 +156,15 @@
   min-height: 50px;
 }
 
+/* 通知の案内は、1行に収める。 */
+.shell--mac[data-split] .notice-card {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.shell--mac[data-split] .notice-card .update-actions {
+  grid-column: auto;
+}
+
 .shell--mac[data-split] .toast-region {
   left: clamp(452px, calc(100px + (100% - 100px) * 0.38 + 12px), 572px);
 }
@@ -163,6 +172,7 @@
 /* はじめの画面：絵を左に、説明と始めるボタンを右に並べる。 */
 @media (min-width: 900px) {
   .shell--mac .welcome {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-content: safe center;

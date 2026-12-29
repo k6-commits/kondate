@@ -5,10 +5,14 @@
 //   touch type 文字               文字を打つ                 touch key cmd+v           キーを押す
 //   touch menu 編集 ペースト      上のメニューを選ぶ         touch size 幅 高さ [X Y]   窓の大きさと場所を変える
 //   touch window                  窓の場所と大きさ           touch list                画面にある物をぜんぶ書き出す
-//   touch value 名前              欄の中身                    touch act 許可           名前か説明にその文字がある「動作」をする（通知の［許可］など）
+//   touch value 名前              欄の中身                    touch act 許可           その名前の付いた「動作」をする（通知の［許可］など）
+//   touch lights                  窓の丸（閉じる・しまう・広げる）が、帯の高さの真ん中にあるか
+//   touch drawn 写真.png          その写真に、窓の中身が描けているか（色の数で見る）
+//   touch aside                   この Mac が自分で出している問い（GitHub の Mac では、ローカルネットワークの許可）を、答えずに、画面の隅へよける
 // APP に bundle id を入れると、ほかのアプリ（通知の画面など）を触る。
 import AppKit
 import ApplicationServices
+import ImageIO
 
 func fail(_ message: String, _ code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data("touch: \(message)\n".utf8))
@@ -19,7 +23,8 @@ let args = Array(CommandLine.arguments.dropFirst())
 let bundle = ProcessInfo.processInfo.environment["APP"] ?? "app.netlify.kimetoku.mac"
 guard AXIsProcessTrusted() else { fail("読み上げの機能を使う許しがない", 3) }
 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { fail("\(bundle) が動いていない", 2) }
-let root = AXUIElementCreateApplication(app.processIdentifier)
+let mine = app.processIdentifier
+let root = AXUIElementCreateApplication(mine)
 
 func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
     var value: CFTypeRef?
@@ -46,14 +51,14 @@ struct Item {
 }
 
 /// 画面にある物を、上から順に集める（上のメニューの中身は、メニューから集めるときだけ）。
-func items(in top: AXUIElement) -> [Item] {
+func items(in top: AXUIElement, deepest: Int = 60) -> [Item] {
     var found: [Item] = []
     func visit(_ element: AXUIElement, _ depth: Int) {
         let role = text(element, kAXRoleAttribute)
         let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute]
             .map { text(element, $0) }.filter { !$0.isEmpty }
         found.append(Item(element: element, role: role, names: names, depth: depth))
-        guard depth < 60, depth == 0 || role != kAXMenuBarRole, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else { return }
+        guard depth < deepest, depth == 0 || role != kAXMenuBarRole, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else { return }
         for child in children { visit(child, depth + 1) }
     }
     visit(top, 0)
@@ -69,6 +74,12 @@ func actions(_ element: AXUIElement) -> [(name: String, about: String)] {
         AXUIElementCopyActionDescription(element, name as CFString, &about)
         return (name, about as String? ?? "")
     }
+}
+
+/// 動作の、見える名前（通知の動作の名前は「Name:許可」で始まる、何行かの文字）。
+func label(_ action: (name: String, about: String)) -> String {
+    let first = action.name.split(separator: "\n").first.map(String.init) ?? ""
+    return first.hasPrefix("Name:") ? String(first.dropFirst(5)) : action.about
 }
 
 func flat(_ name: String) -> String {
@@ -97,6 +108,75 @@ func wait(_ name: String, _ seconds: Double, there: Bool = true) -> Item? {
 func need(_ name: String) -> Item {
     guard let item = wait(name, 15) else { fail("「\(name)」がない") }
     return item
+}
+
+func windows(of owner: AXUIElement) -> [AXUIElement] {
+    attribute(owner, kAXWindowsAttribute) as? [AXUIElement] ?? []
+}
+
+/// アプリの窓。
+func mainWindow() -> AXUIElement {
+    guard let window = windows(of: root).first else { fail("窓がない") }
+    return window
+}
+
+/// この Mac が自分で出している問いを、画面の右下の隅へよける。よけた窓があれば true。
+func aside() -> Bool {
+    var moved = false
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    for asker in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.UserNotificationCenter") {
+        let element = AXUIElementCreateApplication(asker.processIdentifier)
+        for window in windows(of: element) {
+            let before = frame(window)
+            if before.width == 0 || before.minX > screen.maxX - 60 { continue }
+            var corner = CGPoint(x: screen.maxX - 30, y: screen.maxY - 30)
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &corner)!)
+            usleep(300_000)
+            // 動かせない窓なら、しまう。
+            if frame(window).minX < screen.maxX - 60 { AXUIElementSetAttributeValue(element, kAXHiddenAttribute as CFString, kCFBooleanTrue) }
+            print("この Mac の問いをよけた：\(before) → \(frame(window))")
+            moved = true
+        }
+    }
+    return moved
+}
+
+/// その場所のいちばん手前にある窓の、アプリ。
+func front(_ at: CGPoint) -> NSRunningApplication? {
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(at.x), Float(at.y), &hit) == .success else { return nil }
+    for _ in 0..<80 {
+        guard let element = hit else { return nil }
+        if text(element, kAXRoleAttribute) == kAXApplicationRole {
+            var pid: pid_t = 0
+            return AXUIElementGetPid(element, &pid) == .success ? NSRunningApplication(processIdentifier: pid) : nil
+        }
+        hit = attribute(element, kAXParentAttribute).map { $0 as! AXUIElement }
+    }
+    return nil
+}
+
+/// 押す場所：見えていなければ、見える所まで送ってもらう。ほかのアプリの窓がかぶさっていれば、押さずに失敗で終わる。
+func spot(_ name: String) -> CGPoint {
+    let item = need(name)
+    AXUIElementPerformAction(item.element, "AXScrollToVisible" as CFString)
+    usleep(300_000)
+    var place = frame(item.element)
+    for _ in 0..<20 {
+        usleep(100_000)
+        let now = frame(item.element)
+        if now == place { break }
+        place = now
+    }
+    let at = CGPoint(x: place.midX, y: place.midY)
+    let window = frame(mainWindow())
+    guard window.contains(at) else { fail("「\(name)」が、窓の外にある（\(place)、窓は \(window)）") }
+    for again in [true, false] {
+        guard let other = front(at), other.processIdentifier != mine else { break }
+        if again, aside() { continue }
+        fail("「\(name)」の上に、ほかの窓がある（\(other.bundleIdentifier ?? other.localizedName ?? "?")）")
+    }
+    return at
 }
 
 func mouse(_ type: CGEventType, _ at: CGPoint, clicks: Int64 = 1) {
@@ -158,12 +238,7 @@ case "press":
     let result = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
     if result != .success { fail("「\(name)」を押せない（\(item.role)、\(result.rawValue)）") }
 case "click":
-    if args.count > 2 {
-        click(CGPoint(x: number(1), y: number(2)))
-    } else {
-        let place = frame(need(name).element)
-        click(CGPoint(x: place.midX, y: place.midY))
-    }
+    click(args.count > 2 ? CGPoint(x: number(1), y: number(2)) : spot(name))
 case "double":
     click(CGPoint(x: number(1), y: number(2)), times: 2)
 case "drag":
@@ -190,8 +265,9 @@ case "key":
 case "menu":
     guard let bar = attribute(root, kAXMenuBarAttribute) else { fail("上のメニューがない") }
     var place = bar as! AXUIElement
-    for title in args.dropFirst() {
-        guard let next = items(in: place).first(where: { $0.depth > 0 && $0.names.contains(title) }) else {
+    for (level, title) in args.dropFirst().enumerated() {
+        // 奥まで探すと、りんごのメニューの［最近使った項目］にある「きめとく」などを選んでしまうので、すぐ下に並ぶ物だけを見る。
+        guard let next = items(in: place, deepest: level == 0 ? 1 : 2).first(where: { $0.depth > 0 && $0.names.contains(title) }) else {
             fail("メニュー「\(title)」がない")
         }
         place = next.element
@@ -199,7 +275,7 @@ case "menu":
     let result = AXUIElementPerformAction(place, kAXPressAction as CFString)
     if result != .success { fail("メニューを押せない（\(result.rawValue)）") }
 case "size", "window":
-    guard let window = (attribute(root, kAXWindowsAttribute) as? [AXUIElement])?.first else { fail("窓がない") }
+    let window = mainWindow()
     if args[0] == "size" {
         if args.count > 4 {
             var place = CGPoint(x: number(3), y: number(4))
@@ -211,21 +287,58 @@ case "size", "window":
     }
     let now = frame(window)
     print(Int(now.minX), Int(now.minY), Int(now.width), Int(now.height))
+case "lights":
+    let window = mainWindow()
+    let box = frame(window)
+    let places = [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute].compactMap { attribute(window, $0) }
+        .map { frame($0 as! AXUIElement).offsetBy(dx: -box.minX, dy: -box.minY) }
+    let said = places.map { "\(Int($0.minX.rounded()))〜\(Int($0.maxX.rounded())), \(Int($0.midY.rounded()))" }.joined(separator: " / ")
+    // 帯の高さは 52（app/MainWindow.swift の bar）。右端は、画面のほうであけてある幅（mac.css の --lights）に収まっているか。
+    guard places.count == 3, places.allSatisfy({ abs($0.midY - 26) <= 1.5 && $0.maxX < 86 }) else { fail("丸の場所が違う：\(said)") }
+    print(said)
+case "drawn":
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: name) as CFURL, nil),
+        let photo = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { fail("写真が読めない：\(name)") }
+    let scale = CGFloat(photo.width) / CGDisplayBounds(CGMainDisplayID()).width
+    let box = frame(mainWindow())
+    // 帯より下だけを見る。
+    let area = CGRect(x: box.minX * scale, y: (box.minY + 60) * scale, width: box.width * scale, height: (box.height - 60) * scale)
+    guard let part = photo.cropping(to: area.integral) else { fail("写真に窓が写っていない") }
+    let bitmap = NSBitmapImageRep(cgImage: part)
+    var colours = Set<Int>()
+    for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+            guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            let parts = [c.redComponent, c.greenComponent, c.blueComponent].map { Int($0 * 15) }
+            colours.insert(parts[0] * 256 + parts[1] * 16 + parts[2])
+        }
+    }
+    // 何も描けていないと、地の色と、上にかぶさった物の色だけで、60 くらいまで。絵のある画面は、200 をこえる。
+    if colours.count < 120 { fail("窓の中身が描けていない（色の数は \(colours.count)）") }
+    print("色の数は \(colours.count)")
+case "aside":
+    if !aside() { print("よける物はない") }
 case "value":
     print(text(need(name).element, kAXValueAttribute))
 case "act":
+    // ボタンになっていれば、押す。
+    var seen: [String] = []
     for item in items(in: root) {
-        guard let action = actions(item.element).first(where: { $0.name.contains(name) || $0.about.contains(name) }) else { continue }
+        let own = actions(item.element)
+        seen += own.map(label)
+        let button = item.role == kAXButtonRole && item.names.contains(name)
+        guard let action = own.first(where: { label($0) == name || button && $0.name == kAXPressAction }) else { continue }
         let result = AXUIElementPerformAction(item.element, action.name as CFString)
         if result != .success { fail("「\(name)」の動作ができない（\(result.rawValue)）") }
         exit(0)
     }
-    fail("「\(name)」の動作がない")
+    fail("「\(name)」の動作がない（あるのは \(Set(seen).sorted())）")
 case "list":
     for item in items(in: root) {
         let kind = text(item.element, kAXSubroleAttribute)
         // 決まった動作（押す・送って見せるなど）のほかに、名前の付いた動作があれば、それも出す。
-        let own = actions(item.element).filter { !$0.name.hasPrefix("AX") }.map(\.about)
+        let own = actions(item.element).filter { !$0.name.hasPrefix("AX") }.map(label)
         if item.names.isEmpty, own.isEmpty, !kind.hasSuffix("Button") { continue }
         let place = frame(item.element)
         let box = [place.minX, place.minY, place.width, place.height].map { String(Int($0)) }.joined(separator: " ")

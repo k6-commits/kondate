@@ -18,6 +18,8 @@ export const NOTICE_TEXT = {
   shopping: '買い物の日に、買う物の数と、目安の金額を知らせます。',
   timer: 'ほかのアプリを開いていても、時間になったら知らせます。',
   denied: 'スマホの設定で、きめとくの通知が止まっています。受け取るには、設定で通知を許可してください。',
+  /** Mac の確認は、画面の右上に小さく出るだけなので、見のがすことがある。 */
+  waitingMac: '画面の右上に出た「きめとく」の知らせで、［許可］を選んでください。',
   /** 時刻どおりに知らせる許しがない Android：毎日の通知は、ほかの用事とまとめて出されるので、遅れることがある。 */
   late: '通知が遅れるときは、スマホの設定で「アラームとリマインダー」を許可してください。',
   note: 'このスマホの中だけで知らせます。アプリを2週間開かないと、通知は止まります。',
@@ -26,28 +28,44 @@ export const NOTICE_TEXT = {
 } as const;
 
 /** はじめの1回だけ出す札。押すまで出しておく（ほかの操作は止めない）。 */
-export function NoticeCard({ inert = false, onAccept, onDecline }: { inert?: boolean; onAccept: () => Promise<unknown>; onDecline: () => void }) {
-  /** スマホの確認の画面を出しているあいだ（重ねて押さない）。 */
-  const [asking, setAsking] = useState(false);
+export function NoticeCard({
+  inert = false,
+  asking,
+  onAccept,
+  onDecline,
+  onSettings,
+}: {
+  inert?: boolean;
+  /** 端末が、通知を出してよいかを聞いている途中か。 */
+  asking: boolean;
+  onAccept: () => void;
+  onDecline: () => void;
+  onSettings: () => void;
+}) {
+  // スマホの確認の画面は、答えるまで上に重なっているので、下のボタンは止めておく。Mac では、画面の右上に小さく出るだけで、
+  // 見のがすことがあるので、どこで答えるかを伝えて、やめることも、設定で答えることもできるようにする。
+  const waiting = asking && onMac();
+  const stopped = asking && !waiting;
   return (
     <section className="update-banner notice-card" aria-label="通知の案内" inert={inert}>
       <Art name="bell" size={44} />
-      <p className="update-text">{forDevice(NOTICE_CARD_TEXT)}</p>
+      <p className="update-text" aria-live="polite">
+        {waiting ? NOTICE_TEXT.waitingMac : forDevice(NOTICE_CARD_TEXT)}
+      </p>
       <div className="update-actions">
-        <button type="button" className="btn btn--small" aria-disabled={asking ? 'true' : undefined} onClick={() => !asking && onDecline()}>
+        <button type="button" className="btn btn--small" aria-disabled={stopped ? 'true' : undefined} onClick={() => !stopped && onDecline()}>
           いらない
         </button>
         <button
           type="button"
-          className="btn btn--small btn--primary"
-          aria-disabled={asking ? 'true' : undefined}
+          className={cls('btn btn--small', !waiting && 'btn--primary')}
+          aria-disabled={stopped ? 'true' : undefined}
           onClick={() => {
-            if (asking) return;
-            setAsking(true);
-            void onAccept().finally(() => setAsking(false));
+            if (waiting) onSettings();
+            else if (!stopped) onAccept();
           }}
         >
-          受け取る
+          {waiting ? forDevice('スマホの設定を開く') : '受け取る'}
         </button>
       </div>
     </section>
@@ -66,14 +84,15 @@ export function NoticeSettings({ tools, paid, onDenied }: { tools: NoticeTools; 
   const allowed = tools.permission === 'granted';
   const some = allowed && (prefs?.dinner || prefs?.shopping || tools.timer === 'on');
   const mayBeLate = some && !tools.exact && device()?.platform === 'android';
+  const help = tools.permission === 'denied' ? forDevice(NOTICE_TEXT.denied) : tools.asking && onMac() ? NOTICE_TEXT.waitingMac : null;
   return (
     <section className="block" aria-labelledby="push-title">
       <BlockTitle id="push-title" art="bell">
         通知
       </BlockTitle>
-      {tools.permission === 'denied' ? (
+      {help ? (
         <div className="notice-help" role="note">
-          <p>{forDevice(NOTICE_TEXT.denied)}</p>
+          <p>{help}</p>
           <button type="button" className="btn btn--small" onClick={tools.openSettings}>
             {forDevice('スマホの設定を開く')}
           </button>

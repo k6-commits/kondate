@@ -1,5 +1,5 @@
 // 画面（../prototype/src）に渡す、Mac の機能。窓口の形と決まりは ../prototype/src/device/index.ts、本体は app/Bridge.swift。
-import type { Device, DeviceNotices } from '../../prototype/src/device';
+import type { Device, DeviceNotices, NoticePermission } from '../../prototype/src/device';
 import { readNoticeTarget } from '../../prototype/src/device';
 import type { MirrorStore } from '../../prototype/src/device/mirror';
 import type { Spot } from './bridge';
@@ -58,6 +58,32 @@ function spotOf(el: Element | null): Spot | null {
   return { x, y, width, height };
 }
 
+/**
+ * 通知を出してよいかを、Mac に聞いてもらう。画面の右上に出る知らせを見のがしても、Mac の設定のほうで決められるので、
+ * アプリの窓に戻るたびに、決まったかを確かめる（どちらか先に決まったほうを、答えにする）。
+ */
+function askPermission(): Promise<NoticePermission> {
+  return new Promise<NoticePermission>((resolve, reject) => {
+    const check = () => {
+      call('permission').then(
+        (p) => {
+          if (p !== 'prompt') settle(p);
+        },
+        () => undefined,
+      );
+    };
+    const settle = (p: NoticePermission) => {
+      window.removeEventListener('focus', check);
+      resolve(p);
+    };
+    window.addEventListener('focus', check);
+    call('ask').then(settle, (error: unknown) => {
+      window.removeEventListener('focus', check);
+      reject(error instanceof Error ? error : new Error(String(error)));
+    });
+  });
+}
+
 /** 頼んだ通知の予約が、ぜんぶ済むのを待つ口も付ける（アプリが終わる前に使う）。 */
 export interface MacNotices extends DeviceNotices {
   idle(): Promise<void>;
@@ -71,9 +97,16 @@ export function createNotices(): MacNotices {
     last = done.catch(() => undefined);
     return done.then(() => undefined);
   };
+  /** 答えを待っている問い（答えのないうちに、重ねては聞かない）。 */
+  let asked: Promise<NoticePermission> | null = null;
   return {
     permission: () => call('permission'),
-    ask: () => call('ask'),
+    ask: () => {
+      asked ??= askPermission().finally(() => {
+        asked = null;
+      });
+      return asked;
+    },
     replace: (kind, list) =>
       inTurn(() => {
         const soon = Date.now() + MARGIN_MS;
