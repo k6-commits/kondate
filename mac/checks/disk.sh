@@ -55,8 +55,18 @@ quit() {
 ejected() { hdiutil detach "$DISK" || [ ! -d "$DISK" ]; }
 
 rm -rf "$APP"
-xattr -w com.apple.quarantine "0083;$(printf %08x "$(date +%s)");Safari;$(uuidgen)" "$DMG"
-open "$DMG"
+MARK="0083;$(printf %08x "$(date +%s)");Safari;$(uuidgen)"
+xattr -w com.apple.quarantine "$MARK" "$DMG"
+open "$DMG" &
+if [ "$PRACTICE" ] && ! until_ok 40 test -d "$DISK/きめとく.app"; then
+  # 公証がないと、dmg を開くところで止められる。印を外して、もういちど開く。
+  shot stopped
+  "$T" key escape > /dev/null 2>&1
+  pkill -x CoreServicesUIAgent
+  pkill -f DiskImageMounter
+  xattr -d com.apple.quarantine "$DMG"
+  open "$DMG" &
+fi
 check "dmg が開く" until_ok 60 test -d "$DISK/きめとく.app"
 sleep 3
 shot window
@@ -68,6 +78,7 @@ shot window-dark
 dark false
 check "右に「アプリケーション」がある" test "$(readlink "$DISK/アプリケーション")" = /Applications
 check "右のフォルダに移せる" into_applications
+[ -z "$PRACTICE" ] || xattr -w com.apple.quarantine "$MARK" "$APP"
 check "移したアプリにも、ブラウザで受け取った印が付いている" marked "$APP"
 check "dmg を閉じられる" until_ok 30 ejected
 check "署名がこわれていない" codesign --verify --strict --deep "$APP"
