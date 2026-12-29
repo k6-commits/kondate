@@ -45,6 +45,7 @@ import { normalizeJa, uniq } from './util';
 import { cuisineKey, cuisineLevel, isCountry, prefersCuisine, spiceOf, withinAccess, worldCountries, worldOf } from './settings';
 import { countryReason, lastCountryDates } from './passport';
 import { dinnerBudgetPerServing, dishCost } from './cost';
+import { goalTilt } from './goals';
 
 export interface Factor {
   text: string;
@@ -464,6 +465,10 @@ export function scoreMain(env: PlanEnv, slot: Slot, dish: Dish): Scored {
     const when = weekStartOf(skippedOn) === weekStartOf(date) ? `${formatJa(skippedOn)}に` : '先週';
     factors.push({ text: `${when}できなかった${dish.name}`, priority: 5 });
   }
+  // 体に合わせる人の目的（ダイエット・筋トレ・健康）。
+  const goal = goalTilt(env.catalog, dish, slot.eaters);
+  score += goal.score;
+  if (goal.reason) factors.push({ text: goal.reason, priority: 3.2 });
   score += env.tune?.main?.(dish, date, env) ?? 0;
   score += env.rng() * 0.5; // 同点を崩す
   return { dish, score, factors };
@@ -473,6 +478,7 @@ export function scoreRaku(env: PlanEnv, slot: Slot, dish: Dish): Scored {
   const factors: Factor[] = [];
   let score = 0;
   if (isFavorite(env.household, dish.id)) score += 3;
+  score += goalTilt(env.catalog, dish, slot.eaters).score;
   score += reactionInfo(env, dish.id, slot.eaters, slot.date).score;
   const gap = nearestGap(env, dish.id, slot.date);
   if (gap !== null && gap <= 7) score -= 3;
@@ -558,6 +564,7 @@ function scoreSide(env: PlanEnv, slot: Slot, side: Dish, main: Dish, mainIngIds:
   // 国の料理の日は、その国の副菜・汁物を合わせる（同じ週に続けて同じ副菜にはしない）。
   if (slot.genre && side.genre === slot.genre && (gap === null || gap > 6)) score += 3;
   if (isFavorite(env.household, side.id)) score += 1.5;
+  score += goalTilt(env.catalog, side, slot.eaters).score;
   if (slot.kids) {
     if (side.spicy && spiceOf(env.settings) !== 'hot') score -= 2;
     if (side.kidFriendly) score += 0.3;

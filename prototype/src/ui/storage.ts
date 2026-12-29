@@ -7,6 +7,7 @@ import type { AiMode } from './ai';
 import type { NoticePrefs } from './notices';
 import { readNoticePrefs } from './notices';
 import { checkSettingsExtras } from '../engine/settings';
+import { isBody } from '../engine/body';
 
 /**
  * 日付の進め方（画面だけの設定）。calendar：本物の日付（日本時間）に合わせて進める（1週間の試用）。
@@ -160,6 +161,7 @@ export function checkAppState(d: unknown): string | null {
       return '家族のデータが正しくありません';
     }
     if (!Array.isArray(m.exclusions)) return '除外（exclusions）が配列ではありません';
+    if (m.body !== undefined && !isBody(m.body)) return '体のデータが正しくありません';
   }
   if (!Array.isArray(h.favorites) || !Array.isArray(h.customDishes)) return '定番（favorites）が配列ではありません';
   const st = h.settings;

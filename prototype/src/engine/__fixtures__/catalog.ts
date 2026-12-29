@@ -163,6 +163,7 @@ export function makeCatalog(dishes: Dish[] = DISHES, ingredients: Ingredient[] =
     extras,
     extraById: new Map(extras.map((d) => [d.id, d])),
     recipes: new Map(),
+    quick: new Map(),
   };
 }
 

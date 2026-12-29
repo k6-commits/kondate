@@ -6,6 +6,7 @@ import { eatingMembers, servingsFor } from './context';
 import { checkDishSafetyFor, isAllowed } from './safety';
 import { createRng, seedFrom } from './rng';
 import { breakfastStyleOf, lunchCountOf, lunchStyleOf, mealsOf, spiceOf } from './settings';
+import { skipsBreakfast } from './body';
 
 export type ExtraSlot = 'breakfast' | 'bento' | 'lunch';
 
@@ -15,7 +16,7 @@ export interface ExtraMeal {
   date: ISODate;
   slot: ExtraSlot;
   dish: Dish;
-  /** 人数（SERVING_WEIGHT の合計。お弁当・お昼は人数そのまま）。 */
+  /** 人数（1人分の大きさの合計。お弁当・お昼は人数そのまま）。 */
   servings: number;
 }
 
@@ -27,9 +28,10 @@ export function extraSlotsOf(household: Household): ExtraSlot[] {
   return ['breakfast', lunchStyleOf(household.settings) === 'home' ? 'lunch' : 'bento'];
 }
 
-/** 枠の人数。朝ごはんは家族みんな（乳児は除く）、お弁当・お昼は設定の人数。 */
+/** 枠の人数。朝ごはんは家族みんな（乳児と、朝を食べない人は除く）、お弁当・お昼は設定の人数。 */
 export function slotServings(household: Household, slot: ExtraSlot): number {
-  return slot === 'breakfast' ? servingsFor(household) : lunchCountOf(household.settings);
+  if (slot !== 'breakfast') return lunchCountOf(household.settings);
+  return servingsFor(household, household.members.filter((m) => skipsBreakfast(m.body)).map((m) => m.id));
 }
 
 /**
@@ -62,6 +64,8 @@ export function extrasOn(household: Household, catalog: Catalog, date: ISODate):
   const weekStart = weekStartOf(date);
   const day = diffDays(date, weekStart);
   for (const slot of extraSlotsOf(household)) {
+    const servings = slotServings(household, slot);
+    if (servings <= 0) continue; // みんな朝を食べない
     let pool = extraCandidates(household, catalog, slot);
     if (slot === 'breakfast') {
       const genre = breakfastGenre(household, date);
@@ -75,7 +79,7 @@ export function extrasOn(household: Household, catalog: Catalog, date: ISODate):
       .map((d) => ({ d, k: rng() }))
       .sort((a, b) => a.k - b.k)
       .map((x) => x.d);
-    out.push({ date, slot, dish: order[day % order.length], servings: slotServings(household, slot) });
+    out.push({ date, slot, dish: order[day % order.length], servings });
   }
   return out;
 }

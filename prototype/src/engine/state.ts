@@ -23,6 +23,7 @@ import { addBotMessage, chatIds, clone, newBotMessages, normalizeJa, uniq } from
 import { addMealMessage, addWeekMessage, BTN_SHOPPING, BTN_TODAY, lastWeekSummaryText } from './messages';
 import { mealTitle } from './text';
 import { askCheckinIfDue } from './checkin';
+import { ageBody } from './body';
 
 export function defaultSettings(input: Pick<OnboardingInput, 'plan' | 'shoppingWeekdays' | 'extras'>): HouseholdSettings {
   const settings: HouseholdSettings = {
@@ -300,6 +301,7 @@ export function advanceDay(state: AppState, catalog: Catalog): StepResult {
   const ending = mealOn(s, yesterday);
   if (ending) ending.safetyAtDayEnd = { dishIds: [...ending.dishIds], excluded: excludedDishCount(s.household, catalog, ending) };
   s.today = addDays(s.today, 1);
+  for (const m of s.household.members) if (m.body) m.body = ageBody(m.body, m.ageBand, s.today);
   const paid = s.household.settings.plan === 'paid';
 
   // 古い献立と、過ぎた提案を片づける（先週分は振り返りのために残す）。

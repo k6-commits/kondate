@@ -98,7 +98,7 @@ describe('EXTRA_DISHES（朝ごはん・お弁当・家の昼の組み合わせ�
       // id の頭は役割（breakfast_・bento_・lunch_）
       expect(d.id.startsWith(`${d.role}_`), d.id).toBe(true);
       expect(dinnerIds.has(d.id), d.id).toBe(false);
-      expect(defaultCatalog.extraById.get(d.id), d.id).toBe(d);
+      expect(defaultCatalog.extraById.get(d.id)?.name, d.id).toBe(d.name);
       expect(defaultCatalog.dishById.has(d.id), d.id).toBe(false);
     }
   });

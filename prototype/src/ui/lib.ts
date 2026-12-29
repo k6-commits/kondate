@@ -224,9 +224,9 @@ export function servingsLabel(servings: number, eaters: number): string {
 /** 大人換算の説明（小学生・幼児がいる家族にだけ出す）。 */
 export const SERVINGS_NOTE = '量は、大人・中高生を1人分、小学生を0.7人分、幼児を0.5人分として計算しています（大人換算）。';
 
-/** 大人換算が人数と違う家族か（小学生・幼児がいる）。 */
+/** 大人換算が人数と違う家族か（小学生・幼児がいる）。体に合わせた人は、絵で大きさを見せるので数えない。 */
 export function hasPartialServings(members: Member[]): boolean {
-  return members.some((m) => SERVING_WEIGHT[m.ageBand] > 0 && SERVING_WEIGHT[m.ageBand] < 1);
+  return members.some((m) => !m.body && SERVING_WEIGHT[m.ageBand] > 0 && SERVING_WEIGHT[m.ageBand] < 1);
 }
 
 export function absentNames(state: AppState, meal: PlannedMeal): string[] {

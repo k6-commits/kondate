@@ -63,6 +63,27 @@ export type IngredientKind =
   | 'vegetable' | 'mushroom' | 'seaweed' | 'dairy' | 'grain' | 'noodle' | 'seasoning'
   | 'processed' | 'fruit' | 'other';
 
+/** 栄養の量（国の食品成分表から。data/nutrition）。veg は野菜の重さ（いも・きのこ・海藻は入れない）。 */
+export interface Nutrients {
+  kcal: number;
+  /** たんぱく質 g */
+  protein: number;
+  /** 脂質 g */
+  fat: number;
+  /** 炭水化物 g（食物繊維も入れた量） */
+  carb: number;
+  /** 食物繊維 g */
+  fiber: number;
+  /** 食塩 g */
+  salt: number;
+  /** 野菜 g */
+  veg: number;
+}
+/** per（食材の unit での量）あたりの栄養。 */
+export interface Nutrition extends Nutrients {
+  per: number;
+}
+
 export interface Ingredient {
   id: string; // 'chicken_thigh'
   name: string; // '鶏もも肉'
@@ -81,6 +102,8 @@ export interface Ingredient {
   allergens: AllergenId[];
   /** 値段の目安（買い物リストの合計と、予算に合わせた献立に使う）。ない食材は数えない。 */
   price?: Price;
+  /** 栄養（標準の食材には、すべてある。data/nutrition）。 */
+  nutrition?: Nutrition;
   /** 銘柄で原材料が変わる加工品（ルウ、ドレッシング、冷凍食品など）。除外の判定は「要確認」になる。 */
   uncertain: boolean;
   seasonMonths?: number[]; // 旬（1〜12）
@@ -171,6 +194,8 @@ export interface DishIngredient {
   optional?: true;
   /** 代わりに使える食材と、その量（大人1人分。data/swaps.ts）。「いまある物で作る」で、家にあれば代わりに使う。 */
   instead?: SubstituteUse[];
+  /** 口に入る割合（揚げ油・ゆで湯の塩・塩もみの塩のように、残る物だけ。既定 1。data/nutrition/eaten.ts）。栄養の計算だけに使う。 */
+  eaten?: number;
 }
 
 /** 代わりに使える食材。 */
@@ -203,6 +228,21 @@ export interface Dish {
   world?: boolean;
   /** その日だけ材料を替えた料理（PlannedMeal.swaps。engine/context.ts の withMealSwaps が作る）。「うちの材料メモ」より、この材料を使う。 */
   adjusted?: true;
+  /** ごはんを混ぜて作る料理（チャーハン・リゾット）。ごはんの量だけを、1人ずつ変えられない。 */
+  mixedRice?: true;
+}
+
+/** 献立のほかに、食べた物として手早く選ぶ食べ物（外で食べた物・間食など。data/quick.ts）。1人分の栄養。 */
+export interface QuickFood extends Nutrients {
+  id: string;
+  /** 絵に添える短い名前。 */
+  name: string;
+  /** 選べる食事。 */
+  slots: readonly EatSlot[];
+  /** この年齢の人だけに出す（お酒・給食）。 */
+  ages?: readonly [from: number, to: number];
+  /** 1日の量に対する割合で決まる物（給食＝3分の1）。kcal ほかの値は、この割合に合わせて直す。 */
+  share?: number;
 }
 
 /** 作り方の1手順（data/recipes）。 */
@@ -234,6 +274,8 @@ export interface Catalog {
   extraById: Map<string, Dish>;
   /** 作り方（料理の id → 手順）。家族が自由に書いた定番など、ない料理もある。 */
   recipes: ReadonlyMap<string, RecipeStep[]>;
+  /** 手早く選ぶ食べ物（体に合わせる画面の「食べた物」）。 */
+  quick: ReadonlyMap<string, QuickFood>;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +304,63 @@ export interface Member {
   ageBand: AgeBand;
   role?: 'parent' | 'partner' | 'child' | 'other'; // 「夫」「妻」などの照合に使う
   exclusions: Exclusion[];
+  /** 体に合わせる（パーソナル）。決めた人だけにある。ない人の量は、これまでどおり SERVING_WEIGHT。 */
+  body?: Body;
+}
+
+// ---- 体に合わせる（パーソナル。engine/body.ts・plate.ts・intake.ts） ----
+// 体のこと・食べた記録は、この端末の中だけに置く（AI・LINE・試用の記録には渡さない）。
+
+export type Sex = 'female' | 'male';
+/** 動く量：low＝座っていることが多い／normal＝立つ・歩くもある／high＝よく動く（食事摂取基準の「身体活動レベル」）。 */
+export type Activity = 'low' | 'normal' | 'high';
+/** 目的：keep＝いまのまま／slim＝ダイエット／build＝筋トレ／health＝健康（塩分・野菜・食物繊維）。 */
+export type Goal = 'keep' | 'slim' | 'build' | 'health';
+/** 妊娠中（初期・中期・後期）・授乳中。 */
+export type Care = 'early' | 'mid' | 'late' | 'nursing';
+/** 1日のうち、食べる時間の長さ（時間）。 */
+export type EatHours = 8 | 10 | 12;
+/** 食べる時間（start 時から hours 時間のあいだに食べる）。 */
+export interface EatWindow {
+  start: number;
+  hours: EatHours;
+}
+/** 1日の食事の枠。dinner は、ふだんは献立の夕食。 */
+export type EatSlot = 'breakfast' | 'lunch' | 'snack' | 'dinner';
+/**
+ * 食べた物：foods は data/quick.ts の食べ物の id（'plan'＝きめとくの献立の朝ごはん・お弁当・お昼・夕食）。空なら、食べていない。
+ * size：s＝少なめ、l＝多め（なければ、ふつう）。
+ */
+export interface Eaten {
+  foods: string[];
+  size?: 's' | 'l';
+}
+export interface WeightRecord {
+  date: ISODate;
+  kg: number;
+}
+export interface Body {
+  sex: Sex;
+  /** いまの年齢。ageOn から1年たつごとに、advanceDay が1つ足す。 */
+  age: number;
+  ageOn: ISODate;
+  heightCm: number;
+  weightKg: number;
+  activity: Activity;
+  goal: Goal;
+  /** 食べる時間（ファスティング）。ないときは、決めていない。 */
+  window?: EatWindow;
+  care?: Care;
+  /** いつもの朝・昼・間食。決めていない枠は、ない。 */
+  usual?: Partial<Record<EatSlot, Eaten>>;
+  /** いつもとちがった日の、食べた物。 */
+  log?: Record<ISODate, Partial<Record<EatSlot, Eaten>>>;
+  /** 夕食のごはんの好み（計算した量に対する倍率。既定 1）。 */
+  rice?: number;
+  /** 数字（kcal・体重）を出さない。 */
+  quiet?: true;
+  /** 体重の記録（古い順）。 */
+  weights?: WeightRecord[];
 }
 
 export interface FavoriteDish {

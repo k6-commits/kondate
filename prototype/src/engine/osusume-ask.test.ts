@@ -205,7 +205,7 @@ describe('続けて書く', () => {
   });
 
   it('ここでできないことは、どこでできるかを返事する', () => {
-    expect(ask('カロリー控えめで').reply).toMatch(/計算していません/);
+    expect(ask('カロリー控えめで').reply).toMatch(/「家族と設定」でその人の目的/);
     expect(ask('予算を1万円にして').reply).toMatch(/「変える」/);
     expect(ask('金曜は外食').reply).toMatch(/トーク/);
     expect(ask('朝ごはんも作って').reply).toMatch(/「食事」/);

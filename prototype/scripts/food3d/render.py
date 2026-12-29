@@ -11,8 +11,11 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import studio  # noqa: E402
+import allergen  # noqa: E402,F401
+import body  # noqa: E402,F401
 import meat  # noqa: E402,F401
 import pantry  # noqa: E402,F401
+import quick  # noqa: E402,F401
 import scenes  # noqa: E402,F401
 import veg  # noqa: E402,F401
 from foods import FOODS  # noqa: E402

@@ -211,6 +211,39 @@ export type {
 /** 夕食のほかの食事（朝ごはん・お弁当・お昼）。 */
 export { EXTRA_SLOT_LABEL, extraSlotsOf, extrasOn } from './extras';
 export type { ExtraMeal, ExtraSlot } from './extras';
+/** 体に合わせる（パーソナル）：1日に必要な量・目的・食べる時間・1人分の大きさ。 */
+export {
+  ACTIVITIES,
+  CARES,
+  EAT_HOURS,
+  GOALS,
+  SEXES,
+  bmiOf,
+  bodyRangeOf,
+  canCare,
+  dinnerKcal,
+  eatHourChoices,
+  firstBody,
+  firstWindow,
+  fitBody,
+  fitWindow,
+  goalChoices,
+  hasPersonal,
+  isPersonal,
+  needOf,
+  needsCheck,
+  portionOf,
+  slimWeight,
+  targetOf,
+  usualSize,
+  weightRange,
+  windowSkipsBreakfast,
+  zonesOf,
+} from './body';
+export type { BodyRange, Zone } from './body';
+/** 体に合わせる：夕食の盛りつけと、その日に食べた量。 */
+export { EAT_SLOTS, goOf, hidesNumbers, personDay, planFor, platingOn, quickFoodsFor, recordEaten, recordWeight, usualRice } from './intake';
+export type { PersonDay, Plate, Plating, SlotDay } from './intake';
 /** 金額の目安。 */
 export { dishCost, listCost, mealCost, weekCost, yenText, roundYen, dinnerBudgetPerServing } from './cost';
 export type { WeekCost } from './cost';

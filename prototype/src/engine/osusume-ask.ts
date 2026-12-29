@@ -518,7 +518,7 @@ function changedText(after: ReadonlyMap<ISODate, Day>, before: ReadonlyMap<ISODa
 
 const TALK_TEXT: Record<Exclude<AskTalk, 'undo'>, string> = {
   allergy: 'アレルギーの食べ物は、「家族と設定」でその人に登録してください。登録すると、どの案でも、かならず外します。',
-  nutrition: 'カロリーや塩分は、このアプリでは計算していません。「もっとさっぱり」「野菜を増やして」なら、できます。',
+  nutrition: 'ダイエットや減塩は、「家族と設定」でその人の目的を選ぶと、献立と量に入ります。ここでは「もっとさっぱり」「野菜を増やして」ができます。',
   budget: '予算は、上の「変える」で変えられます。「もっと安く」と書くと、この案を安く直します。',
   sides: '副菜や汁物の数は、「家族と設定」の「副菜の方針」で変えられます。',
   meals: 'ここで決めるのは、夕食です。朝と昼は、「家族と設定」の「食事」で選べます。',

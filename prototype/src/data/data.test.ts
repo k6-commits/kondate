@@ -333,7 +333,7 @@ describe('defaultCatalog', () => {
     expect(defaultCatalog.allergens).toBe(ALLERGENS);
     expect(defaultCatalog.dishById.size).toBe(defaultCatalog.dishes.length);
     expect(defaultCatalog.ingredientById.size).toBe(defaultCatalog.ingredients.length);
-    expect(defaultCatalog.extras).toBe(EXTRA_DISHES);
+    expect(defaultCatalog.extras.map((d) => d.id)).toEqual(EXTRA_DISHES.map((d) => d.id));
     expect(defaultCatalog.extraById.size).toBe(EXTRA_DISHES.length);
     // 夕食の料理と、ほかの食事の id は重ならない
     for (const d of EXTRA_DISHES) expect(defaultCatalog.dishById.has(d.id)).toBe(false);

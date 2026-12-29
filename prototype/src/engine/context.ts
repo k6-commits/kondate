@@ -16,7 +16,7 @@ import type {
   PlannedMeal,
   Protein,
 } from './types';
-import { SERVING_WEIGHT } from './types';
+import { portionOf } from './body';
 import { addDays, weekdayOf } from './dates';
 import { hardestAccess } from './settings';
 import { normalizeJa } from './util';
@@ -92,11 +92,11 @@ export function isExtraDinner(settings: Pick<HouseholdSettings, 'dinnerWeekdays'
   return meal.changedBy === 'user' && !settings.dinnerWeekdays.includes(weekdayOf(meal.date));
 }
 
-/** SERVING_WEIGHT の合計（欠席者を除く。乳児は 0）。 */
+/** 1人分の大きさ（体の情報、または年齢の区分から。body.ts）の合計（欠席者を除く。乳児は 0）。 */
 export function servingsFor(household: Household, absent: string[] = []): number {
   const sum = household.members
     .filter((m) => !absent.includes(m.id))
-    .reduce((acc, m) => acc + SERVING_WEIGHT[m.ageBand], 0);
+    .reduce((acc, m) => acc + portionOf(m), 0);
   return Math.round(sum * 10) / 10;
 }
 

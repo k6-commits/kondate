@@ -1,5 +1,5 @@
 // 作り方：料理の手順と、食べる人数分の分量（料理モード・材料の一覧に使う）。
-// 手順の文は data/recipes（料理マスタの料理だけ）。分量は、料理の材料（大人1人分）× 量の合計（SERVING_WEIGHT）から毎回作る。
+// 手順の文は data/recipes（料理マスタの料理だけ）。分量は、料理の材料（大人1人分）× 1人分の大きさの合計から毎回作る。
 //
 // 分量の書き方（台所で量れる形にする）
 // - 大さじ1より少なければ小さじ、小さじ3以上は大さじ。1より少ない量は 1/4・1/3・1/2・2/3・3/4。ごく少ないものは「少々」。
@@ -9,8 +9,10 @@
 // - 米は合。水は、60ml より少なければ大さじ。
 // - 辛みのもと（食材の hot）は、子どもの分を取り分けてから入れるので、大人の分だけの量にする（家族全員の量を、減った鍋に入れると辛すぎる）。
 import type { AppState, Catalog, Dish, DishIngredient, Household, Ingredient, MealSwap, Member, PlannedMeal, Unit } from './types';
-import { SERVING_WEIGHT, UNIT_LABEL } from './types';
+import { UNIT_LABEL } from './types';
 import { eatingMembers, everyoneOut, findDishIn, hasKids, ingredientsOf, servingsFor, withMealSwaps } from './context';
+import { hasPersonal, portionOf } from './body';
+import { DRY_PER_COOKED, dryToGo, platingOn } from './intake';
 
 export interface RecipeAmount {
   ingredientId: string;
@@ -42,7 +44,7 @@ export interface CookingRecipe {
   dishId: string;
   name: string;
   minutes: number;
-  /** 量のもと（SERVING_WEIGHT の合計）。 */
+  /** 量のもと（1人分の大きさの合計）。 */
   servings: number;
   ingredients: RecipeAmount[];
   /** 手順。空なら、作り方がない（自由入力の定番・材料を変えた定番）。 */
@@ -113,7 +115,7 @@ function about(x: number, counter: string): string {
 
 /** 量（食材の unit での量）を、台所で量れる形に書く。 */
 export function amountText(i: Pick<Ingredient, 'unit' | 'counter' | 'whole' | 'per' | 'spoon' | 'pinch'>, amount: number): string {
-  if (i.counter === '合' && i.per) return `${halves(Math.max(0.5, Math.ceil((amount / i.per) * 2 - 0.25) / 2))}合`;
+  if (i.counter === '合' && i.per) return `${halves(dryToGo(amount))}合`;
   switch (i.unit) {
     case 'tsp':
       return spoons(amount, i.pinch);
@@ -228,7 +230,7 @@ function amountOf(catalog: Catalog, di: DishIngredient, servings: number, share 
 }
 
 /** 子ども（幼児・小学生）の分の量。0 なら、子どもは食べない。 */
-const kidServingsOf = (eating: Member[]): number => eating.filter((m) => hasKids([m])).reduce((sum, m) => sum + SERVING_WEIGHT[m.ageBand], 0);
+const kidServingsOf = (eating: Member[]): number => eating.filter((m) => hasKids([m])).reduce((sum, m) => sum + portionOf(m), 0);
 
 /**
  * 料理の作り方を、人数分の量で作る。servings：食べる人みんなの量。kidServings：そのうち子どもの分（0 より多ければ、子どもの分の手順・
@@ -236,6 +238,7 @@ const kidServingsOf = (eating: Member[]): number => eating.filter((m) => hasKids
  * 「うちの材料メモ」で材料の種類を変えた定番と、自由入力の定番は、手順を出さない（書いてある手順と材料が合わないので。
  * 除外に合わせて材料を抜いた料理に、その材料を使う手順を見せないため）。
  * swaps：その日だけ材料を替えて作る物（PlannedMeal.swaps）。手順の文と量を、代わりの食材に直し、入れない物の手順は出さない。
+ * rice：米の量（g。1人ずつのごはんの量を決めている日のカレー・丼。盛りつけの合計に合わせる）。
  */
 export function recipeFor(
   household: Household,
@@ -244,6 +247,7 @@ export function recipeFor(
   servings: number,
   kidServings: number,
   swaps: readonly MealSwap[] = [],
+  rice?: number,
 ): CookingRecipe {
   const kids = kidServings > 0;
   const original = ingredientsOf(household, dish);
@@ -281,7 +285,9 @@ export function recipeFor(
   const forAdults = servings - kidServings;
   const hotServings = shown.some((s) => s.kids) && forAdults > 0.05 ? forAdults : servings;
   const sized = (di: DishIngredient, share = 1): RecipeAmount =>
-    amountOf(catalog, di, catalog.ingredientById.get(di.ingredientId)?.hot ? hotServings : servings, share);
+    di.ingredientId === 'rice' && rice !== undefined
+      ? amountOf(catalog, { ...di, amount: rice }, 1, share)
+      : amountOf(catalog, di, catalog.ingredientById.get(di.ingredientId)?.hot ? hotServings : servings, share);
   const used = new Map<string, number>();
   const steps = shown.map((s): CookingStep => {
     const step: CookingStep = {
@@ -319,9 +325,11 @@ export function recipeFor(
 export function recipesOfMeal(state: AppState, catalog: Catalog, meal: PlannedMeal): CookingRecipe[] {
   if (everyoneOut(state.household, meal)) return [];
   const kids = kidServingsOf(eatingMembers(state.household, meal.absentMemberIds));
+  const plating = hasPersonal(state.household) ? platingOn(state, catalog, meal) : null;
   return meal.dishIds.flatMap((id) => {
     const dish = findDishIn(state.household, catalog, id);
-    return dish ? [recipeFor(state.household, catalog, dish, meal.servings, kids, meal.swaps)] : [];
+    const rice = plating && plating.riceDishId === id ? plating.rice * DRY_PER_COOKED : undefined;
+    return dish ? [recipeFor(state.household, catalog, dish, meal.servings, kids, meal.swaps, rice)] : [];
   });
 }
 
