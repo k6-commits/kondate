@@ -304,14 +304,10 @@ check "フルスクリーンのまま閉じても、前に使っていたアプ�
 start
 sleep 3
 shot reopened-full
-say "    フルスクリーンのまま閉じて、また開いた窓：$("$T" window)（前は ${before}）"
+check "フルスクリーンのまま閉じて、また開いた窓は、前の大きさ" same "$("$T" window)" "$before"
+lights フルスクリーンのまま閉じて、また開いたとき
 check "フルスクリーンのまま閉じて、また開いても、押せる" pressed
-if [ "$("$T" window)" != "$before" ]; then
-  "$T" key ctrl+cmd+f
-  sleep 3
-fi
 # フルスクリーンのまま終わっても、次は、いつもの窓で開く。
-before=$("$T" window)
 "$T" key ctrl+cmd+f
 sleep 3
 check "フルスクリーンのまま、［終了］で終わる" quit

@@ -56,6 +56,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     private var isReady = false
     /// 画面が描ける前に来た知らせ（通知を押して起動したときの、行き先など）。
     private var waiting: [(String, Any)] = []
+    /// フルスクリーンにする前の、窓の場所と大きさ。
+    private var usual: NSRect?
 
     init(notices: Notices) {
         bridge = Bridge(notices: notices)
@@ -130,6 +132,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func show() {
         // 窓を閉じたとき・しまったときに、隠してある。
         NSApp.unhideWithoutActivation()
+        restoreTop()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         placeLights()
@@ -258,10 +261,20 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func windowDidResignKey(_ notification: Notification) { placeLights() }
     func windowDidDeminiaturize(_ notification: Notification) { placeLights() }
     func windowDidChangeBackingProperties(_ notification: Notification) { placeLights() }
+    func windowWillEnterFullScreen(_ notification: Notification) { usual = window.frame }
     func windowDidEnterFullScreen(_ notification: Notification) { tellLook() }
     func windowDidExitFullScreen(_ notification: Notification) {
+        restoreTop()
         placeLights()
         tellLook()
+    }
+
+    /// フルスクリーンのまま閉じると、Mac は、窓の上のほうを少し削ってしまう。それだけが違っていたら、前の大きさに戻す。
+    private func restoreTop() {
+        guard let usual, !window.styleMask.contains(.fullScreen) else { return }
+        self.usual = nil
+        let now = window.frame
+        if now.origin == usual.origin, now.width == usual.width, now.height < usual.height { window.setFrame(usual, display: true) }
     }
 
     // MARK: - 共有の画面
