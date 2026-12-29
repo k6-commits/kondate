@@ -83,6 +83,20 @@ quiet() {
     sleep 1
   done
 }
+# 本物のマウスの合図が、画面に届いているか：キーで今週の献立にしてから、並びの［買い物リスト］を押す。
+pressed() {
+  "$T" key cmd+2
+  "$T" gone テキストでコピー 5 > /dev/null && sleep 0.5 && "$T" click 買い物リスト && "$T" wait テキストでコピー 5
+}
+# ［終了］して、終わるのを待つ。
+quit() {
+  local began
+  began=$(now)
+  "$T" key cmd+q
+  while running && [ "$(perl -e 'print $ARGV[0] < 10 ? 1 : 0' "$(since "$began")")" = 1 ]; do sleep 0.1; done
+  since "$began"
+  ! running
+}
 # 帯の、つかめる所（題の右の、何もない所）。
 bar() { "$T" window | awk '{ print int($1 + $3 / 2), $2 + 20 }'; }
 
@@ -228,6 +242,7 @@ shot full
 "$T" key ctrl+cmd+f
 sleep 3
 lights フルスクリーンから戻ったとき
+check "フルスクリーンから戻っても、押せる" pressed
 check "いちばん小さい窓は 400×560" same "$("$T" size 200 200 | cut -d' ' -f3-)" "400 560"
 sleep 1
 shot small
@@ -248,10 +263,18 @@ start
 sleep 1.5
 shot reopened
 lights 閉じて、また開いたとき
-began=$(now)
-"$T" key cmd+q
-while running && [ "$(perl -e 'print $ARGV[0] < 10 ? 1 : 0' "$(since "$began")")" = 1 ]; do sleep 0.1; done
-if running; then ng "［終了］しても、終わらない"; else ok "［終了］で終わる（$(since "$began")秒）"; fi
+check "閉じて、また開いても、押せる" pressed
+# フルスクリーンのまま終わっても、次は、いつもの窓で開く。
+before=$("$T" window)
+"$T" key ctrl+cmd+f
+sleep 3
+check "フルスクリーンのまま、［終了］で終わる" quit
+start
+"$T" wait 今週の献立 30 > /dev/null
+sleep 1
+check "次に開いた窓は、フルスクリーンの前の大きさ" same "$("$T" window)" "$before"
+lights フルスクリーンのまま終わって、また開いたとき
+check "［終了］で終わる" quit
 defaults read "$ID" > "$OUT/defaults.txt" 2>&1
 began=$(now)
 start
