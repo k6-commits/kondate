@@ -128,6 +128,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func show() {
+        // 窓を閉じたときに、隠してある。
+        NSApp.unhideWithoutActivation()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         placeLights()
@@ -241,6 +243,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         for (i, light) in lights.enumerated() {
             light.setFrameOrigin(NSPoint(x: Self.lightsLeft + CGFloat(i) * step, y: (Self.bar - light.frame.height) / 2))
         }
+    }
+
+    /// 窓を閉じたら、前に使っていたアプリに譲る。窓がないのに手前に残っていると、Mac は、通知を出してよいかをきめとくに聞いてきて、
+    /// そのやりとりが少し遅れただけで、画面の右上に出さないことがある（Notices.swift）。手前にいなければ、聞かずに出す。
+    func windowWillClose(_ notification: Notification) {
+        DispatchQueue.main.async { if !self.window.isVisible { NSApp.hide(nil) } }
     }
 
     func windowDidResize(_ notification: Notification) { placeLights() }

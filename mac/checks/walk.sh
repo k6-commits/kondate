@@ -59,6 +59,13 @@ lights() { check "窓の丸は、帯の真ん中：$1" "$T" lights; }
 now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
 since() { perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
 running() { pgrep -f "$APP_PATH/Contents/MacOS/kimetoku" > /dev/null; }
+# いちばん手前にいるのが、ほかのアプリか。
+behind() {
+  local front
+  front=$(lsappinfo info -only bundleid "$(lsappinfo front)")
+  echo "$front"
+  case $front in *"$ID"*) return 1 ;; esac
+}
 start() { open "$APP_PATH"; }
 # 閉じるように言って、終わるのを待つ。
 stop() {
@@ -261,11 +268,17 @@ echo "== 閉じる・開く・終わる"
 sleep 1
 shot closed
 check "閉じても、動いている" running
+check "閉じたら、前に使っていたアプリに譲る" behind
 start
 sleep 1.5
 shot reopened
 lights 閉じて、また開いたとき
 check "閉じて、また開いても、押せる" pressed
+"$T" key cmd+w
+sleep 1
+check "閉じてから、Dock の絵を押す" env APP=com.apple.dock "$T" press きめとく
+sleep 1.5
+check "Dock から開いても、押せる" pressed
 # フルスクリーンのまま終わっても、次は、いつもの窓で開く。
 before=$("$T" window)
 "$T" key ctrl+cmd+f

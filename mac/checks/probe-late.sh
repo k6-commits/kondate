@@ -1,6 +1,7 @@
 #!/bin/bash
-# 調べ物：アプリの返事が遅れても、通知が画面の右上に出るか（app/Notices.swift の出し直し。調べ終わったら消す）。
-# 返事をわざと遅らせて（probe-late.m）、何回に何回出るかを数える。
+# 調べ物：Mac が忙しいときも、通知が画面の右上に出るか（調べ終わったら消す）。
+# 窓を閉じて（または、しまって）、通知の時刻のまわりだけ Mac をわざと忙しくして（probe-busy.c）、何回に何回出るかを数える。
+# アプリの返事だけを遅らせる回もある（probe-late.m）。
 # 使い方：bash checks/probe-late.sh きめとく.app 出す所
 set -u
 APP_PATH=$1
@@ -14,6 +15,7 @@ mkdir -p "$OUT"
 : > "$OUT/results.txt"
 say() { echo "$(date +%H:%M:%S) $1" | tee -a "$OUT/results.txt"; }
 xcrun swiftc -O -swift-version 5 "$HERE/touch.swift" -o "$T" || exit 1
+xcrun clang -O1 "$HERE/probe-busy.c" -o "$KIT/busy" || exit 1
 xcrun clang -dynamiclib -fobjc-arc -O1 -mmacosx-version-min=13.3 -arch arm64 -arch x86_64 -framework AppKit -framework UserNotifications \
   "$HERE/probe-late.m" -o "$KIT/late.dylib" || exit 1
 (cd "$HERE/.." && node checks/seed.mjs "$KIT/seed") || exit 1
@@ -37,46 +39,47 @@ APP=$CENTER "$T" wait 'きめとく”の通知' 60 > /dev/null
 APP=$CENTER "$T" act 許可 || { say "NG  通知の許しがもらえない"; screencapture -x "$OUT/refused.png"; exit 1; }
 sleep 4
 
+BUSY=$(($(sysctl -n hw.ncpu) * 4))
 n=0
-# once 遅らせるミリ秒 出し直した分も遅らせるか 写真を続けて撮るか：窓を閉じたまま、2秒後の通知を予約して、右上に出るか。
+# once キー 忙しくするか 返事を遅らせるミリ秒：窓を閉じて（しまって）、2秒後の通知を予約して、右上に出るか。
 once() {
-  local front shot
   n=$((n + 1))
-  echo "$1 $2" > /tmp/kimetoku-late
+  echo "$3 0" > /tmp/kimetoku-late
   open "$APP_PATH"
-  sleep 1
-  "$T" key cmd+w
-  sleep 0.7
-  front=$(lsappinfo info -only name "$(lsappinfo front)")
+  sleep 1.2
+  "$T" key "$1"
+  sleep 1.2
+  case $(lsappinfo info -only bundleid "$(lsappinfo front)") in *"$ID"*) front=$((front + 1)) ;; esac
+  [ "$2" = 0 ] || "$KIT/busy" "$BUSY" 5 &
   notifyutil -p kimetoku.book
-  if [ "$3" = 1 ]; then
-    # 2つ重なって見えないか。
-    sleep 1.9
-    for shot in 1 2 3 4 5 6; do screencapture -x -t jpg "$OUT/series-$n-$shot.jpg"; done
-  fi
-  if APP=$CENTER "$T" wait 時間です 7 > /dev/null 2>&1; then
+  sleep 3
+  if APP=$CENTER "$T" wait 時間です 6 > /dev/null 2>&1; then
     good=$((good + 1))
   else
     screencapture -x -t jpg "$OUT/missing-$n.jpg"
   fi
-  case "$front" in *kimetoku* | *きめとく*) ;; *) echo "    手前にあったのは：$front" | tee -a "$OUT/results.txt" ;; esac
+  wait
   for _ in 1 2 3; do
     APP=$CENTER "$T" act 閉じる 2> /dev/null || break
     sleep 0.6
   done
 }
-# many 回数 何 遅らせるミリ秒 出し直した分も遅らせるか 写真を続けて撮るか
+# many 回数 何 キー 忙しくするか 返事を遅らせるミリ秒
 many() {
-  local times=$1 what=$2
+  local times=$1 what=$2 asked
   good=0
+  front=0
+  asked=$(grep -c '^timer' /tmp/kimetoku-late.txt)
   for _ in $(seq "$times"); do once "$3" "$4" "$5"; done
-  say "${what}：${times}回のうち、${good}回出た"
+  say "${what}：${times}回のうち、${good}回出た（きめとくが手前のままだったのは ${front}回、アプリが聞かれたのは $(($(grep -c '^timer' /tmp/kimetoku-late.txt) - asked))回）"
 }
-for late in 0 5 10 15 20 40 160 320; do many 6 "返事を ${late} ミリ秒遅らせる" "$late" 0 0; done
-many 3 "返事を 40 ミリ秒遅らせて、写真を続けて撮る" 40 0 1
-many 3 "出し直した分も、ずっと 40 ミリ秒遅れる（右上には出ないはず。音は鳴る）" 40 1 0
+many 6 "窓を閉じる・ふつう" cmd+w 0 0
+many 20 "窓を閉じる・Mac が忙しい" cmd+w 1 0
+many 20 "窓をしまう・Mac が忙しい" cmd+m 1 0
+many 6 "窓を閉じる・返事を 320 ミリ秒遅らせる" cmd+w 0 320
+many 6 "窓をしまう・返事を 320 ミリ秒遅らせる" cmd+m 0 320
 
 cp /tmp/kimetoku-late.txt "$OUT/late.txt"
-sudo log show --last 20m --info --style compact --predicate 'process == "usernoted" OR process == "NotificationCenter"' 2> /dev/null | grep -a 'app.netlify.kimetoku' | gzip > "$OUT/notice-log.txt.gz"
+sudo log show --last 25m --info --style compact --predicate 'process == "usernoted" OR process == "NotificationCenter"' 2> /dev/null | grep -a 'app.netlify.kimetoku' | gzip > "$OUT/notice-log.txt.gz"
 pkill -x kimetoku
 exit 0
