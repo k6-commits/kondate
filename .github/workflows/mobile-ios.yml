@@ -3,7 +3,8 @@
 # 手で動かしたとき（Actions → スマホアプリ（iPhone）→ Run workflow）は、シミュレーターの中で、人と同じように触って確かめるところも。
 # 写真は、実行の画面のいちばん下の Artifacts に残る。鍵や秘密は使わない（実機やストアに入れるアプリは、ここでは作らない）。
 # GitHub の Mac は数が少なく、15分のうちに空かないと、始まらないまま取り消される（あとで、もう一度動かす）。だから、1台で順に済ませる。
-# Apple のチップの Mac が足りない日は、古い iOS だけなら Intel の Mac でも確かめられる（old_mac を macos-15-intel に。遅い）。
+# Apple のチップの Mac が足りない日は、古い iOS を少しだけなら、Intel の Mac でも確かめられる（old_mac を macos-15-intel に、old_tests に確かめる物だけを）。
+# ただ、とても遅く、試験の道具がアプリにつながる前に止まることが多い（2026-12-29 は、6回のうち5回。1時間半かかった）。
 name: スマホアプリ（iPhone）
 
 on:
@@ -27,7 +28,7 @@ on:
         description: 古い iOS を確かめる Mac（空かないときは macos-15-intel）
         default: macos-15
       old_tests:
-        description: 古い iOS で確かめること（空なら全部。例：test1FirstRun,test5Body）
+        description: 古い iOS で確かめること（空なら全部。例：test1FirstRun,test5Body。記録が戻るかと暗い画面は、いつも確かめる）
         default: ''
 
 permissions:
