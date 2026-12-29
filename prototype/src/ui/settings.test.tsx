@@ -699,23 +699,25 @@ describe('今週の献立：夕食のほかの食事と、食費の目安', () =
 });
 
 describe('食費の目安の棒（CostMeter）', () => {
+  /** 目安の下の小さい文（数は、折れない箱に入っているので、文の全体で見る）。 */
+  const subs = () => [...document.querySelectorAll('.cost-sub')].map((p) => p.textContent);
+
   it('予算の中：「今週の目安：約12,340円（予算 15,000円）」と、のこり', () => {
     render(<CostMeter label="今週の目安" cost={{ dinners: 9000, extras: 3340, total: 12340 }} budget={15000} extrasLabel="お弁当" />);
     expect(document.querySelector('.cost-line')?.textContent).toBe('今週の目安：約12,340円（予算 15,000円）');
-    expect(screen.getByText('夕食 約9,000円・お弁当 約3,340円')).toBeTruthy();
+    expect(subs()).toEqual(['夕食 約9,000円・お弁当 約3,340円', '予算まで、あと約2,660円']);
     const meter = screen.getByRole('meter', { name: '今週の目安と予算' });
     expect(meter.getAttribute('aria-valuenow')).toBe('12340');
     expect(meter.getAttribute('aria-valuemax')).toBe('15000');
     expect(meter.getAttribute('aria-valuetext')).toBe('約12,340円（予算 15,000円）');
     expect((meter.firstChild as HTMLElement).style.width).toBe('82.3%');
     expect(meter.className).toContain('meter--ok');
-    expect(screen.getByText('予算まで、あと約2,660円')).toBeTruthy();
   });
 
   it('予算の9割をこえたら山吹、予算をこえたら朱と注意の文', () => {
     const { unmount } = render(<CostMeter label="今週の目安" cost={{ dinners: 14000, extras: 0, total: 14000 }} budget={15000} />);
     expect(screen.getByRole('meter').className).toContain('meter--near');
-    expect(screen.queryByText(/夕食 約/)).toBeNull();
+    expect(subs()).toEqual(['予算まで、あと約1,000円']);
     unmount();
     render(<CostMeter label="今週の目安" cost={{ dinners: 12340, extras: 0, total: 12340 }} budget={10000} />);
     const meter = screen.getByRole('meter');

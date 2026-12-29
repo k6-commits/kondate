@@ -963,10 +963,6 @@
   display: block;
 }
 
-.amount-part {
-  white-space: nowrap;
-}
-
 .cook-part {
   font-size: 13px;
   color: var(--ink-soft);

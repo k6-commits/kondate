@@ -1,4 +1,5 @@
-// 調べ物：この Mac の WebKit でページを開き、measure() の答えを書き出す（調べ終わったら消す）。
+// この Mac の WebKit でページを開き、そのページの measure() の答えを書き出す（lines.sh が使う）。
+// 使い方：page URL
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 
@@ -9,7 +10,7 @@
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
   [view callAsyncJavaScript:@"return await measure()" arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld
           completionHandler:^(id value, NSError *error) {
-            printf("%s\n", (error ? error.description : [value description]).UTF8String);
+            printf("%s%s\n", error ? "NG  " : "", (error ? error.description : [value description]).UTF8String);
             exit(error ? 1 : 0);
           }];
 }
@@ -18,18 +19,20 @@
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     [NSApplication sharedApplication];
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 900, 700)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1000, 700)
                                                    styleMask:NSWindowStyleMaskTitled
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-    WKWebView *view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 900, 700)];
+    WKWebView *view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 1000, 700)];
     Probe *probe = [Probe new];
     view.navigationDelegate = probe;
     window.contentView = view;
+    // ほかの窓に隠れると、ページの時計がゆっくりになるので、いちばん上に出しておく。
+    window.level = NSFloatingWindowLevel;
     [window orderFront:nil];
     [view loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@(argv[1])]]];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-      printf("時間切れ\n");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      printf("NG  時間切れ\n");
       exit(1);
     });
     [NSApp run];

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>行の折り返し</title>
+<style>
+  body { margin: 0; }
+  iframe { position: absolute; left: 0; top: 0; height: 900px; border: 0; background: #fff; }
+</style>
+<body>
+<script>
+// 本物の画面を、いろいろな幅で開いて、変な所で折れている行を探す（lines.sh が、この WebKit で動かす）。
+// - 開くかっこで終わる行、閉じるかっこ・句読点・小さい「っ」などで始まる行
+// - 言葉の途中で折らない箱（word-break: keep-all）で、折ってよい所（空白か、文字のかたまりの切れ目）ではない所で折れた行
+//   （箱に入りきらない長い言葉は、そこで折れるのが正しいので、数えない）
+const WIDTHS = [320, 375, 430, 640, 900, 1024, 1280];
+const SCREENS = ['talk', 'today', 'week', 'shopping', 'household', 'osusume', 'fridge', 'fridge-dishes', 'world', 'passport', 'cook'];
+const START = /[、。，．」』）］｝〕】〉》〟ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・：；！？!?,.:;)\]}%]/;
+const END = /[「『（［｛〔【〈《〝(\[{]/;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** 文字の並びと、1つずつの場所。display が inline の物は、外の箱の文として続ける。 */
+function badLines(win) {
+  const doc = win.document;
+  const block = (el) => {
+    while (el && /^(inline|contents)$/.test(win.getComputedStyle(el).display)) el = el.parentElement;
+    return el;
+  };
+  const out = [];
+  const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const range = doc.createRange();
+  let last = null;
+  let count = 0;
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const el = node.parentElement;
+    if (!node.data.trim() || /^(SCRIPT|STYLE|NOSCRIPT|TITLE)$/.test(el.tagName)) continue;
+    const style = win.getComputedStyle(el);
+    if (style.visibility === 'hidden' || el.closest('.sr-only, svg')) continue;
+    const box = block(el);
+    if (box !== last?.box) last = null;
+    for (let i = 0; i < node.length; i++) {
+      const c = node.data[i];
+      if (/\s/.test(c)) { if (last) last.space = true; continue; }
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const at = range.getClientRects()[0];
+      if (!at || at.width === 0) continue;
+      count++;
+      if (last && at.top > last.at.top + last.at.height * 0.6 && at.left < last.at.left + 1) {
+        const inside = last.node === node && !last.space;
+        const long = () => {
+          // 前後の空白・かたまりの切れ目までを1つの言葉として、箱に入りきるか。
+          range.setStart(node, Math.max(node.data.lastIndexOf(' ', i) + 1, 0));
+          const end = node.data.indexOf(' ', i);
+          range.setEnd(node, end < 0 ? node.length : end);
+          const wide = [...range.getClientRects()].reduce((sum, r) => sum + r.width, 0);
+          return wide > box.clientWidth - parseFloat(win.getComputedStyle(box).paddingLeft) - parseFloat(win.getComputedStyle(box).paddingRight) - 1;
+        };
+        const why = END.test(last.c) ? 'かっこで終わる' : START.test(c) && !last.space ? '句読点で始まる' : inside && style.wordBreak === 'keep-all' && !long() ? '言葉の途中' : '';
+        if (why) out.push(`${why}：…${node.data.slice(Math.max(0, i - 8), i) || last.c}｜${node.data.slice(i, i + 8)}…（${box.className || box.tagName}）`);
+      }
+      last = { box, node, c, at, space: false };
+    }
+  }
+  return { out, count };
+}
+
+async function open(width) {
+  const seed = await (await fetch('seed.json')).json();
+  localStorage.clear();
+  for (const [key, text] of Object.entries(seed.entries)) localStorage.setItem(key, text);
+  const frame = document.createElement('iframe');
+  frame.style.width = `${width}px`;
+  frame.src = 'app.html';
+  document.body.replaceChildren(frame);
+  for (let i = 0; i < 100 && !frame.contentDocument?.querySelector('.shell'); i++) await wait(100);
+  const doc = frame.contentDocument;
+  if (!doc.querySelector('.shell')) throw new Error(`${width}：開かない`);
+  await doc.fonts.ready;
+  return frame.contentWindow;
+}
+
+async function press(win, text) {
+  const button = [...win.document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(text) && b.getClientRects().length);
+  if (!button) return false;
+  button.click();
+  await wait(500);
+  return true;
+}
+
+async function measure() {
+  const lines = [navigator.userAgent, ['auto-phrase', 'keep-all'].map((v) => `word-break: ${v} は${CSS.supports('word-break', v) ? '使える' : '使えない'}`).join('、')];
+  const seen = new Map();
+  let chars = 0;
+  let screens = 0;
+  for (const width of WIDTHS) {
+    const win = await open(width);
+    const look = (where) => {
+      const { out, count } = badLines(win);
+      chars += count;
+      screens++;
+      for (const line of out) seen.set(line, [...(seen.get(line) ?? []), `${where} ${width}`]);
+    };
+    const box = win.document.querySelector('#composer-input');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, '明日はみんな外食');
+    box.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await wait(100);
+    if (!(await press(win, '送る'))) lines.push(`NG  ${width}：送れない`);
+    await wait(500);
+    if (!win.document.body.textContent.includes('夕食なし（みんな外で食べる）')) lines.push(`NG  ${width}：みんな外で食べる日の札が出ない`);
+    for (const screen of SCREENS) {
+      win.location.hash = `#${screen}`;
+      await wait(350);
+      look(screen);
+      if (screen === 'osusume' && (await press(win, '3つの案を見る'))) {
+        await wait(1500);
+        look('3つの案');
+        if (await press(win, '「')) look('案の1週間');
+      }
+      if (screen === 'cook') for (let step = 1; step < 20 && (await press(win, step === 1 ? '作りはじめる' : '次へ')); step++) look(`作り方の${step}`);
+    }
+  }
+  lines.push(`${WIDTHS.length}つの幅で、${screens}の画面、${chars}文字を見た`);
+  for (const [line, where] of seen) lines.push(`NG  ${line}  ${[...new Set(where)].slice(0, 6).join(' / ')}`);
+  if (!lines.some((l) => l.startsWith('NG  '))) lines.push('OK  変な所で折れた行はない');
+  return lines.join('\n');
+}
+</script>
+</body>
+</html>

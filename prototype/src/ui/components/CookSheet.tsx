@@ -27,6 +27,7 @@ import { useNow, useWakeLock } from '../useCook';
 import type { TimerNotice } from '../useNotices';
 import { shortDishName } from '../world';
 import { Art, ArtCluster } from './Art';
+import { joined } from './Breaks';
 import { CookTimers } from './CookTimers';
 import { Icon } from './Icon';
 import { Warnings } from './MealDetails';
@@ -219,7 +220,7 @@ function Phrases({ text }: { text: string }) {
   return phrases(text).map((p, i) => (
     <Fragment key={i}>
       {i > 0 ? <wbr /> : null}
-      {p}
+      {joined(p)}
     </Fragment>
   ));
 }
@@ -229,7 +230,7 @@ function Amount({ text }: { text: string }) {
   return text.split(/(?=[（(])/).map((p, i) => (
     <Fragment key={i}>
       {i > 0 ? <wbr /> : null}
-      <span className="amount-part">{p}</span>
+      <span className="together">{p}</span>
     </Fragment>
   ));
 }

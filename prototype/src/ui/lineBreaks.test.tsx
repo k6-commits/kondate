@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { advanceDay, createInitialState } from '../engine';
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { App } from './App';
-import { breakParts } from './components/Breaks';
+import { breakParts, joined } from './components/Breaks';
 import { STORAGE_KEY, UI_STORAGE_KEY } from './storage';
 
 const MONDAY = '2026-11-09';
@@ -24,6 +24,20 @@ function pieces(box: Element): string[] {
   const text = (node: Node): string =>
     node.nodeName === 'WBR' ? ' ' : node.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? '') : [...node.childNodes].map(text).join('');
   return text(box).split(/\s+/);
+}
+
+/**
+ * 句読点・かっこのすぐあとに、同じ文字のかたまり（テキストノード）の中で、文字が続いている所。新しい WebKit は、keep-all でもここで折る
+ * （「夕食なし（」で行が終わる）。joined（components/Breaks.tsx）で出せば、折れない。
+ */
+function loose(box: Element): string[] {
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const out: string[] = [];
+  while (walker.nextNode()) {
+    const text = walker.currentNode.nodeValue ?? '';
+    if (/[\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}]\S/u.test(text) && !walker.currentNode.parentElement?.closest('.together')) out.push(text);
+  }
+  return out;
 }
 
 const DISHES = [...defaultCatalog.dishes, ...defaultCatalog.extras].map((d) => d.name);
@@ -54,11 +68,29 @@ it('breakParts：「、」「。」「：」「・」のあとと、「（」「
   expect(breakParts('')).toEqual([]);
 });
 
+it('joined：句読点とかっこのあとで分け、数は分けずに折れない箱に入れる。つなげると、もとの文と同じ', () => {
+  const shown = (text: string) => {
+    const { container } = render(<p>{joined(text)}</p>);
+    expect(container.textContent).toBe(text);
+    return [...container.firstElementChild!.childNodes].map((n) => (n instanceof Element && n.className === 'together' ? [n.textContent] : n.nodeValue));
+  };
+  expect(shown('（みんな外で')).toEqual(['（', 'みんな外で']);
+  expect(shown('「作った。」と書く')).toEqual(['「', '作った。', '」', 'と書く']);
+  expect(shown('約1,420円')).toEqual([['約1,420円']]);
+  expect(shown('来週 11/16〜')).toEqual(['来週 ', ['11/16〜']]);
+  expect(shown('厚さ1.5cmの')).toEqual([['厚さ1.5cmの']]);
+  expect(shown('サラダ')).toEqual(['サラダ']);
+  expect(shown('')).toEqual([]);
+  expect(readFileSync(`${import.meta.dirname}/styles.css`, 'utf8')).toMatch(/\.together \{\s*white-space: nowrap;/);
+});
+
 it('どの画面でも、言葉の途中で折らない箱の文には、折ってよい所がある', async () => {
   const seen = new Set<string>();
+  const run = new Set<string>();
   const look = (where: string) => {
     const missing = [...document.querySelectorAll(KEEP_ALL.join(','))].flatMap(pieces).filter((p) => /[、。：・][^」』）］]/.test(p) || /.[（［]/.test(p));
     expect(missing, where).toEqual([]);
+    for (const text of [...document.querySelectorAll(KEEP_ALL.join(','))].flatMap(loose)) run.add(text);
     expect(runTogether(), `${where}（続けて書いた料理の名前）`).toEqual([]);
     for (const s of KEEP_ALL) if (document.querySelector(s)) seen.add(s);
   };
@@ -108,4 +140,5 @@ it('どの画面でも、言葉の途中で折らない箱の文には、折っ�
   look('案の1週間');
 
   expect(KEEP_ALL.filter((x) => !seen.has(x)), '見ていない箱').toEqual([]);
+  expect([...run], '句読点のあとで分けていない文（joined で出す）').toEqual([]);
 });

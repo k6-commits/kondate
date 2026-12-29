@@ -19,7 +19,7 @@ on:
         default: ''
       check:
         description: 触って確かめる手順（mac/checks の中の名前。空白で区切って、いくつでも）
-        default: walk.sh taps.sh
+        default: walk.sh taps.sh lines.sh
       trial:
         description: 確かめる道具のほうを直しているとき（NG があっても、実行を失敗にしない）
         type: boolean
@@ -128,7 +128,7 @@ jobs:
         continue-on-error: ${{ inputs.trial || false }}
         timeout-minutes: 30
         env:
-          CHECKS: ${{ inputs.check || 'walk.sh taps.sh' }}
+          CHECKS: ${{ inputs.check || 'walk.sh taps.sh lines.sh' }}
         run: |
           failed=
           for check in $CHECKS; do

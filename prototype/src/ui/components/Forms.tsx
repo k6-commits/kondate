@@ -7,6 +7,7 @@ import type { MemberRole } from '../lib';
 import { isRecord, isText, useDraftText } from '../drafts';
 import { ROLE_LABEL, ROLE_ORDER, WEEKDAYS_MON_FIRST, cls, normalizeForSearch } from '../lib';
 import { Art } from './Art';
+import { joined } from './Breaks';
 import { Icon } from './Icon';
 import { NameText } from './NameText';
 
@@ -177,7 +178,7 @@ export function RadioSeg<T extends string | number>({
               {(o.parts ?? [o.label]).map((part, i) => (
                 <Fragment key={i}>
                   {i > 0 ? <wbr /> : null}
-                  {part}
+                  {joined(part)}
                 </Fragment>
               ))}
             </span>

@@ -100,11 +100,12 @@ bash scripts/make-package.sh out/きめとく.app kimetoku-trial.apk 出す所  
 
 ## 確かめ方（GitHub）
 
-`mac/` を変えて push すると、GitHub の Mac で、テストと組み立てが動く。手で動かすと（Actions → [Mac アプリ](../.github/workflows/mac.yml) → Run workflow）、続けて次の3つも、3種類の Mac（macOS 15・26 と、Intel の macOS 15）でする。
+`mac/` を変えて push すると、GitHub の Mac で、テストと組み立てが動く。手で動かすと（Actions → [Mac アプリ](../.github/workflows/mac.yml) → Run workflow）、続けて次の4つも、3種類の Mac（macOS 15・26 と、Intel の macOS 15）でする。
 
 - 渡す zip にして、使う人と同じ手順（上の1行）で入れてみる（`checks/installer.sh`）。スマホの分は偽物の道具で。本物の道具とエミュレーターの Android で試すのは、[スマホアプリ（Android）](../.github/workflows/mobile-android.yml)の中。
 - 入れたアプリを開いて、本物のマウスとキーボードの合図で触る（`checks/walk.sh`）：はじめの設定、通知の許可、トーク、上のメニュー、共有とコピー、窓の大きさ、閉じる・開く・終わる、控えから戻す、料理のタイマーの通知、暗い見た目、Intel の Mac の分。
 - 日本語入力のまま、トラックパッドに軽く触れたときと同じ合図（押す・離すが、ほとんど同時）を何回も送って、毎回効くかを見る（`checks/taps.sh`）。書きかけの文字があるときも。
+- その Mac の WebKit で、画面をいろいろな幅で開いて、変な所（かっこのすぐあと、言葉や数の途中）で折れている行がないか探す（`checks/lines.sh`）。折り返しの決まりは、macOS の版で変わる。
 
 写真と結果は、実行の画面のいちばん下の Artifacts にある（14日で消える）。
 

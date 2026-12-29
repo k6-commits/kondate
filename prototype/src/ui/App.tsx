@@ -83,6 +83,7 @@ import { useFridge } from './useFridge';
 import { useOsusume } from './useOsusume';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
+import { joined } from './components/Breaks';
 import { CookSheet } from './components/CookSheet';
 import { CookTimers } from './components/CookTimers';
 import { HouseholdSheet } from './components/HouseholdSheet';
@@ -1692,7 +1693,7 @@ function DemoBar({
           <wbr />
           進めています
           <wbr />
-          （試用）
+          {joined('（試用）')}
         </p>
       ) : (
         <button type="button" className="btn btn--small btn--demo" disabled={busy} onClick={onAdvance}>
