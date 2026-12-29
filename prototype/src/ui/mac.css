@@ -45,6 +45,23 @@
   padding: 0 8px 0 var(--lights);
 }
 
+/* 帯の高さは決まっているので、題や日付が2行になると切れてしまう。せまい窓では、「今日」の字、題の順に隠して、日付と「?」を残す。 */
+.shell--mac .demo-bar :is(.talk-title, .demo-today) {
+  white-space: nowrap;
+}
+
+@media (max-width: 399.98px) {
+  .shell--mac .demo-label {
+    display: none;
+  }
+}
+
+@media (max-width: 359.98px) {
+  .shell--mac .talk-title {
+    display: none;
+  }
+}
+
 /* 広い窓でも、案内は「?」で開く（左に出す案内はない）。 */
 .shell--mac .about-toggle {
   display: inline-grid !important;

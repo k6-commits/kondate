@@ -957,8 +957,7 @@ h4 {
 /* みんな外で食べる日：だれかが食べることになったら戻る献立を、小さく添える */
 .meal-was {
   margin: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
   gap: 8px;
   align-items: baseline;
   font-size: 13px;
@@ -966,9 +965,8 @@ h4 {
 }
 
 .meal-was-key {
+  flex: none;
   font-size: 12px;
-  /* 開いたまま文字を大きくすると、WebKit は前の幅を使い続けて、1文字ずつ縦に割ってしまう。 */
-  white-space: nowrap;
 }
 
 .week-none {
