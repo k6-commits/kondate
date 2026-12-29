@@ -1203,6 +1203,11 @@ button.member-open {
   container-type: inline-size;
 }
 
+/* デモの版は、いちばん上の帯が高い。 */
+.shell:not(.shell--pwa) .dial {
+  width: clamp(240px, calc(100vh - 480px), 300px);
+}
+
 .dial svg {
   display: block;
   width: 100%;
