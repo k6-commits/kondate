@@ -10,9 +10,13 @@ echo "== 係"; agent
 echo "== 係を起こし直す（kickstart）"; launchctl kickstart -k "gui/$(id -u)/com.apple.coreservices.uiagent"; echo "結果 $?"; sleep 2; agent
 echo "== notarytool の使い方"; for c in submit store-credentials log; do xcrun notarytool $c --help 2>&1 | grep -E -- '--(keychain-profile|keychain|wait|timeout|output-format|apple-id|team-id|password) ' ; done
 echo "== 公証の付いたアプリ"
-for a in /Applications/*.app /Applications/*/*.app /Applications/*/*/*.app; do
-  [ -d "$a" ] && spctl -a -t exec -vv "$a" 2>&1 | grep -q 'Notarized Developer ID' && echo "$(du -sm "$a" | cut -f1) $a"
+for a in /Applications/*.app /Applications/[!X]*/*.app; do
+  case $a in */Xcode*|*/Safari.app) continue ;; esac
+  [ -d "$a" ] || continue
+  size=$(du -sm "$a" | cut -f1)
+  [ "$size" -lt 1500 ] && spctl -a -t exec -vv "$a" 2>&1 | grep -q 'Notarized Developer ID' && echo "$size $a"
 done | sort -n | tee "$OUT/notarized.txt"
+date
 small=$(head -1 "$OUT/notarized.txt" | cut -d' ' -f2-)
 echo "== 使うのは ${small}"
 sed 's/-size 80m/-size 6g/' "$HERE/../scripts/release.sh" > "$HERE/../scripts/zz-release.sh"

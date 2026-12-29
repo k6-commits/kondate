@@ -7,7 +7,7 @@
 //   touch hover 名前              マウスを重ねる
 //   touch type 文字               文字を打つ                 touch key cmd+v           キーを押す
 //   touch menu 編集 ペースト      上のメニューを選ぶ         touch size 幅 高さ [X Y]   窓の大きさと場所を変える
-//   touch window                  窓の場所と大きさ           touch list                画面にある物をぜんぶ書き出す
+//   touch window [題]             窓の場所と大きさ           touch list                画面にある物をぜんぶ書き出す
 //   touch value 名前              欄の中身                    touch act 許可           その名前の付いた「動作」をする（通知の［許可］など）
 //   touch lights                  窓の丸（閉じる・しまう・広げる）が、帯の高さの真ん中にあるか
 //   touch drawn 写真.png          その写真に、窓の中身が描けているか（色の数で見る）
@@ -118,10 +118,13 @@ func windows(of owner: AXUIElement) -> [AXUIElement] {
     attribute(owner, kAXWindowsAttribute) as? [AXUIElement] ?? []
 }
 
-/// アプリの窓（いちばん大きい物）。日本語を打っているあいだは、候補の小さい窓も、アプリの窓に数えられる。
-func mainWindow() -> AXUIElement {
+/// アプリの窓（いちばん大きい物。題があれば、その題の窓）。日本語を打っているあいだは、候補の小さい窓も、アプリの窓に数えられる。
+func mainWindow(titled title: String = "") -> AXUIElement {
     func area(_ window: AXUIElement) -> CGFloat { frame(window).width * frame(window).height }
-    guard let window = windows(of: root).max(by: { area($0) < area($1) }) else { fail("窓がない") }
+    let all = windows(of: root).filter { title.isEmpty || text($0, kAXTitleAttribute) == title }
+    guard let window = all.max(by: { area($0) < area($1) }) else {
+        fail("窓がない（あるのは \(windows(of: root).map { text($0, kAXTitleAttribute) })）")
+    }
     return window
 }
 
@@ -317,7 +320,7 @@ case "menu":
     let result = AXUIElementPerformAction(place, kAXPressAction as CFString)
     if result != .success { fail("メニューを押せない（\(result.rawValue)）") }
 case "size", "window":
-    let window = mainWindow()
+    let window = mainWindow(titled: args[0] == "window" ? name : "")
     if args[0] == "size" {
         if args.count > 4 {
             var place = CGPoint(x: number(3), y: number(4))

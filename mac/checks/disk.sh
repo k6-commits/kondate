@@ -49,7 +49,9 @@ judged() { spctl -a -t exec -vv "$APP" 2>&1 | grep -q "$1"; }
 # 人と同じように、マウスでつかんで、右のフォルダの上で離す（並べた場所は scripts/release.sh。窓の題の帯は 28）。
 into_applications() {
   local x y
-  read -r x y _ <<< "$(APP=$FINDER "$T" window)"
+  # Finder の窓は、題で選ぶ（macOS 26 からは、デスクトップも窓に数えられる）。
+  read -r x y _ <<< "$(APP=$FINDER "$T" window "$(basename "$DISK")")"
+  [ "$y" ] || return 1
   APP=$FINDER "$T" drag $((x + 150)) $((y + 28 + 190)) 260 0
   until_ok 30 diff -rq "$DISK/きめとく.app" "$APP"
 }
