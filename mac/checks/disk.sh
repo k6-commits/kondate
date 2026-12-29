@@ -1,0 +1,90 @@
+#!/bin/bash
+# 配る形（kimetoku.dmg）を、受け取った人と同じように使ってみる：ブラウザで受け取った印を付けて開く → 右のフォルダに移す → 開く。
+# 公証の付いていない練習の物なら、Mac に止められることを確かめてから、印を外して開く。Mac だけ（.github/workflows/mac-release.yml が動かす）。
+# 使い方：bash checks/disk.sh kimetoku.dmg 出す所 [practice]
+set -u
+DMG=$1
+OUT=$2
+PRACTICE=${3:-}
+HERE=$(cd "$(dirname "$0")" && pwd)
+DISK=/Volumes/きめとく
+APP=/Applications/きめとく.app
+GATE=com.apple.coreservices.uiagent # 開いてよいかを聞く係
+T=$(mktemp -d)/touch
+mkdir -p "$OUT"
+bad=0
+xcrun swiftc -O -swift-version 5 "$HERE/touch.swift" -o "$T" || exit 1
+
+shot() {
+  "$T" aside > /dev/null 2>&1
+  screencapture -x "$OUT/disk-$1.png"
+}
+# check 何を … 命令 … 命令の言うことは、出さない（記録はだれでも見られ、署名の名前が入ることがある）。
+check() {
+  local what=$1
+  shift
+  if "$@" > /dev/null 2>&1; then
+    echo "OK  $what"
+  else
+    echo "NG  $what"
+    bad=$((bad + 1))
+    shot "x$bad"
+  fi
+}
+# until_ok 秒 命令 … うまくいくまで、くり返す。
+until_ok() {
+  local left=$1
+  shift
+  while [ "$left" -gt 0 ]; do
+    "$@" && return 0
+    sleep 1
+    left=$((left - 1))
+  done
+  return 1
+}
+marked() { xattr -p com.apple.quarantine "$1"; }
+judged() { spctl -a -t exec -vv "$APP" 2>&1 | grep -q "$1"; }
+into_applications() {
+  osascript -e "tell application \"Finder\" to duplicate (POSIX file \"$DISK/きめとく.app\" as alias) to folder \"Applications\" of startup disk with replacing"
+}
+quit() {
+  pkill -x kimetoku
+  sleep 2
+}
+
+rm -rf "$APP"
+xattr -w com.apple.quarantine "0083;$(printf %08x "$(date +%s)");Safari;$(uuidgen)" "$DMG"
+open "$DMG"
+check "dmg が開く" until_ok 60 test -d "$DISK/きめとく.app"
+sleep 3
+shot window
+check "右に「アプリケーション」がある" test "$(readlink "$DISK/アプリケーション")" = /Applications
+check "右のフォルダに移せる" into_applications
+check "移したアプリにも、ブラウザで受け取った印が付いている" marked "$APP"
+hdiutil detach "$DISK" > /dev/null
+check "署名がこわれていない" codesign --verify --strict --deep "$APP"
+
+open "$APP" &
+if [ "$PRACTICE" ]; then
+  check "公証がないので、Mac に止められる" judged rejected
+  sleep 6
+  shot asked
+  APP=$GATE "$T" list > "$OUT/disk-asked.txt" 2>&1
+  "$T" key escape > /dev/null 2>&1
+  pkill -x CoreServicesUIAgent
+  quit
+  xattr -dr com.apple.quarantine "$APP"
+  open "$APP"
+else
+  check "Apple の公証が付いている" judged 'source=Notarized Developer ID'
+  check "「開く」を選べる" env APP=$GATE "$T" wait 開く 30
+  shot asked
+  check "［開く］" env APP=$GATE "$T" click 開く
+fi
+check "はじめの画面が出る" "$T" wait 自分の家族で始める 40
+sleep 2
+shot app
+check "画面が描けている" "$T" drawn "$OUT/disk-app.png"
+quit
+echo "NG は $bad"
+[ "$bad" = 0 ]

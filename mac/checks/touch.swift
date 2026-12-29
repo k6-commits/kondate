@@ -2,6 +2,7 @@
 //   touch wait|gone 名前 [秒]     その名前の物が出る・消えるのを待つ（だめなら失敗で終わる）
 //   touch press 名前              読み上げの機能で押す       touch click 名前 | X Y    マウスで押す
 //   touch double X Y              2回続けて押す              touch drag X Y DX DY      つかんで動かす
+//   touch hover 名前              マウスを重ねる
 //   touch type 文字               文字を打つ                 touch key cmd+v           キーを押す
 //   touch menu 編集 ペースト      上のメニューを選ぶ         touch size 幅 高さ [X Y]   窓の大きさと場所を変える
 //   touch window                  窓の場所と大きさ           touch list                画面にある物をぜんぶ書き出す
@@ -239,6 +240,9 @@ case "press":
     if result != .success { fail("「\(name)」を押せない（\(item.role)、\(result.rawValue)）") }
 case "click":
     click(args.count > 2 ? CGPoint(x: number(1), y: number(2)) : spot(name))
+case "hover":
+    let place = frame(need(name).element)
+    for x in [place.midX - 40, place.midX - 20, place.midX] { mouse(.mouseMoved, CGPoint(x: x, y: place.midY)) }
 case "double":
     click(CGPoint(x: number(1), y: number(2)), times: 2)
 case "drag":

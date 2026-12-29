@@ -122,6 +122,18 @@ sleep 2
 shot notice-ask
 center notice-ask
 if [ "$notices" ]; then
+  # 人がするように、マウスを重ねて、選ぶボタンを出してみる（出方は Mac の版でちがうので、写しておく）。
+  APP=$CENTER "$T" hover の通知 2> /dev/null
+  sleep 1
+  shot notice-hover
+  center notice-hover
+  if APP=$CENTER "$T" click オプション 2> /dev/null; then
+    sleep 1
+    shot notice-options
+    center notice-options
+    "$T" key escape
+    sleep 0.5
+  fi
   check "右上の知らせで［許可］" env APP="$CENTER" "$T" act 許可
 else
   check "答える前でも［いらない］でやめられる" "$T" click いらない

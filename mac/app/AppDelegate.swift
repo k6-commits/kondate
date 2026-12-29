@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // ほかのプログラム（新しい版を入れるときの scripts/install.sh）に閉じるように言われたときも、［終了］と同じように終わる。
         signal(SIGTERM, SIG_IGN)
         asked = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        asked?.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        // この知らせの中でそのまま終わらせると、窓が隠れたことが画面に届かず、ためている物が済まない。いったん戻ってから、終わらせる。
+        asked?.setEventHandler { RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
         asked?.resume()
     }
 

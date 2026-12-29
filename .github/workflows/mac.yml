@@ -86,29 +86,7 @@ jobs:
       - name: 日本語の Mac にする
         id: japanese
         if: github.event_name == 'workflow_dispatch'
-        run: |
-          mkdir -p shots/seen
-          sudo systemsetup -settimezone Asia/Tokyo || true
-          sudo mdutil -a -i off > /dev/null || true # ファイル検索の索引づくりが、Mac を取り合うので止める
-          # 使う人の Mac と同じ、日本語にする。
-          defaults write -g AppleLanguages -array ja
-          defaults write -g AppleLocale ja_JP
-          killall Dock Finder SystemUIServer || true
-          # 通知を画面に出す係が、GitHub の Mac では動いていないので、動かしてみる。
-          me=gui/$(id -u)
-          agent=$me/com.apple.notificationcenterui.agent
-          {
-            pgrep -lf -i notificationcenter
-            launchctl print-disabled "$me" | grep -i notif
-            launchctl enable "$agent"
-            launchctl bootstrap "$me" /System/Library/LaunchAgents/com.apple.notificationcenterui.plist
-            launchctl kickstart -k "$agent"
-            sleep 3
-            pgrep -lf -i notificationcenter
-            launchctl print "$agent" | head -40
-          } > shots/notification-center.txt 2>&1 || true
-          # 画面を10秒ごとに写しておく（止まったときに、何が出ていたかを見るため）。
-          nohup bash -c 'while :; do screencapture -x -t jpg "shots/seen/$(date +%H%M%S).jpg"; sleep 10; done' < /dev/null > /dev/null 2>&1 &
+        run: bash mac/checks/japanese.sh shots
       - name: 小さい Mac で、窓の中身が描けるようにする
         if: github.event_name == 'workflow_dispatch'
         run: |

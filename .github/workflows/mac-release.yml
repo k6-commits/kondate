@@ -1,0 +1,123 @@
+# Mac アプリに Apple の署名と公証を付けて、配る1つのファイル（kimetoku.dmg）にする。手で動かす（Actions → Mac アプリを配る形にする → Run workflow）。
+# 使う秘密は、シークレットの MAC_SIGNING だけ（作り方は mac/README.md の「署名して配る」）。
+# このリポジトリの実行の記録と結果は、だれでも見られる。記録には、証明書の名前などが出ないようにし（signing-keys.sh）、できた dmg は、
+# 公開すると決めるまで、鍵をかけて置く（seal）。
+name: Mac アプリを配る形にする
+
+on:
+  workflow_dispatch:
+    inputs:
+      practice:
+        description: 練習（その場で作った証明書で署名して、Apple には送らない）
+        type: boolean
+        default: false
+      seal:
+        description: できた dmg にかける鍵（受け取る人の証明書の PEM を base64 にした物）
+        default: ''
+      publish:
+        description: できた dmg を、だれでも取れるダウンロードのリンク（GitHub の Release）にする
+        type: boolean
+        default: false
+      mac:
+        description: 使う Mac
+        default: macos-26
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-release
+
+jobs:
+  build:
+    name: 署名と公証
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 90
+    env:
+      DONE: ${{ github.workspace }}/done
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 頼み方を確かめる
+        if: ${{ !inputs.practice && !inputs.publish && inputs.seal == '' }}
+        run: |
+          echo "公開しないときは、seal に鍵を入れてください（だれでも取れる所に置かれるため）。"
+          exit 1
+      - name: 道具をそろえる
+        run: |
+          [ ! -d /Applications/Xcode_26.3.app ] || sudo xcode-select -s /Applications/Xcode_26.3.app
+          node=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/*/bin | tail -1)
+          echo "$node" >> "$GITHUB_PATH"
+          PATH="$node:$PATH"
+          npm ci --prefix prototype --no-audit --no-fund
+          npm ci --prefix mac --no-audit --no-fund
+          bash mac/checks/japanese.sh "$RUNNER_TEMP/shots"
+      - name: 練習の証明書を作る
+        if: inputs.practice
+        run: |
+          bash mac/checks/signing.sh "$RUNNER_TEMP/practice"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/practice/ca.pem"
+          MAC_SIGNING=$(cat "$RUNNER_TEMP/practice/value") bash mac/scripts/signing-keys.sh practice
+      - name: 署名の用意
+        if: ${{ !inputs.practice }}
+        env:
+          MAC_SIGNING: ${{ secrets.MAC_SIGNING }}
+        run: bash mac/scripts/signing-keys.sh
+      - name: 組み立てて、配る形にする
+        run: |
+          npm run check --prefix mac
+          bash mac/scripts/build-app.sh
+          bash mac/scripts/release.sh "mac/out/きめとく.app" "$DONE"
+      - name: 受け取った人と同じように、開いてみる
+        env:
+          PRACTICE: ${{ inputs.practice && 'practice' || '' }}
+        run: |
+          cp "$DONE/kimetoku.dmg" "$RUNNER_TEMP"
+          bash mac/checks/disk.sh "$RUNNER_TEMP/kimetoku.dmg" "$RUNNER_TEMP/shots" $PRACTICE
+      - name: 写した画面も、いっしょに入れる
+        if: ${{ !cancelled() && !inputs.publish }}
+        run: |
+          mkdir -p "$DONE"
+          rm -rf "$DONE/shots"
+          cp -R "$RUNNER_TEMP/shots" "$DONE"
+      - name: 鍵をかける
+        if: ${{ !cancelled() && !inputs.publish && inputs.seal != '' }}
+        env:
+          SEAL: ${{ inputs.seal }}
+        run: |
+          printf %s "$SEAL" | base64 -D > "$RUNNER_TEMP/seal.pem"
+          tar -cf "$RUNNER_TEMP/done.tar" -C "$DONE" .
+          rm -rf "$DONE" && mkdir "$DONE"
+          openssl cms -encrypt -aes-256-cbc -binary -outform DER -in "$RUNNER_TEMP/done.tar" -out "$DONE/sealed" "$RUNNER_TEMP/seal.pem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # 鍵がかからなかったときに、そのまま置いてしまわないようにする。
+        if: ${{ !cancelled() && (inputs.practice || (success() && inputs.publish) || hashFiles('done/sealed') != '') }}
+        with:
+          name: disk
+          path: ${{ env.DONE }}
+          retention-days: 7
+
+  publish:
+    name: ダウンロードのリンクにする
+    needs: build
+    if: ${{ inputs.publish && !inputs.practice }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: disk
+          path: disk
+      - name: GitHub の Release に置く
+        # いちばん新しい物は、いつも https://github.com/k6-commits/kondate/releases/latest/download/kimetoku.dmg で取れる。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./mac/package.json').version")
+          gh release create "mac-v$version" disk/kimetoku.dmg --target "$GITHUB_SHA" --latest \
+            --title "きめとく（Mac）$version" --notes "macOS 13.3 以降の Mac で使えます。kimetoku.dmg を開いて、きめとくを右のフォルダに移してください。"
