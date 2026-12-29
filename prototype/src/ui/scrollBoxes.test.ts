@@ -18,7 +18,7 @@ it('スクロールする箱は、どれも位置の基準になっている', (
     .filter((f) => f.endsWith('.css'))
     .flatMap((f) => rules(readFileSync(DIR + f, 'utf8')));
   const pick = (re: RegExp) => new Set(all.filter((r) => re.test(r.body)).map((r) => r.selector));
-  const scrolls = pick(/overflow(-[xy])?\s*:\s*(auto|scroll)/);
+  const scrolls = pick(/overflow(-[xy])?\s*:[^;]*\b(auto|scroll)\b/);
   const placed = pick(/position\s*:\s*(relative|absolute|fixed|sticky)/);
   expect(scrolls.size).toBeGreaterThan(5);
   expect([...scrolls].filter((s) => !placed.has(s))).toEqual([]);

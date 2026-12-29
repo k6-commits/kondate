@@ -109,7 +109,9 @@ export function Welcome({
             </h1>
           </div>
         </header>
-        <p className="welcome-lead">{WELCOME_TEXT.lead}</p>
+        <p className="welcome-lead">
+          <Breaks text={WELCOME_TEXT.lead} />
+        </p>
 
         {guide === 'line' ? (
           <section className="install-guide is-first" aria-labelledby="install-title">

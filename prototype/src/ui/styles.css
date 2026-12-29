@@ -967,6 +967,8 @@ h4 {
 
 .meal-was-key {
   font-size: 12px;
+  /* 開いたまま文字を大きくすると、WebKit は前の幅を使い続けて、1文字ずつ縦に割ってしまう。 */
+  white-space: nowrap;
 }
 
 .week-none {
@@ -1429,7 +1431,8 @@ h4 {
 .sheet-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  /* 横には送らない。スクロールバーがいつも出ている Mac の古い Safari（macOS 15）は、.wk-strip があると、横のバーも出してしまう。 */
+  overflow: hidden auto;
   overscroll-behavior: contain;
   padding: 12px 14px 28px;
   display: flex;

@@ -260,7 +260,10 @@
   margin: 0;
   font-size: 15.5px;
   line-height: 1.7;
+  /* auto-phrase が使えない Safari では、「、」のあとでだけ折る（components/Breaks.tsx）。 */
+  word-break: keep-all;
   word-break: auto-phrase;
+  overflow-wrap: anywhere;
 }
 
 /* このアプリがすること（絵と、見出しと、一言）。 */
