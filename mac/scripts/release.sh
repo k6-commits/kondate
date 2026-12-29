@@ -41,27 +41,27 @@ tiffutil -cathidpicheck "$work/small.png" "$work/large.png" -out "$work/disk/.ba
 hdiutil create -volname "$(basename "$DISK")" -srcfolder "$work/disk" -fs APFS -format UDRW -size 80m "$work/open.dmg"
 [ ! -e "$DISK" ] || hdiutil detach "$DISK"
 hdiutil attach "$work/open.dmg" -readwrite -noverify -noautoopen > /dev/null
-# 窓の大きさと並べ方は、Finder に頼んで決めておく。
+# 窓の大きさと並べ方は、Finder に頼んで決めておく（osascript に渡す文は、文字化けしないように英数字だけにする）。
 osascript - "$(basename "$DISK")" << 'EOF'
-on run {disk}
+on run {theName}
   tell application "Finder"
-    tell disk disk
+    tell disk theName
       open
-      set look to container window
-      set current view of look to icon view
-      set toolbar visible of look to false
-      set statusbar visible of look to false
-      set bounds of look to {240, 160, 800, 568}
-      set icons to icon view options of look
-      set arrangement of icons to not arranged
-      set icon size of icons to 112
-      set text size of icons to 14
-      set background picture of icons to file ".background:disk.tiff"
-      repeat with one in (get items of look)
-        if name of one starts with "き" then
-          set position of one to {150, 190}
+      set theWindow to container window
+      set current view of theWindow to icon view
+      set toolbar visible of theWindow to false
+      set statusbar visible of theWindow to false
+      set bounds of theWindow to {240, 160, 800, 568}
+      set theOptions to icon view options of theWindow
+      set arrangement of theOptions to not arranged
+      set icon size of theOptions to 112
+      set text size of theOptions to 14
+      set background picture of theOptions to file ".background:disk.tiff"
+      repeat with anItem in (get items)
+        if name extension of anItem is "app" then
+          set position of anItem to {150, 190}
         else
-          set position of one to {410, 190}
+          set position of anItem to {410, 190}
         end if
       end repeat
       update without registering applications

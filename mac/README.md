@@ -22,7 +22,7 @@
 
 ## 入れ方（使う人）
 
-`kimetoku-mac.zip`（きめとく・スマホの試し用の APK・入れる係の3つが入っている）を「ダウンロード」に受け取って、［ターミナル］に、次の1行を貼り付けて Return を押す。
+`kimetoku-mac.zip`（きめとく・スマホの試し用の APK・入れる係などが入っている）を「ダウンロード」に受け取って、［ターミナル］に、次の1行を貼り付けて Return を押す。
 
 ```sh
 cd ~/Downloads && { [ -d kimetoku-mac ] || ditto -xk kimetoku-mac.zip .; } && bash kimetoku-mac/install.sh
@@ -43,6 +43,26 @@ cd ~/Downloads && { [ -d kimetoku-mac ] || ditto -xk kimetoku-mac.zip .; } && ba
 
 やめるとき：「アプリケーション」の「きめとく」と、デスクトップのアイコンを、ゴミ箱に入れる。記録も消すなら、その前に「家族と設定」→「データ」→［リセット］。
 
+## ほかの人に配る（署名と公証）
+
+Apple の開発者の署名と公証を付けると、受け取った人は、ターミナルも［システム設定］も使わずに開ける（はじめの1回だけ、開いてよいかを聞かれる）。配るのは `kimetoku.dmg` の1つだけで、開くと「きめとくを、右のフォルダに移してください」と出る。いるのは、[Apple Developer Program](https://developer.apple.com/jp/programs/enroll/) の登録（年 US$99）。
+
+1. **はじめの1回だけの準備**。登録した本人（Account Holder）が、自分の Mac の［ターミナル］で、次の1行を動かす。
+
+   ```sh
+   bash ~/Downloads/kimetoku-mac/signing-setup.sh
+   ```
+
+   [scripts/signing-setup.sh](scripts/signing-setup.sh) が、順に案内する：署名の証明書（Developer ID Application）を作る → Apple のアプリ用パスワードを作る → 1つにまとめた値を、GitHub のシークレット `MAC_SIGNING` に入れる。鍵はその Mac で作り、GitHub のほかには送らない。
+2. **配る形にする**。Actions → [Mac アプリを配る形にする](../.github/workflows/mac-release.yml) → Run workflow。GitHub の Mac が、署名して、Apple の検査（公証）に出し、受け取った人と同じように開いてみる（`checks/disk.sh`）。
+   - `seal`：このリポジトリの実行の結果は、だれでも取れる。公開すると決めるまでは、受け取る人の鍵をかけて置く。
+   - `publish`：公開する。GitHub の Release に置いて、いつも同じリンク（`https://github.com/k6-commits/kondate/releases/latest/download/kimetoku.dmg`）で取れるようにする。
+   - `practice`：練習。その場で作った証明書で署名して、Apple には送らない。
+
+- 署名には、登録した名前が入る。受け取った人は、その名前を見ることができる。
+- 証明書の期限が切れても、それまでに配った物は動く（[Apple の説明](https://developer.apple.com/support/developer-id/)）。新しく配るには、準備をもう一度する。
+- やめるとき：GitHub の `MAC_SIGNING` を消し、Apple のアプリ用パスワード `kimetoku` を消す。
+
 ## 作り方
 
 画面だけなら、どのパソコンでも作れる。Node.js 24 以上がいる。先に `prototype/` の部品も入れておく。
@@ -62,7 +82,7 @@ bash scripts/make-package.sh out/きめとく.app kimetoku-trial.apk 出す所  
 
 - Mac がなくても、GitHub で作れる（下の「確かめ方」）。できた `app-macos-15` を取ってきて、`make-package.sh` にかける（`make-package.sh` は Linux でも動く）。
 - 版は、`package.json` の `version` だけに書く。
-- 絵（`app/AppIcon.icns`）は [scripts/make-icon.mjs](scripts/make-icon.mjs) で作って、リポジトリに入れてある。
+- 絵（`app/AppIcon.icns` と、配る dmg のうしろの `app/disk.png`）は [scripts/make-icon.mjs](scripts/make-icon.mjs) で作って、リポジトリに入れてある。
 
 ## 中身
 
@@ -73,7 +93,7 @@ bash scripts/make-package.sh out/きめとく.app kimetoku-trial.apk 出す所  
 | `src/bridge.ts` | 窓のほう（Swift）との話し方。頼む言葉と、知らせてもらう言葉は、ここと `app/Bridge.swift` にだけ書く |
 | `src/window.ts` | 窓の題の帯（つかむと窓が動く）と、文字の大きさ |
 | `app/` | Swift で書いた窓：`MainWindow`（窓と画面）・`Menus`（上のメニュー）・`Notices`（通知）・`Bridge`（頼まれごと）・`WebFiles`（アプリの中の画面のファイルを出す） |
-| `scripts/` | 作る係（`build-app.sh`・`make-package.sh`・`make-icon.mjs`）、画面の検査（`check-dist.mjs`）、入れる係（`install.sh`） |
+| `scripts/` | 作る係（`build-app.sh`・`make-package.sh`・`make-icon.mjs`）、画面の検査（`check-dist.mjs`）、入れる係（`install.sh`）、署名して配る係（`signing-setup.sh`・`signing-keys.sh`・`release.sh`） |
 | `checks/` | 下の「確かめ方」で動かす物。自分の Mac では動かさない（記録や Mac の設定を変える） |
 
 画面の Mac だけの決まりは `prototype/src/ui/mac.css` と、`onMac()` を使っている所にある。

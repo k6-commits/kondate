@@ -58,6 +58,12 @@ open "$DMG"
 check "dmg が開く" until_ok 60 test -d "$DISK/きめとく.app"
 sleep 3
 shot window
+# 暗い見た目の Mac でも、絵の下の名前が読めるか（写して、目で見る）。
+dark() { osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" > /dev/null; }
+dark true
+sleep 2
+shot window-dark
+dark false
 check "右に「アプリケーション」がある" test "$(readlink "$DISK/アプリケーション")" = /Applications
 check "右のフォルダに移せる" into_applications
 check "移したアプリにも、ブラウザで受け取った印が付いている" marked "$APP"
@@ -77,11 +83,11 @@ if [ "$PRACTICE" ]; then
   open "$APP"
 else
   check "Apple の公証が付いている" judged 'source=Notarized Developer ID'
-  check "「開く」を選べる" env APP=$GATE "$T" wait 開く 30
+  check "「開く」を選べる" until_ok 30 env APP=$GATE "$T" wait 開く 1
   shot asked
   check "［開く］" env APP=$GATE "$T" click 開く
 fi
-check "はじめの画面が出る" "$T" wait 自分の家族で始める 40
+check "はじめの画面が出る" until_ok 20 "$T" wait 自分の家族で始める 2
 sleep 2
 shot app
 check "画面が描けている" "$T" drawn "$OUT/disk-app.png"
