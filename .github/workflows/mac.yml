@@ -83,7 +83,7 @@ jobs:
       - name: アプリの用意
         run: |
           mkdir -p mac/out
-          [ ! -d "$RUNNER_TEMP/got" ] || mv "$(ls "$RUNNER_TEMP"/got/*/kimetoku-mac-app.zip | head -1)" "$RUNNER_TEMP"
+          [ ! -d "$RUNNER_TEMP/got" ] || mv "$(find "$RUNNER_TEMP/got" -name kimetoku-mac-app.zip | head -1)" "$RUNNER_TEMP"
           ditto -xk "$RUNNER_TEMP/kimetoku-mac-app.zip" mac/out
           codesign --verify --strict --verbose=2 "mac/out/きめとく.app"
       - name: 日本語の Mac にする

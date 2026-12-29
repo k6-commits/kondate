@@ -44,6 +44,7 @@ check() {
     ok "$what$said"
   else
     ng "${what}：$said"
+    return 1
   fi
 }
 # 出た物が、決まった物と同じか・前と変わったか。
@@ -133,6 +134,7 @@ drawn talk-first
 
 echo "== 通知の許し"
 notices=yes
+allowed= # 通知を出してよいと、答えられたか
 if ! center notice-none; then
   notices=
   say "--  この Mac では、通知を画面に出す係（NotificationCenter）が動いていない。通知が出るところは、見ていない"
@@ -159,7 +161,7 @@ if [ "$notices" ]; then
     "$T" key escape
     sleep 0.5
   fi
-  check "右上の知らせで［許可］" env APP="$CENTER" "$T" act 許可
+  check "右上の知らせで［許可］" env APP="$CENTER" "$T" act 許可 && allowed=yes
 else
   check "答える前でも［いらない］でやめられる" "$T" click いらない
 fi
@@ -308,7 +310,7 @@ shot timer-running
 sleep 49
 # 窓を閉じて待つ。
 "$T" key cmd+w
-if [ "$notices" ]; then
+if [ "$allowed" ]; then
   check "窓を閉じていても、時間になったら通知が出る" env APP="$CENTER" "$T" wait 時間です 40
   shot timer-notice
   center timer-notice
