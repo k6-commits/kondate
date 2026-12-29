@@ -2,6 +2,8 @@
 //   touch wait|gone 名前 [秒]     その名前の物が出る・消えるのを待つ（だめなら失敗で終わる）
 //   touch press 名前              読み上げの機能で押す       touch click 名前 | X Y    マウスで押す
 //   touch double X Y              2回続けて押す              touch drag X Y DX DY      つかんで動かす
+//   touch tap 名前                トラックパッドに軽く触れたように押す（押す合図と離す合図が、ほとんど同時に来る）
+//   touch input ja|us             文字の入力を、日本語（ひらがな）か、英字のキーボードにする
 //   touch hover 名前              マウスを重ねる
 //   touch type 文字               文字を打つ                 touch key cmd+v           キーを押す
 //   touch menu 編集 ペースト      上のメニューを選ぶ         touch size 幅 高さ [X Y]   窓の大きさと場所を変える
@@ -13,6 +15,7 @@
 // APP に bundle id を入れると、ほかのアプリ（通知の画面など）を触る。
 import AppKit
 import ApplicationServices
+import Carbon
 import ImageIO
 
 func fail(_ message: String, _ code: Int32 = 1) -> Never {
@@ -199,6 +202,28 @@ func click(_ at: CGPoint, times: Int64 = 1) {
     }
 }
 
+/// 文字の入力の種類を選ぶ。選べたら、いまの種類の名前を出す。
+func input(_ kind: String) {
+    func value(_ source: TISInputSource, _ key: CFString) -> String {
+        guard let raw = TISGetInputSourceProperty(source, key) else { return "" }
+        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+    }
+    let all = (TISCreateInputSourceList(nil, true).takeRetainedValue() as NSArray) as? [TISInputSource] ?? []
+    let wanted = kind == "ja" ? "com.apple.inputmethod.Kotoeri.RomajiTyping" : "com.apple.keylayout.US"
+    let mine = all.filter { value($0, kTISPropertyInputSourceID).hasPrefix(wanted) }
+    // 日本語の入力は、大もとと、その中の種類（ひらがな・英字など）に分かれている。大もとから順に、使えるようにする。
+    for source in mine.sorted(by: { value($0, kTISPropertyInputSourceID).count < value($1, kTISPropertyInputSourceID).count }) { TISEnableInputSource(source) }
+    let last = kind == "ja" ? "com.apple.inputmethod.Japanese" : ""
+    guard let chosen = mine.first(where: { value($0, kTISPropertyInputModeID) == last }) ?? mine.first else {
+        fail("入力の種類「\(wanted)」がない（あるのは \(all.map { value($0, kTISPropertyInputSourceID) })）")
+    }
+    let result = TISSelectInputSource(chosen)
+    usleep(500_000)
+    let now = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+    print(result, value(now, kTISPropertyInputSourceID), value(now, kTISPropertyInputModeID))
+    if value(now, kTISPropertyInputSourceID) != value(chosen, kTISPropertyInputSourceID) { fail("選べない") }
+}
+
 let keys: [String: CGKeyCode] = [
     "a": 0, "s": 1, "h": 4, "z": 6, "x": 7, "c": 8, "v": 9, "q": 12, "w": 13, "y": 16, "1": 18, "2": 19, "3": 20, "4": 21, "+": 24, "-": 27, "0": 29,
     "[": 33, "return": 36, "comma": 43, "m": 46, "tab": 48, "space": 49, "delete": 51, "escape": 53, "f": 3, "left": 123, "right": 124,
@@ -244,6 +269,17 @@ case "press":
     if result != .success { fail("「\(name)」を押せない（\(item.role)、\(result.rawValue)）") }
 case "click":
     click(args.count > 2 ? CGPoint(x: number(1), y: number(2)) : spot(name))
+case "tap":
+    let at = spot(name)
+    mouse(.mouseMoved, at)
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventClickState, value: 1)
+        event?.post(tap: .cghidEventTap)
+    }
+    usleep(60_000)
+case "input":
+    input(name)
 case "hover":
     let place = frame(need(name).element)
     for x in [place.midX - 40, place.midX - 20, place.midX] { mouse(.mouseMoved, CGPoint(x: x, y: place.midY)) }

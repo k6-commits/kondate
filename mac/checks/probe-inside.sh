@@ -45,7 +45,7 @@ on_ng() {
   if ! running || [ "${dead:-0}" -ge 3 ]; then return; fi
   if works; then say "    （マウスは、効いている）"; return; fi
   dead=$((${dead:-0} + 1))
-  say "    マウスが効かない（$dead回目）"
+  say "    マウスが効かない（${dead}回目）"
   notifyutil -p kimetoku.deep
   sleep 1.5
   screencapture -x "$OUT/dead-$dead.png"
