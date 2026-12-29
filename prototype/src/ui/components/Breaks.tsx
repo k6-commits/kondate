@@ -5,11 +5,11 @@
 // 料理の名前は NameText、作り方の文は CookSheet の Phrases で分ける。
 import { Fragment } from 'react';
 
-/** 「、」「：」「・」のあとと、「（」の前で分ける（つなげると、もとの文と同じ）。 */
+/** 「、」「。」「：」「・」のあとと、「（」「［」の前で分ける（つなげると、もとの文と同じ）。閉じるかっこの前では分けない。 */
 export function breakParts(text: string): string[] {
   return text
-    .replace(/[、：・]/g, '$&\n')
-    .replace(/（/g, '\n（')
+    .replace(/[、。：・](?![」』）］])/g, '$&\n')
+    .replace(/[（［]/g, '\n$&')
     .split('\n')
     .filter((part) => part !== '');
 }

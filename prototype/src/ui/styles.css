@@ -2895,6 +2895,14 @@ h4 {
   color: var(--ink-soft);
 }
 
+/* ボタンの名前（［そのまま］）や言葉の途中で折らない（iPhone では、components/Breaks.tsx の所で折る）。 */
+.try-action,
+.try-result {
+  word-break: keep-all;
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+}
+
 .about-status {
   font-size: 14px;
   color: var(--ai);

@@ -7,6 +7,7 @@ import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, READ_AI_PRIVACY_TEXT, RUL
 import { artUrl } from '../art';
 import { isLive } from '../lib';
 import type { ClockMode } from '../storage';
+import { Breaks } from './Breaks';
 import { aiStatusText } from './HouseholdSheet';
 import { Icon } from './Icon';
 
@@ -159,7 +160,9 @@ export function AboutPanel({
         {live ? null : (
           <li className="try-start">
             <span className="try-action">自分の家族で始めてみる</span>
-            <span className="try-result">家族・買い物の曜日・定番の料理を答えると、すぐに献立ができます。</span>
+            <span className="try-result">
+              <Breaks text="家族・買い物の曜日・定番の料理を答えると、すぐに献立ができます。" />
+            </span>
             <span className="try-button">
               <button type="button" className="btn btn--small" onClick={onStartOver}>
                 はじめから設定する
@@ -169,8 +172,12 @@ export function AboutPanel({
         )}
         {(live ? USE_THESE : tryThese(clock)).map((t) => (
           <li key={t.action}>
-            <span className="try-action">{t.action}</span>
-            <span className="try-result">{t.result}</span>
+            <span className="try-action">
+              <Breaks text={t.action} />
+            </span>
+            <span className="try-result">
+              <Breaks text={t.result} />
+            </span>
           </li>
         ))}
       </ul>

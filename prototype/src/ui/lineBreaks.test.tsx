@@ -43,18 +43,21 @@ function runTogether(): string[] {
   return out;
 }
 
-it('breakParts：「、」「：」「・」のあとと、「（」の前で分ける。つなげると、もとの文と同じ', () => {
+it('breakParts：「、」「。」「：」「・」のあとと、「（」「［」の前で分ける。つなげると、もとの文と同じ', () => {
   expect(breakParts('買い物リストも、いっしょにできる')).toEqual(['買い物リストも、', 'いっしょにできる']);
   expect(breakParts('合計の目安：約1,420円')).toEqual(['合計の目安：', '約1,420円']);
   expect(breakParts('材料費です（買い物では、多くなります）。')).toEqual(['材料費です', '（買い物では、', '多くなります）。']);
   expect(breakParts('（メキシコ・タイ）')).toEqual(['（メキシコ・', 'タイ）']);
+  expect(breakParts('案が3つ出ます。選ぶだけで、決まります。')).toEqual(['案が3つ出ます。', '選ぶだけで、', '決まります。']);
+  expect(breakParts('「作った。」と書く')).toEqual(['「作った。」と書く']);
+  expect(breakParts('今週の献立の［今週のおすすめ］を押す')).toEqual(['今週の献立の', '［今週のおすすめ］を押す']);
   expect(breakParts('')).toEqual([]);
 });
 
 it('どの画面でも、言葉の途中で折らない箱の文には、折ってよい所がある', async () => {
   const seen = new Set<string>();
   const look = (where: string) => {
-    const missing = [...document.querySelectorAll(KEEP_ALL.join(','))].flatMap(pieces).filter((p) => /[、：・]./.test(p) || /.（/.test(p));
+    const missing = [...document.querySelectorAll(KEEP_ALL.join(','))].flatMap(pieces).filter((p) => /[、。：・][^」』）］]/.test(p) || /.[（［]/.test(p));
     expect(missing, where).toEqual([]);
     expect(runTogether(), `${where}（続けて書いた料理の名前）`).toEqual([]);
     for (const s of KEEP_ALL) if (document.querySelector(s)) seen.add(s);
