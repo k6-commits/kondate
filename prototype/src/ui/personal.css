@@ -887,6 +887,11 @@ button.member-open {
   padding-inline: 10px;
 }
 
+/* 開いてすぐは、前の知らせが残っていることがある。下のボタンに重ねない。 */
+.app:has(.pick-foot) .toast-region {
+  bottom: calc(var(--menu-height) + 84px);
+}
+
 .pick-go {
   flex: 1 1 auto;
   min-height: 48px;
