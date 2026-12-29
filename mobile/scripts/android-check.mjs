@@ -192,22 +192,30 @@ async function swipe(from, to, ms = 600) {
   return phone.shell(`input swipe ${[...(await place(...from)), ...(await place(...to))].join(' ')} ${ms}`);
 }
 
-/** つまみ（input range）を、いまの所から、横幅の to（0〜1）の所まで、指で動かす。動かす前とあとの、値と、縦の場所を返す。 */
+/**
+ * つまみ（input range）を、いまの所から、横幅の to（0〜1）の所まで、指で動かす。動かす前とあとの、値と、縦の場所を返す。
+ * follows：つまみが、指の動きが最後に画面に届いた所にあるか。端末が遅いと、指を離す直前の動きは届かないので、頼んだ所ではなく、届いた所と比べる。
+ */
 async function slide(sel, to) {
   const { x, y } = await page.locate({ sel });
   const look = () =>
     page.js((s) => {
       const e = document.querySelector(s);
       const r = e.getBoundingClientRect();
-      return { value: Number(e.value), left: r.left, width: r.width, top: Math.round(r.top), share: (Number(e.value) - Number(e.min)) / (Number(e.max) - Number(e.min)) };
+      const wide = Number(e.max) - Number(e.min);
+      return { value: Number(e.value), left: r.left, width: r.width, top: Math.round(r.top), share: (Number(e.value) - Number(e.min)) / wide, step: Number(e.step) / wide };
     }, sel);
   const before = await look();
   // つまみの丸は、端では、丸の半分（13px）だけ内側にある。
   const at = (share) => before.left + 13 + (before.width - 26) * share;
   must(Math.abs(x - (before.left + before.width / 2)) < 2, 'つまみの場所が読めない');
-  await swipe([at(before.share), y], [at(to), y]);
+  await page.js((s) => document.querySelector(s).addEventListener('touchmove', (e) => (window.reached = e.touches[0].clientX), { passive: true }), sel);
+  await swipe([at(before.share), y], [at(to), y], 1200);
   await sleep(400);
-  return { before, after: await look() };
+  const after = await look();
+  // 目もりに丸める分（半目もり）と、3px ほどのずれは、よい。
+  const off = Math.abs(at(after.share) - (await page.js(() => window.reached)));
+  return { before, after, follows: off <= (before.width - 26) * (after.step / 2) + 3 };
 }
 
 const shows = (what, q, ms) => until(`${what} が出ない`, () => page.has(typeof q === 'string' ? { text: q } : q), ms);
@@ -373,7 +381,7 @@ async function personal() {
     await tap('つぎへ');
     const kg = await slide('input[aria-label="体重"]', 0.5);
     note(`体重のつまみ：${kg.before.value} → ${kg.after.value}kg`);
-    must(kg.after.value !== kg.before.value && Math.abs(kg.after.share - 0.5) < 0.06, '体重のつまみが、指に付いてこない');
+    must(kg.after.value > kg.before.value && kg.follows, '体重のつまみが、指に付いてこない');
     must(kg.after.top === kg.before.top, 'つまみを動かすと、画面が動く');
     await tap({ sel: '[role="group"][aria-label="体重"] .pm-btn', text: '増やす' });
     const set = await page.js(() => Number(document.querySelector('[role="group"][aria-label="体重"] .num').textContent));
@@ -390,9 +398,9 @@ async function personal() {
         const turn = ((h - 12) * Math.PI) / 12;
         return [r.left + r.width / 2 + Math.sin(turn) * r.width * (122 / 300), r.top + r.height / 2 - Math.cos(turn) * r.width * (122 / 300)];
       }, hour);
-    // はじめは 7:00−19:00。緑の帯のまん中を1時間、つぎに、終わりの白い丸の外側をつかんで、もう1時間。
-    for (const [name, from, to, want] of [['帯', 13, 14, '8:00−20:00'], ['終わりの丸', 20.4, 21.4, '9:00−21:00']]) {
-      await swipe(await spot(from), await spot(to), 700);
+    // はじめは 7:00−19:00。緑の帯のまん中を1時間、つぎに、終わりの白い丸の外側をつかんで、もう1時間（少し先まで動かす。1時間きざみなので、ちょうどに止まる）。
+    for (const [name, from, to, want] of [['帯', 13, 14.3, '8:00−20:00'], ['終わりの丸', 20.4, 21.7, '9:00−21:00']]) {
+      await swipe(await spot(from), await spot(to), 1200);
       await sleep(400);
       const hours = (await text('.dial-text')).match(/\d+:\d\d/g).join('−');
       note(`時計の${name}をなぞる → ${hours}`);
@@ -424,7 +432,7 @@ async function personal() {
     await shows('選んだ昼', { sel: '.slot', starts: '昼、おにぎり' });
     const rice = await slide('.rice-card input[type="range"]', 0.2);
     note(`ごはんのつまみ：${rice.before.value} → ${rice.after.value}g`);
-    must(rice.after.value < rice.before.value, 'ごはんのつまみが、指に付いてこない');
+    must(rice.after.value < rice.before.value && rice.follows, 'ごはんのつまみが、指に付いてこない');
     must(rice.after.top === rice.before.top, 'つまみを動かすと、画面が動く');
     must((await me()).rice > 0, '動かしたごはんの量が、残っていない');
     await tap({ sel: '.side--left' });
