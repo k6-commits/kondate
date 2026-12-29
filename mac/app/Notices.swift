@@ -74,12 +74,25 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
             identifier: "\(kind)-\(id)", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
     }
 
-    /// アプリを使っているあいだも、通知を出す。
+    /// アプリを使っているあいだも、通知を出す（ほかのアプリを使っているあいだは、聞かれずに、そのまま出る）。
+    ///
+    /// ここの返事が 0.01 秒くらい遅れると、Mac は音だけを鳴らして、画面の右上には出さない（一覧には残る）。アプリや Mac が忙しいと起きるので、
+    /// 遅れたときは、これは出さずに、同じ物をすぐに出し直す。出し直すたびに、名前のうしろに + を付けて、3回まで（最後は、遅れていても出す）。
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        done([.banner, .list, .sound])
+        let request = notification.request
+        // 時刻を決めて予約した物は、Mac の通知の係が、時刻から 0.1 秒待って聞いてくる。
+        let late = -notification.date.timeIntervalSinceNow - (request.trigger == nil ? 0 : 0.1)
+        guard late > 0.015, !request.identifier.hasSuffix("+++") else {
+            done([.banner, .list, .sound])
+            return
+        }
+        done([])
+        center.add(UNNotificationRequest(identifier: request.identifier + "+", content: request.content, trigger: nil)) { _ in
+            center.removeDeliveredNotifications(withIdentifiers: [request.identifier])
+        }
     }
 
     nonisolated func userNotificationCenter(

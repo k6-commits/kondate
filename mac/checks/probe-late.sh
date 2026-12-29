@@ -1,6 +1,6 @@
 #!/bin/bash
-# 調べ物：通知が画面の右上に出ないことがあるのは、アプリの返事が遅れたときか（調べ終わったら消す）。
-# 返事をわざと遅らせて（probe-late.m）、何回に何回出るかを数える。遅れたときに、もう一度出す直し方も試す。
+# 調べ物：アプリの返事が遅れても、通知が画面の右上に出るか（app/Notices.swift の出し直し。調べ終わったら消す）。
+# 返事をわざと遅らせて（probe-late.m）、何回に何回出るかを数える。
 # 使い方：bash checks/probe-late.sh きめとく.app 出す所
 set -u
 APP_PATH=$1
@@ -38,21 +38,21 @@ APP=$CENTER "$T" act 許可 || { say "NG  通知の許しがもらえない"; sc
 sleep 4
 
 n=0
-# once 遅らせるミリ秒 もう一度出すか 2回目も遅らせるか：窓を閉じたまま、2秒後の通知を予約して、右上に出るか。
+# once 遅らせるミリ秒 出し直した分も遅らせるか 写真を続けて撮るか：窓を閉じたまま、2秒後の通知を予約して、右上に出るか。
 once() {
-  local front
+  local front shot
   n=$((n + 1))
-  echo "$1 $2 $3" > /tmp/kimetoku-late
+  echo "$1 $2" > /tmp/kimetoku-late
   open "$APP_PATH"
   sleep 1
   "$T" key cmd+w
   sleep 0.7
   front=$(lsappinfo info -only name "$(lsappinfo front)")
   notifyutil -p kimetoku.book
-  if [ "$2" = 1 ] && [ "$1" = 0 ]; then
+  if [ "$3" = 1 ]; then
     # 2つ重なって見えないか。
-    sleep 2
-    for shot in 1 2 3 4 5 6; do screencapture -x -t jpg "$OUT/twice-$n-$shot.jpg"; done
+    sleep 1.9
+    for shot in 1 2 3 4 5 6; do screencapture -x -t jpg "$OUT/series-$n-$shot.jpg"; done
   fi
   if APP=$CENTER "$T" wait 時間です 7 > /dev/null 2>&1; then
     good=$((good + 1))
@@ -65,17 +65,16 @@ once() {
     sleep 0.6
   done
 }
-# many 回数 何 遅らせるミリ秒 もう一度出すか 2回目も遅らせるか
+# many 回数 何 遅らせるミリ秒 出し直した分も遅らせるか 写真を続けて撮るか
 many() {
   local times=$1 what=$2
   good=0
   for _ in $(seq "$times"); do once "$3" "$4" "$5"; done
   say "${what}：${times}回のうち、${good}回出た"
 }
-for late in 0 20 40 80 160 320; do many 4 "返事を ${late} ミリ秒遅らせる" "$late" 0 0; done
-many 4 "遅らせずに、もう一度出す" 0 1 0
-many 6 "160 ミリ秒遅れて、もう一度出す（2回目の返事は、すぐ）" 160 1 0
-many 4 "160 ミリ秒遅れて、もう一度出す（2回目の返事も、遅れる）" 160 1 1
+for late in 0 5 10 15 20 40 160 320; do many 6 "返事を ${late} ミリ秒遅らせる" "$late" 0 0; done
+many 3 "返事を 40 ミリ秒遅らせて、写真を続けて撮る" 40 0 1
+many 3 "出し直した分も、ずっと 40 ミリ秒遅れる（右上には出ないはず。音は鳴る）" 40 1 0
 
 cp /tmp/kimetoku-late.txt "$OUT/late.txt"
 sudo log show --last 20m --info --style compact --predicate 'process == "usernoted" OR process == "NotificationCenter"' 2> /dev/null | grep -a 'app.netlify.kimetoku' | gzip > "$OUT/notice-log.txt.gz"

@@ -1,5 +1,5 @@
 // 調べ物のための道具（checks/probe-late.sh が使う。調べ終わったら消す）。
-// アプリの中に入って、「この通知を画面に出してよいか」と Mac に聞かれたときの返事を、わざと遅らせる。聞かれた時刻などを /tmp/kimetoku-late.txt に書き出す。
+// アプリの中に入って、「この通知を画面に出してよいか」と Mac に聞かれたときの返事を、わざと遅らせる。返事などを /tmp/kimetoku-late.txt に書き出す。
 #import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
 #import <notify.h>
@@ -10,34 +10,28 @@ typedef void (*Present)(id, SEL, UNUserNotificationCenter *, UNNotification *, A
 static Present original;
 static FILE *out;
 
-// /tmp/kimetoku-late の中身：遅らせるミリ秒・もう一度出すか（0 か 1）・2回目の返事も遅らせるか（0 か 1）
-static void plan(int *late, int *again, int *both) {
-    *late = *again = *both = 0;
+// /tmp/kimetoku-late の中身：遅らせるミリ秒・出し直した分の返事も遅らせるか（0 か 1）
+static void plan(int *late, int *all) {
+    *late = *all = 0;
     FILE *file = fopen("/tmp/kimetoku-late", "r");
     if (!file) return;
-    if (fscanf(file, "%d %d %d", late, again, both) != 3) *late = 0;
+    if (fscanf(file, "%d %d", late, all) != 2) *late = 0;
     fclose(file);
 }
 
 static void present(id self, SEL name, UNUserNotificationCenter *center, UNNotification *note, Answer done) {
-    NSDate *asked = NSDate.date;
+    double asked = -note.date.timeIntervalSinceNow * 1000;
     NSString *identifier = note.request.identifier;
-    BOOL second = [identifier hasSuffix:@"-again"];
-    int late, again, both;
-    plan(&late, &again, &both);
-    if (!second || both) usleep((useconds_t) late * 1000);
-    original(self, name, center, note, done);
-    fprintf(out, "%s late=%d again=%d both=%d main=%d active=%d asked=%.0fms answered=%.0fms\n", identifier.UTF8String, late, again, both, NSThread.isMainThread,
-            NSApp.active, [asked timeIntervalSinceDate:note.date] * 1000, -note.date.timeIntervalSinceNow * 1000);
-    fflush(out);
-    if (!again || second) return;
-    UNMutableNotificationContent *content = [note.request.content mutableCopy];
-    content.sound = nil;
-    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[identifier stringByAppendingString:@"-again"] content:content trigger:nil];
-    [center addNotificationRequest:request
-             withCompletionHandler:^(NSError *error) {
-                 [center removeDeliveredNotificationsWithIdentifiers:@[ identifier ]];
-             }];
+    BOOL now = note.request.trigger == nil;
+    int late, all;
+    plan(&late, &all);
+    if (!now || all) usleep((useconds_t) late * 1000);
+    original(self, name, center, note, ^(UNNotificationPresentationOptions options) {
+        fprintf(out, "%s late=%d all=%d now=%d main=%d active=%d asked=%.0fms answered=%.0fms options=%lu\n", identifier.UTF8String, late, all, now,
+                NSThread.isMainThread, NSApp.active, asked, -note.date.timeIntervalSinceNow * 1000, (unsigned long) options);
+        fflush(out);
+        done(options);
+    });
 }
 
 static void book(void) {
