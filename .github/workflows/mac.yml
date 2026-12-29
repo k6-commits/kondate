@@ -71,6 +71,13 @@ jobs:
         run: |
           npm run app
           ditto -ck --keepParent out/きめとく.app "$RUNNER_TEMP/kimetoku-mac-app.zip"
+      # 組み立てたら、すぐに置く（ほかの Mac で、同じアプリを app_run で並べて試せるように）。
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.app_run == ''
+        with:
+          name: app-${{ matrix.mac }}
+          path: ${{ runner.temp }}/kimetoku-mac-app.zip
+          retention-days: 14
       - name: 前の実行でできたアプリを取ってくる
         id: fetch
         if: inputs.app_run != ''
@@ -129,12 +136,6 @@ jobs:
             bash "mac/checks/$check" /Applications/きめとく.app "shots/${check%.sh}" || failed=yes
           done
           [ ! "$failed" ]
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.build.outcome == 'success'
-        with:
-          name: app-${{ matrix.mac }}
-          path: ${{ runner.temp }}/kimetoku-mac-app.zip
-          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && github.event_name == 'workflow_dispatch'
         with:
