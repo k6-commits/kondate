@@ -56,10 +56,11 @@ into_applications() {
   until_ok 30 diff -rq "$DISK/きめとく.app" "$APP"
 }
 # asked 日本語 英語 … 開いてよいかの問いが出ていて、その名前のボタンがあるか（この係は、GitHub の Mac では英語で聞くことがある）。あれば、名前を出す。
+# ボタンだけを数える（「Not Opened」のような、名前を含むだけの文は、数えない）。
 asked() {
   local name
   for name in "$@"; do
-    APP=$GATE "$T" wait "$name" 1 > /dev/null 2>&1 && echo "$name" && return 0
+    [[ $(APP=$GATE "$T" wait "$name" 1 2> /dev/null) == AXButton* ]] && echo "$name" && return 0
   done
   return 1
 }
