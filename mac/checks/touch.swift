@@ -257,6 +257,7 @@ case "drag":
     for step in 1...20 {
         mouse(.leftMouseDragged, CGPoint(x: from.x + number(3) * CGFloat(step) / 20, y: from.y + number(4) * CGFloat(step) / 20))
     }
+    usleep(300_000)
     mouse(.leftMouseUp, CGPoint(x: from.x + number(3), y: from.y + number(4)))
 case "type":
     for letter in name {

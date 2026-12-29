@@ -10,6 +10,7 @@ sudo mdutil -a -i off > /dev/null # ファイル検索の索引づくりが、Ma
 defaults write -g AppleLanguages -array ja
 defaults write -g AppleLocale ja_JP
 killall Dock Finder SystemUIServer
+pkill -f CoreServicesUIAgent # 開いてよいかを聞く係。次に聞くときに、日本語で始まる
 # 通知を画面に出す係は、GitHub の Mac では止めてある。
 me=gui/$(id -u)
 agent=$me/com.apple.notificationcenterui.agent

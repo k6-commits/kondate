@@ -10,20 +10,22 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 DISK=/Volumes/きめとく
 APP=/Applications/きめとく.app
 GATE=com.apple.coreservices.uiagent # 開いてよいかを聞く係
+FINDER=com.apple.finder
 T=$(mktemp -d)/touch
 mkdir -p "$OUT"
 bad=0
 xcrun swiftc -O -swift-version 5 "$HERE/touch.swift" -o "$T" || exit 1
 
 shot() {
-  "$T" aside > /dev/null 2>&1
+  APP=$FINDER "$T" aside > /dev/null 2>&1
   screencapture -x "$OUT/disk-$1.png"
 }
-# check 何を … 命令 … 命令の言うことは、出さない（記録はだれでも見られ、署名の名前が入ることがある）。
+# check 何を … 命令 … 命令の言うことは、記録に出さずに、写真といっしょに置く（記録はだれでも見られ、署名の名前が入ることがある）。
 check() {
   local what=$1
   shift
-  if "$@" > /dev/null 2>&1; then
+  echo "== $what" >> "$OUT/disk-said.txt"
+  if "$@" >> "$OUT/disk-said.txt" 2>&1; then
     echo "OK  $what"
   else
     echo "NG  $what"
@@ -44,8 +46,18 @@ until_ok() {
 }
 marked() { xattr -p com.apple.quarantine "$1"; }
 judged() { spctl -a -t exec -vv "$APP" 2>&1 | grep -q "$1"; }
+# 人と同じように、マウスでつかんで、右のフォルダの上で離す（並べた場所は scripts/release.sh。窓の題の帯は 28）。
 into_applications() {
-  osascript -e "tell application \"Finder\" to duplicate (POSIX file \"$DISK/きめとく.app\" as alias) to folder \"Applications\" of startup disk with replacing"
+  local x y
+  read -r x y _ <<< "$(APP=$FINDER "$T" window)"
+  APP=$FINDER "$T" drag $((x + 150)) $((y + 28 + 190)) 260 0
+  until_ok 30 diff -rq "$DISK/きめとく.app" "$APP"
+}
+# 開いてよいかの問いを、答えずに片づける（係の名前が長いので、-x では見つからない）。
+unasked() {
+  APP=$GATE "$T" list > "$OUT/disk-asked-$1.txt" 2>&1
+  pkill -f CoreServicesUIAgent
+  sleep 1
 }
 quit() {
   pkill -x kimetoku
@@ -61,8 +73,7 @@ open "$DMG" &
 if [ "$PRACTICE" ] && ! until_ok 40 test -d "$DISK/きめとく.app"; then
   # 公証がないと、dmg を開くところで止められる。印を外して、もういちど開く。
   shot stopped
-  "$T" key escape > /dev/null 2>&1
-  pkill -x CoreServicesUIAgent
+  unasked dmg
   pkill -f DiskImageMounter
   xattr -d com.apple.quarantine "$DMG"
   open "$DMG" &
@@ -88,9 +99,7 @@ if [ "$PRACTICE" ]; then
   check "公証がないので、Mac に止められる" judged rejected
   sleep 6
   shot asked
-  APP=$GATE "$T" list > "$OUT/disk-asked.txt" 2>&1
-  "$T" key escape > /dev/null 2>&1
-  pkill -x CoreServicesUIAgent
+  unasked app
   quit
   xattr -dr com.apple.quarantine "$APP"
   open "$APP"
