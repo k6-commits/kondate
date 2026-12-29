@@ -167,6 +167,33 @@ export async function kills(app) {
   return [...lines.matchAll(/Killing (\d+):\S+ \(adj -?\d+\): (.+)/g)].map(([, id, why]) => ({ id, why })).filter((k) => !k.why.startsWith(`stop ${app}`) && k.why !== 'kill background');
 }
 
+/**
+ * Android が「応答していません」と見なすまでの時間を、times 倍に延ばす（ふつうは5秒）。次に起動したときから効く。
+ * 疑似端末は、絵を描く部品がなく、計算だけで描くので、どのアプリも遅い（タブレットでは、ホーム画面の1枚に2〜3秒、アプリを開いて最初の1枚に2〜6秒かかる）。
+ * Android が、そういう遅い疑似端末のために用意している設定（Build.HW_TIMEOUT_MULTIPLIER。Android 12 から）。本当に固まったアプリは、延ばしても見つかる。
+ */
+export const patient = (times) => shell(`echo ro.hw_timeout_multiplier=${times} > /data/local.prop; chmod 644 /data/local.prop; sync`);
+
+/** 「応答していません」と見なすまでの時間（秒）。 */
+export const patience = async () => 5 * Number((await shell('getprop ro.hw_timeout_multiplier')) || 1);
+
+/** 起動し直しても延びていなければ、その場で延ばして、Android の上の段（アプリを動かす所）だけを起動し直す。 */
+export async function morePatient(times) {
+  if ((await patience()) === 5 * times) return;
+  await shell(`setprop ro.hw_timeout_multiplier ${times}; setprop sys.boot_completed 0; stop; sleep 2; start`, 60_000);
+  await booted();
+}
+
+/** そのアプリの画面が、いちばん長く止まっていた時間（秒。端末の記録から。0.5秒より短い分は、記録されない）。 */
+export async function longest(app) {
+  // 終わらされる前の分は「Start proc」から、記録より前から動いている分は、いまの番号から。
+  const started = [...(await shell('logcat -d -s ActivityManager:I').catch(() => '')).matchAll(/Start proc (\d+):([\w.]+)\//g)].filter(([, , name]) => name === app).map(([, id]) => id);
+  const pids = new Set([...started, await pid(app)]);
+  const lines = await shell('logcat -d -v threadtime -s Choreographer:I HWUI:I OpenGLRenderer:I').catch(() => '');
+  const all = [...lines.matchAll(/^\S+ \S+ +(\d+) .*?(?:Skipped (\d+) frames|Davey! duration=(\d+)ms)/gm)].filter(([, id]) => pids.has(id));
+  return Math.max(0, ...all.map(([, , frames, ms]) => (frames ? Number(frames) / 60 : Number(ms) / 1000)));
+}
+
 /** 端末の混みぐあい：この10秒のうち、CPU の順番待ちがあった時間の割合（0〜100）。測れない端末では 0。 */
 const load = async () => Number(/some avg10=([\d.]+)/.exec(await shell('cat /proc/pressure/cpu; true').catch(() => ''))?.[1] ?? 0);
 
@@ -174,7 +201,7 @@ const load = async () => Number(/some avg10=([\d.]+)/.exec(await shell('cat /pro
 const FREE = 30;
 
 /**
- * 混んでいるあいだ、待つ（長くても ms まで）。混んだままアプリを開くと、画面を描くのが5秒を超えて、Android が「応答していません」として終わらせる（ホーム画面も、いっしょに固まる）。
+ * 混んでいるあいだ、待つ（長くても ms まで）。混んだままアプリを開くと、画面を描くのが、いつもの倍ほど遅くなる（ホーム画面も）。
  * 待ったあとの混みぐあいを返す。
  */
 export async function eased(ms = 90_000) {

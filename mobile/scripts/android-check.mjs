@@ -942,6 +942,8 @@ async function healthy() {
     must(!crash, `落ちている：${crash.slice(0, 600)}`);
     const anr = await phone.shell(`logcat -d -s ActivityManager:E | grep "ANR in ${APP}" | head -3`).catch(() => '');
     must(!anr, `固まっている：${anr}`);
+    const [ours, home] = [await phone.longest(APP), await phone.longest('com.google.android.apps.nexuslauncher')];
+    note(`いちばん長く止まった所：アプリ ${ours.toFixed(1)}秒、ホーム画面 ${home.toFixed(1)}秒（${await phone.patience()}秒までは待つ）`);
     const ended = (await phone.kills(APP)).map((k) => k.why);
     if (ended.length > 0) note(`端末に終わらされた記録：${ended.join('／')}`);
     if (page.errors.length > 0) note(`画面の記録：${[...new Set(page.errors)].slice(0, 8).join('／').slice(0, 900)}`);
@@ -991,6 +993,7 @@ if (web) {
   await phone.root();
   // 忙しい端末では、ホーム画面などの「応答していません」の窓が、アプリの上に重なる。出さない設定にする。
   await phone.shell('settings put global hide_error_dialogs 1');
+  await phone.patient(4);
   if ((await phone.shell('getprop persist.sys.locale')) !== 'ja-JP') {
     // 確認の画面や通知も、日本語で出るように。設定が書き込まれてから、起動し直す。
     await phone.shell('setprop persist.sys.locale ja-JP; sleep 3; sync');
@@ -999,13 +1002,14 @@ if (web) {
     await phone.booted();
     await phone.root();
   }
+  if (opt.only !== 'unsupported') await phone.morePatient(4);
   await phone.shell('settings put global auto_time 0; settings put global auto_time_zone 0; settings put system accelerometer_rotation 0; settings put system screen_off_timeout 1800000; svc power stayon true; input keyevent 82');
   // 案内のページだけを見るときは、起動の絵が消えるまでの長さを測るので、端末が落ち着くのを待つ。
   if (opt.only === 'unsupported') await sleep(20_000);
   else await setClock(nextMonday());
   console.log(`端末：${await phone.shell('getprop ro.product.model; getprop ro.build.version.release; getprop persist.sys.locale; date')}`.replace(/\n/g, '・'));
   await phone.adb('install', '-r', resolve((opt.only !== 'unsupported' && opt.before) || opt.apk));
-  if (opt.only !== 'unsupported') console.log(`端末の混みぐあい：${await phone.calm()}%`);
+  if (opt.only !== 'unsupported') console.log(`端末の混みぐあい：${await phone.calm()}%・「応答していません」と見なすまで：${await phone.patience()}秒`);
   if (opt.only === 'unsupported') {
     await unsupported();
   } else {
