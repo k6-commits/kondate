@@ -118,9 +118,10 @@ func windows(of owner: AXUIElement) -> [AXUIElement] {
     attribute(owner, kAXWindowsAttribute) as? [AXUIElement] ?? []
 }
 
-/// アプリの窓。
+/// アプリの窓（いちばん大きい物）。日本語を打っているあいだは、候補の小さい窓も、アプリの窓に数えられる。
 func mainWindow() -> AXUIElement {
-    guard let window = windows(of: root).first else { fail("窓がない") }
+    func area(_ window: AXUIElement) -> CGFloat { frame(window).width * frame(window).height }
+    guard let window = windows(of: root).max(by: { area($0) < area($1) }) else { fail("窓がない") }
     return window
 }
 
