@@ -1256,7 +1256,7 @@ button.member-open {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: 4px;
   pointer-events: none;
 }
 
@@ -1266,16 +1266,18 @@ button.member-open {
   line-height: 1;
 }
 
-.dial-text b + b::before {
+/* 2つの時刻のあいだの線。桁の数が違っても（9:00 と 21:00）、ちょうどあいだに入る。 */
+.dial-text::after {
   content: "";
-  position: absolute;
-  left: calc(50% - 6px);
-  top: calc(50% - 1px);
+  flex: none;
+  order: 1;
   width: 12px;
   height: 2px;
   border-radius: 1px;
   background: var(--ink-faint);
 }
+
+.dial-text b + b { order: 2; }
 
 /* アレルギーの札。 */
 .allergen {
