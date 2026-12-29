@@ -34,6 +34,8 @@ ng() {
   say "NG  $1"
   bad=$((bad + 1))
   shot "x"
+  # 調べ物（probe-inside.sh）のときだけ：マウスが効かなくなっていないかを見て、手当てを試す。
+  ! declare -F on_ng > /dev/null || on_ng
 }
 # check 何を … 命令 … 命令がうまくいけば OK、だめなら NG。
 check() {

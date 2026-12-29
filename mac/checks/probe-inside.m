@@ -2,6 +2,7 @@
 // アプリの中に入って、マウスの合図・合図を読み取る部品（NSGestureRecognizer）の様子・画面の要素に届いた合図を、/tmp/kimetoku-inside.txt に書き出す。
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
+#import <notify.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -108,7 +109,95 @@ static void features(void) {
     fclose(file);
 }
 
+// その物の中の値を、ぜんぶ書き出す（16進。名前だけがわかれば、どの印が立ったままかを見くらべられる）。
+static void insideOf(id thing) {
+    NSUInteger whole = class_getInstanceSize([thing class]);
+    const unsigned char *start = (__bridge const void *)thing;
+    for (Class kind = [thing class]; kind && kind != NSObject.class && kind != NSView.class && kind != NSGestureRecognizer.class; kind = class_getSuperclass(kind)) {
+        unsigned count = 0;
+        Ivar *kept = class_copyIvarList(kind, &count);
+        for (unsigned i = 0; i < count; i++) {
+            NSUInteger at = (NSUInteger)ivar_getOffset(kept[i]);
+            NSUInteger end = i + 1 < count ? (NSUInteger)ivar_getOffset(kept[i + 1]) : whole;
+            if (end <= at || end > whole) end = MIN(at + 8, whole);
+            NSMutableString *value = [NSMutableString string];
+            for (NSUInteger k = at; k < end && k < at + 24; k++) [value appendFormat:@"%02x", start[k]];
+            say([NSString stringWithFormat:@"    %s %s = %@", class_getName(kind), ivar_getName(kept[i]) ?: "-", value]);
+        }
+        free(kept);
+    }
+}
+
+static void deep(void) {
+    say(@"== くわしく");
+    say(situation());
+    NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+    everyView(^(NSView *view) {
+        for (NSGestureRecognizer *one in view.gestureRecognizers) {
+            say([NSString stringWithFormat:@"  %@ > %@", view.className, one.description]);
+            for (NSObject *owner in [NSArray arrayWithObjects:(id)one.delegate ?: NSNull.null, one.target ?: NSNull.null, nil]) {
+                NSValue *mark = [NSValue valueWithNonretainedObject:owner];
+                if (owner == NSNull.null || [seen containsObject:mark] || ![owner.className containsString:@"Gesture"]) continue;
+                [seen addObject:mark];
+                say([NSString stringWithFormat:@"  受け持ち %@ %p", owner.className, (__bridge void *)owner]);
+                insideOf(owner);
+            }
+        }
+    });
+    heard();
+}
+
+// 押せなくなったときの手当て（notifyutil -p kimetoku.try.番号 で頼む）。
+static void mend(int way) {
+    NSWindow *window = page().window;
+    say([NSString stringWithFormat:@"== 手当て %d", way]);
+    switch (way) {
+    case 1: // 合図を読み取る部品を、いったん使わないことにして、戻す
+        everyView(^(NSView *view) {
+            for (NSGestureRecognizer *one in view.gestureRecognizers) {
+                if (!one.enabled) continue;
+                one.enabled = NO;
+                one.enabled = YES;
+            }
+        });
+        break;
+    case 2: // 文字を受け取る所を、外して戻す
+        [window makeFirstResponder:nil];
+        [window makeFirstResponder:page()];
+        break;
+    case 3: // 窓を、しまって出す
+        [window orderOut:nil];
+        [window makeKeyAndOrderFront:nil];
+        break;
+    case 4: { // 画面の部品を、窓から外して戻す
+        NSView *whole = window.contentView;
+        window.contentView = [NSView new];
+        window.contentView = whole;
+        break;
+    }
+    case 5: // 画面を読み直す
+        [page() reload];
+        break;
+    }
+    say(situation());
+}
+
+static void onNotice(const char *name, void (^act)(void)) {
+    int token = 0;
+    notify_register_dispatch(name, &token, dispatch_get_main_queue(), ^(int given) {
+        act();
+    });
+}
+
 static void begin(void) {
+    onNotice("kimetoku.deep", ^{
+        deep();
+    });
+    for (int way = 1; way <= 5; way++) {
+        onNotice([NSString stringWithFormat:@"kimetoku.try.%d", way].UTF8String, ^{
+            mend(way);
+        });
+    }
     say([NSString stringWithFormat:@"== 始まり pid %d", getpid()]);
     static NSString *before;
     [NSRunLoop.mainRunLoop addTimer:[NSTimer timerWithTimeInterval:0.1
