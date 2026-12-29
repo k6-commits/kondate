@@ -51,6 +51,8 @@ quit() {
   pkill -x kimetoku
   sleep 2
 }
+# Finder がまだ使っていると、すぐには閉じられない。
+ejected() { hdiutil detach "$DISK" || [ ! -d "$DISK" ]; }
 
 rm -rf "$APP"
 xattr -w com.apple.quarantine "0083;$(printf %08x "$(date +%s)");Safari;$(uuidgen)" "$DMG"
@@ -67,7 +69,7 @@ dark false
 check "右に「アプリケーション」がある" test "$(readlink "$DISK/アプリケーション")" = /Applications
 check "右のフォルダに移せる" into_applications
 check "移したアプリにも、ブラウザで受け取った印が付いている" marked "$APP"
-hdiutil detach "$DISK" > /dev/null
+check "dmg を閉じられる" until_ok 30 ejected
 check "署名がこわれていない" codesign --verify --strict --deep "$APP"
 
 open "$APP" &

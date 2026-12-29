@@ -25,6 +25,9 @@ notarize() {
   fi
 }
 
+# 作りかけの入れ物が、まだつながっているか。
+attached() { [[ $(hdiutil info) == *"$work/open.dmg"* ]]; }
+
 if [ -n "${NOTARY:-}" ]; then
   ditto -c -k --keepParent "$APP" "$work/app.zip"
   notarize "$work/app.zip"
@@ -40,7 +43,7 @@ sips -s dpiWidth 144 -s dpiHeight 144 "$HERE/../app/disk.png" --out "$work/large
 tiffutil -cathidpicheck "$work/small.png" "$work/large.png" -out "$work/disk/.background/disk.tiff"
 hdiutil create -volname "$(basename "$DISK")" -srcfolder "$work/disk" -fs APFS -format UDRW -size 80m "$work/open.dmg"
 [ ! -e "$DISK" ] || hdiutil detach "$DISK"
-hdiutil attach "$work/open.dmg" -readwrite -noverify -noautoopen > /dev/null
+device=$(hdiutil attach "$work/open.dmg" -readwrite -noverify -noautoopen | awk 'NR == 1 { print $1 }')
 # 窓の大きさと並べ方は、Finder に頼んで決めておく（osascript に渡す文は、文字化けしないように英数字だけにする）。
 osascript - "$(basename "$DISK")" << 'EOF'
 on run {theName}
@@ -72,7 +75,13 @@ on run {theName}
 end run
 EOF
 sync
-for _ in 1 2 3 4 5; do hdiutil detach "$DISK" > /dev/null && break || sleep 2; done
+# Finder などがまだ中を見ていると、1回では切り離せない（名前は先に消えるので、番号で頼む）。待ってもだめなら、無理に切り離す。
+for wait in 0 2 4 8 16; do
+  attached || break
+  sleep "$wait"
+  hdiutil detach "$device" > /dev/null 2>&1 || true
+done
+! attached || hdiutil detach "$device" -force > /dev/null
 rm -f "$OUT"
 hdiutil convert "$work/open.dmg" -format UDZO -imagekey zlib-level=9 -o "$OUT"
 stamp=--timestamp

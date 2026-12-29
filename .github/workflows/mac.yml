@@ -17,6 +17,9 @@ on:
       app_run:
         description: 組み立てずに、前の実行でできたアプリを試すとき、その実行の番号
         default: ''
+      check:
+        description: 触って確かめる手順（mac/checks の中の名前）
+        default: walk.sh
       trial:
         description: 確かめる道具のほうを直しているとき（NG があっても、実行を失敗にしない）
         type: boolean
@@ -90,7 +93,8 @@ jobs:
       - name: 小さい Mac で、窓の中身が描けるようにする
         if: github.event_name == 'workflow_dispatch'
         run: |
-          # macOS 27 の WebKit は、CPU が4つ未満の Mac で、何も描けないという報告がある（https://bugs.webkit.org/show_bug.cgi?id=323879）。
+          # macOS 27 の WebKit は、CPU が4つ未満の Mac では、窓の中に何も描けない（https://bugs.webkit.org/show_bug.cgi?id=323879）。
+          # GitHub の Mac は3つなので、ここでだけ、描き方を変えておく（webkit-before.png と webkit-after.png で、違いを見られる）。
           [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ] && [ "$(sysctl -n hw.ncpu)" -lt 4 ] || exit 0
           look() {
             open "mac/out/きめとく.app"
@@ -116,7 +120,9 @@ jobs:
         if: ${{ !cancelled() && steps.japanese.outcome == 'success' }}
         continue-on-error: ${{ inputs.trial || false }}
         timeout-minutes: 20
-        run: bash mac/checks/walk.sh /Applications/きめとく.app shots
+        env:
+          CHECK: ${{ inputs.check || 'walk.sh' }}
+        run: bash "mac/checks/$CHECK" /Applications/きめとく.app shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.build.outcome == 'success'
         with:

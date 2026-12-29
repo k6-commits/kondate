@@ -1,5 +1,5 @@
 # Mac アプリに Apple の署名と公証を付けて、配る1つのファイル（kimetoku.dmg）にする。手で動かす（Actions → Mac アプリを配る形にする → Run workflow）。
-# 使う秘密は、シークレットの MAC_SIGNING だけ（作り方は mac/README.md の「署名して配る」）。
+# 使う秘密は、シークレットの MAC_SIGNING だけ（作り方は mac/README.md の「ほかの人に配る」）。
 # このリポジトリの実行の記録と結果は、だれでも見られる。記録には、証明書の名前などが出ないようにし（signing-keys.sh）、できた dmg は、
 # 公開すると決めるまで、鍵をかけて置く（seal）。
 name: Mac アプリを配る形にする

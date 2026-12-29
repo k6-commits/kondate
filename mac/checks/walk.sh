@@ -76,6 +76,13 @@ fresh() {
 }
 # 通知の画面にある物を、書き出す（動いていなければ、失敗で終わる）。
 center() { APP=$CENTER "$T" list > "$OUT/list-$1.txt" 2>&1; }
+# この Mac が自分で出している知らせ（GitHub の Mac では、「App Background Activity」や「ヒント」）は、小さい画面だと窓のボタンにかぶさるので、閉じる。
+quiet() {
+  for _ in 1 2 3 4 5 6; do
+    APP=$CENTER "$T" act 閉じる 2> /dev/null || break
+    sleep 1
+  done
+}
 # 帯の、つかめる所（題の右の、何もない所）。
 bar() { "$T" window | awk '{ print int($1 + $3 / 2), $2 + 20 }'; }
 
@@ -116,14 +123,18 @@ if ! center notice-none; then
   notices=
   say "--  この Mac では、通知を画面に出す係（NotificationCenter）が動いていない。通知が出るところは、見ていない"
 fi
+quiet
 check "［受け取る］" "$T" click 受け取る
 check "どこで答えるかを伝える" "$T" wait 画面の右上に出た 10
-sleep 2
+if [ "$notices" ]; then
+  check "右上に知らせが出る" env APP="$CENTER" "$T" wait 'きめとく”の通知' 60
+fi
+sleep 1
 shot notice-ask
 center notice-ask
 if [ "$notices" ]; then
   # 人がするように、マウスを重ねて、選ぶボタンを出してみる（出方は Mac の版でちがうので、写しておく）。
-  APP=$CENTER "$T" hover の通知 2> /dev/null
+  APP=$CENTER "$T" hover 'きめとく”の通知' 2> /dev/null
   sleep 1
   shot notice-hover
   center notice-hover
