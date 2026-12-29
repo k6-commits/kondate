@@ -9,7 +9,8 @@ ZIP=$1
 mkdir -p "$2"
 OUT=$(cd "$2" && pwd)
 HERE=$(cd "$(dirname "$0")" && pwd)
-ON_DESK=$HOME/Desktop/きめとく.app
+APP=/Applications/きめとく.app
+ICON=$HOME/Desktop/きめとく
 GOT=$HOME/Downloads/kimetoku-mac
 LINE=$(grep -m1 'kimetoku-mac/install.sh' "$HERE/../README.md")
 FAKE=$(mktemp -d)
@@ -57,9 +58,10 @@ check "名前が化けずに開く" test -x "$GOT/きめとく.app/Contents/MacO
 check "取ってきた印が付いている（試しになっている）" marked "$GOT/きめとく.app"
 say "    そのまま開こうとすると：$(spctl -a -vv "$GOT/きめとく.app" 2>&1 | tr '\n' ' ')"
 check "貼り付けた1行が、最後まで動く" paste first STATES="none none offline unauthorized device"
-check "デスクトップにある" test -x "$ON_DESK/Contents/MacOS/kimetoku"
-check "取ってきた印は写っていない" unmarked "$ON_DESK"
-check "署名は壊れていない" codesign --verify --strict "$ON_DESK"
+check "「アプリケーション」にある" test -x "$APP/Contents/MacOS/kimetoku"
+check "取ってきた印は写っていない" unmarked "$APP"
+check "署名は壊れていない" codesign --verify --strict "$APP"
+check "デスクトップのアイコンは、そこにつながっている" test "$(readlink "$ICON")" = "$APP"
 sleep 3
 first=$(pgrep -x kimetoku)
 check "開いている" test -n "$first"
@@ -75,19 +77,36 @@ check "貼り付けた1行が、最後まで動く" paste again STATES=device
 sleep 3
 second=$(pgrep -x kimetoku)
 check "新しいほうが開いている" test -n "$second" -a "$first" != "$second"
-check "取ってきた印は写っていない" unmarked "$ON_DESK"
+check "取ってきた印は写っていない" unmarked "$APP"
+
+echo "== デスクトップのアイコンから開く"
+pkill -x kimetoku
+sleep 3
+check "閉じている" test -z "$(pgrep -x kimetoku)"
+open "$ICON"
+sleep 3
+check "アイコンから開く" pgrep -x kimetoku
+check "開いたのは「アプリケーション」のほう" pgrep -f "^$APP/Contents/MacOS/kimetoku"
 
 echo "== うまくいかないとき"
 pkill -x kimetoku
-sleep 2
-mv "$ON_DESK" "$FAKE/keep.app"
-mkdir "$ON_DESK"
-echo 大事な物 > "$ON_DESK/memo.txt"
+sleep 3
+mv "$APP" "$FAKE/keep.app"
+mkdir "$APP"
+echo 大事な物 > "$APP/memo.txt"
 paste other STATES=device
-check "同じ名前の別の物は、消さない" test -f "$ON_DESK/memo.txt"
+check "同じ名前の別の物は、消さない" test -f "$APP/memo.txt"
 check "そのことを伝える" says "$OUT/installer-other.txt" '同じ名前の別の物'
-rm -rf "$ON_DESK"
-mv "$FAKE/keep.app" "$ON_DESK"
+rm -rf "$APP"
+mv "$FAKE/keep.app" "$APP"
+rm "$ICON"
+mkdir "$ICON"
+echo 大事な物 > "$ICON/memo.txt"
+paste desk STATES=device
+check "デスクトップの、同じ名前の別の物も、消さない" test -f "$ICON/memo.txt" -a ! -e "$ICON/きめとく.app"
+check "そのことを伝える" says "$OUT/installer-desk.txt" 'アイコンは置きませんでした'
+rm -rf "$ICON"
+ln -s "$APP" "$ICON"
 paste refused STATES=device INSTALL='Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]'
 check "スマホが断ったことを伝える" says "$OUT/installer-refused.txt" 'スマホの側で、断られました'
 

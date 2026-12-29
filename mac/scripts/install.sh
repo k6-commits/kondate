@@ -1,10 +1,12 @@
 #!/bin/bash
-# きめとくを、この Mac のデスクトップに置く。続けて、ケーブルでつないだ Android のスマホにも入れる。
+# きめとくを、この Mac に入れて、デスクトップにアイコンを置く。続けて、ケーブルでつないだ Android のスマホにも入れる。
 # 使う人に渡すフォルダ（きめとく.app・kimetoku.apk・これ。make-package.sh で作る）の中に置いて、ターミナルから動かす：
 #   bash install.sh          Mac とスマホ
 #   bash install.sh phone    スマホだけ
 #
-# Mac に置くとき、「インターネットから取ってきた」印は写さない（Apple の開発者の署名がないアプリは、印があると、はじめて開くときに止められる）。
+# アプリは「アプリケーション」に置き、デスクトップには、そこへのリンクを置く（デスクトップを iCloud に写している Mac で、アプリの中身まで写しに
+# 行かないように）。置いたアプリからは「インターネットから取ってきた」印を取る（Apple の開発者の署名がないアプリは、印があると、開くときに
+# 止められる。ditto の --noqtn では取れない）。
 # スマホに入れるときは、Google の道具（adb）を一時の場所に取ってきて使い、終わったら消す。スマホの中の、ほかの物にはさわらない。
 set -u
 
@@ -28,8 +30,16 @@ older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n
 # info 物.app 名前 … アプリの情報（Info.plist）を1つ読む。
 info() { /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2> /dev/null; }
 
+# デスクトップのその物は、前にここで置いたアイコン（リンク）か。
+ours() {
+  case $(readlink "$1") in
+    */きめとく.app) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 mac() {
-  local from=$HERE/きめとく.app to=$HOME/Desktop/きめとく.app needs waited=0
+  local from=$HERE/きめとく.app place=/Applications icon=$HOME/Desktop/きめとく to needs waited=0 opening
   say "［1］この Mac"
   if ! needs=$(info "$from" LSMinimumSystemVersion); then
     stop "「きめとく」が、このフォルダの中に見つかりません。もう一度ダウンロードして、動かしてください。"
@@ -39,9 +49,12 @@ mac() {
     stop "この Mac の macOS は $(sw_vers -productVersion) です。きめとくは、macOS $needs からの Mac で動きます。"
     return
   fi
+  # 「アプリケーション」に置けない人（この Mac の管理者でない人）は、自分のフォルダの「アプリケーション」に。
+  [ -w "$place" ] || place=$HOME/Applications
+  to=$place/きめとく.app
   if [ -e "$to" ]; then
     if [ "$(info "$to" CFBundleIdentifier)" != "$MAC_ID" ]; then
-      stop "デスクトップに、同じ名前の別の物があります。名前を変えてから、もう一度動かしてください。"
+      stop "「アプリケーション」に、同じ名前の別の物があります。名前を変えてから、もう一度動かしてください。"
       return
     fi
     # 前に入れた物と入れ替える（記録は別の所にあるので、残る）。開いていたら、閉じてもらってから。
@@ -50,14 +63,39 @@ mac() {
       sleep 1
       waited=$((waited + 1))
     done
-    rm -rf "$to"
+    if ! rm -rf "$to"; then
+      stop "前に入れた「きめとく」を、新しい物と入れ替えられませんでした。［システム設定］→［プライバシーとセキュリティ］→［アプリ管理］で、ターミナルを許してから、もう一度動かしてください。"
+      return
+    fi
   fi
-  if ! ditto --noqtn "$from" "$to"; then
-    stop "デスクトップに置けませんでした。［システム設定］→［プライバシーとセキュリティ］→［ファイルとフォルダ］で、ターミナルを許してから、もう一度動かしてください。"
+  if ! mkdir -p "$place" || ! ditto "$from" "$to"; then
+    rm -rf "$to"
+    stop "「アプリケーション」に置けませんでした。上に出た英語の文を、そのままチャットに貼ってください。"
     return
   fi
-  open -g "$to" || return
-  done_ "デスクトップに「きめとく」を置いて、開きました（このウインドウの後ろに出ます）。"
+  xattr -dr com.apple.quarantine "$to"
+  if [ -e "$icon" -o -L "$icon" ] && ! ours "$icon"; then
+    say "  デスクトップに、同じ名前の別の物があるので、アイコンは置きませんでした。"
+  elif ln -sfn "$to" "$icon"; then
+    done_ "デスクトップに「きめとく」を置きました（中身は「アプリケーション」にあります）。"
+  else
+    say "  デスクトップに置けませんでした。［システム設定］→［プライバシーとセキュリティ］→［ファイルとフォルダ］で、ターミナルを許してから、もう一度動かしてください。"
+  fi
+  # Mac が何かを聞いているあいだ、open は終わらない。そこで止まらずに、スマホへ進む。
+  open -g "$to" &
+  opening=$!
+  waited=0
+  while kill -0 $opening 2> /dev/null && [ $waited -lt 20 ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 $opening 2> /dev/null; then
+    say "  開くのに時間がかかっています。Mac が何か聞いていたら、答えてください。"
+  elif wait $opening; then
+    done_ "開きました（このウインドウの後ろに出ます）。"
+  else
+    stop "開けませんでした。デスクトップの「きめとく」をダブルクリックして、出てきた文を、チャットに貼ってください。"
+  fi
 }
 
 # ---------------------------------------------------------------- Android のスマホ
