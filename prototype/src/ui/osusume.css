@@ -494,6 +494,17 @@
   line-height: 1.35;
 }
 
+/* とても細い画面でも、料理名のかっこ書き（「（ベラクルス風）」など）が、1行に入るようにする。 */
+@media (max-width: 349px) {
+  .os-day-line {
+    gap: 5px;
+  }
+
+  .os-day-name {
+    font-size: 15px;
+  }
+}
+
 .os-day-fact {
   font-size: 12.5px;
   line-height: 1.45;

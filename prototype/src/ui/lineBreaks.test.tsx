@@ -8,6 +8,7 @@ import { advanceDay, createInitialState } from '../engine';
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { App } from './App';
 import { breakParts, joined } from './components/Breaks';
+import { NameText } from './components/NameText';
 import { STORAGE_KEY, UI_STORAGE_KEY } from './storage';
 
 const MONDAY = '2026-11-09';
@@ -82,6 +83,24 @@ it('joined：句読点とかっこのあとで分け、数は分けずに折れ�
   expect(shown('サラダ')).toEqual(['サラダ']);
   expect(shown('')).toEqual([]);
   expect(readFileSync(`${import.meta.dirname}/styles.css`, 'utf8')).toMatch(/\.together \{\s*white-space: nowrap;/);
+});
+
+it('NameText：せまい所に入らないことがある長い言葉は、行のはじめに「）」や「ー」が来ない箱に入れる', () => {
+  const long = (name: string) => {
+    const { container } = render(<NameText name={name} />);
+    expect(container.textContent).toBe(name);
+    return [...container.querySelectorAll('.name-text > .name-long')].map((el) => el.textContent);
+  };
+  expect(long('厚揚げのトマト煮（ダウソットカー）')).toEqual(['（ダウソットカー）']);
+  expect(long('スパゲッティ')).toEqual(['スパゲッティ']);
+  expect(long('豚肉のしょうが焼き')).toEqual([]);
+  for (const name of DISHES) {
+    const { container } = render(<NameText name={name} />);
+    expect(loose(container), name).toEqual([]);
+  }
+  expect(readFileSync(`${import.meta.dirname}/styles.css`, 'utf8')).toMatch(
+    /\.name-long \{\s*display: inline-block;\s*max-width: 100%;\s*word-break: normal;\s*text-wrap: wrap;/,
+  );
 });
 
 it('どの画面でも、言葉の途中で折らない箱の文には、折ってよい所がある', async () => {

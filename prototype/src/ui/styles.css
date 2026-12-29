@@ -1002,6 +1002,17 @@ h4 {
   overflow-wrap: anywhere;
 }
 
+/*
+ * 長い言葉。1行に入らないときは、行のはじめに「）」や「ー」が来ない折り方をする（line-break: strict）。
+ * text-wrap: pretty のままだと、WebKit は、2行で入る所を3行に分ける。
+ */
+.name-long {
+  display: inline-block;
+  max-width: 100%;
+  word-break: normal;
+  text-wrap: wrap;
+}
+
 /* 1食の料理の名前（主菜と、その下に小さく、ほかの料理。NameText.tsx の MealNames）。 */
 .meal-names {
   min-width: 0;

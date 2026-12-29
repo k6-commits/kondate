@@ -260,6 +260,18 @@
   color: var(--ink-faint);
 }
 
+/* とても細い画面でも、料理名の言葉（「ナンプラー」など）が、途中で折れずに入るようにする。 */
+@media (max-width: 349px) {
+  .lands {
+    gap: 7px;
+  }
+
+  .land {
+    gap: 6px;
+    padding: 7px 5px;
+  }
+}
+
 .land-solo {
   flex: none;
   width: 54px;

@@ -3,13 +3,19 @@ import { Fragment } from 'react';
 import { nameParts } from '../nameParts';
 import { joined } from './Breaks';
 
+/**
+ * これ以上の長さの言葉（「（ダウソットカー）」「スパゲッティ」など）は、せまい所では1行に入らないことがある。そのまま折ると、行のはじめに
+ * 「）」や「ー」だけが落ちるので、中ではふつうの文の折り方をする箱に入れる（.name-long。入る所では、折れない）。
+ */
+const LONG = 6;
+
 export function NameText({ name }: { name: string }) {
   return (
     <span className="name-text">
       {nameParts(name).map((part, i) => (
         <Fragment key={i}>
           {i > 0 ? <wbr /> : null}
-          {joined(part)}
+          {part.length < LONG ? joined(part) : <span className="name-long">{joined(part)}</span>}
         </Fragment>
       ))}
     </span>
