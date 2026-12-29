@@ -1,5 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 import { KeyboardResize } from '@capacitor/keyboard';
+import pkg from './package.json' with { type: 'json' };
 
 // スマホアプリの土台（Capacitor）の設定。画面は dist/（npm run build）を、アプリの中に入れて使う（サーバーからは読まない）。
 const config: CapacitorConfig = {
@@ -10,6 +11,9 @@ const config: CapacitorConfig = {
   android: {
     // 画面で使う CSS（:has()・@container）がそろうのは 105 から（vite.config.ts の target と同じ）。
     minWebViewVersion: 105,
+    // キーボードの部品は、iPhone でだけ使う（下の Keyboard と src/main.ts）。Android のアプリには入れない：入れると、画面がまだ
+    // 開いていないときにも、キーボードの出入りを知らせようとして、画面の中で失敗する（Android で画面を縮めるのは、SystemBars）。
+    includePlugins: Object.keys(pkg.dependencies).filter((name) => name !== '@capacitor/keyboard'),
     // GitHub での確認（scripts/android-check.mjs）のときだけ、画面の中を外から見られるようにする。人に渡すアプリには付けない。
     ...(process.env.KIMETOKU_INSPECT === '1' ? { webContentsDebuggingEnabled: true } : {}),
   },
