@@ -42,6 +42,8 @@ export interface Plate {
   share: number;
   /** ごはん（炊いた物）の g。ごはんを別に盛らない日（めん・パン・まぜごはん）は null。 */
   rice: number | null;
+  /** ごはんの、計算した量 g（その人が直した分をかける前。つまみの「おすすめ」の位置）。 */
+  riceBase: number | null;
   /** 体に合わせて計算したか（体の情報がない人は、年齢の区分から）。 */
   personal: boolean;
   /** この人の夕食の栄養（ごはんも入れて）。 */
@@ -90,22 +92,24 @@ export function platingOf(
     const portion = portionOf(member);
     const food = timesNutrients(perAdult, portion);
     const personal = isPersonal(member);
-    let rice: number | null = null;
+    let base: number | null = null;
     if (bowl) {
       if (personal) {
         const body = member.body as Body;
         const usual = usualRice(body);
         const kcal = Math.min(dinnerKcal(body), body.goal === 'slim' ? room(member) : Infinity);
-        rice = round10(between((kcal - food.kcal) / riceEach.kcal, usual * RICE_LIMIT[0], usual * RICE_LIMIT[1]) * (body.rice ?? 1));
+        base = between((kcal - food.kcal) / riceEach.kcal, usual * RICE_LIMIT[0], usual * RICE_LIMIT[1]);
       } else {
-        rice = round10((own || USUAL_RICE) * portion);
+        base = (own || USUAL_RICE) * portion;
       }
     }
+    const rice = base === null ? null : round10(base * (personal ? ((member.body as Body).rice ?? 1) : 1));
     return {
       member,
       portion,
       share: total > 0 ? portion / total : 0,
       rice,
+      riceBase: base,
       personal,
       nutrients: rice ? addNutrients(food, timesNutrients(riceEach, rice)) : food,
     };

@@ -34,6 +34,10 @@ export interface TalkProps {
   cardHandlers: CardHandlers;
   /** 上の帯（今日の夕食）を押したとき：今週の献立の、その日を開く。 */
   onOpenDay: (date: ISODate) => void;
+  /** いまの時刻と、上の帯の家族の丸・盛りつけを押したとき。 */
+  hour: number;
+  onOpenPerson: (id: string) => void;
+  onOpenPlate: () => void;
   /** トークが見えているか（シートを閉じたときに下までスクロールする）。 */
   visible: boolean;
   /**
@@ -412,6 +416,9 @@ export function Talk(props: TalkProps) {
         onOpenDay={props.onOpenDay}
         onOpenShopping={props.cardHandlers.onOpenShopping}
         onCook={props.cardHandlers.onOpenRecipe}
+        hour={props.hour}
+        onPerson={props.onOpenPerson}
+        onPlate={props.onOpenPlate}
       />
       <div className="log" ref={logRef} role="log" aria-label="トーク">
         <div className="log-inner" ref={innerRef}>

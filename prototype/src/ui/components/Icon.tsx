@@ -24,7 +24,9 @@ export type IconName =
   | 'snow'
   | 'search'
   | 'share'
-  | 'swap';
+  | 'swap'
+  | 'eye'
+  | 'eyeOff';
 
 const PATHS: Record<IconName, ReactNode> = {
   week: (
@@ -102,6 +104,18 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   swap: <path d="M4.5 8.5H19M15.5 5 19 8.5 15.5 12M19.5 15.5H5M8.5 12 5 15.5 8.5 19" />,
+  eye: (
+    <>
+      <path d="M2.8 12C4.6 8.2 8 5.8 12 5.8s7.4 2.4 9.2 6.2c-1.8 3.8-5.2 6.2-9.2 6.2S4.6 15.8 2.8 12z" />
+      <circle cx="12" cy="12" r="2.9" />
+    </>
+  ),
+  eyeOff: (
+    <>
+      <path d="M9.3 6.2A9.6 9.6 0 0 1 12 5.8c4 0 7.4 2.4 9.2 6.2a11.4 11.4 0 0 1-2.4 3.4M6.2 7.7A11.3 11.3 0 0 0 2.8 12c1.8 3.8 5.2 6.2 9.2 6.2 1.6 0 3.1-.4 4.5-1.1" />
+      <path d="M10 10a2.9 2.9 0 0 0 4 4M4 4l16 16" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20, label }: { name: IconName; size?: number; label?: string }) {

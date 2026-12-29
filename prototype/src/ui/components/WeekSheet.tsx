@@ -23,7 +23,7 @@ import {
   weeklySummary,
 } from '../../engine';
 import { dishArt, mealArt } from '../art';
-import { REACTIONS, SERVINGS_NOTE, cls, dishNames, hasPartialServings, nobodyEats } from '../lib';
+import { REACTIONS, cls, dishNames, nobodyEats } from '../lib';
 import { worldText } from '../world';
 import { Art, ArtCluster } from './Art';
 import { Breaks } from './Breaks';
@@ -192,7 +192,6 @@ export function WeekSheet({
           <SummaryBody weekStart={lastWeek} state={state} catalog={catalog} />
         </section>
       ) : null}
-      {meals.length > 0 && hasPartialServings(state.household.members) ? <p className="hint">{SERVINGS_NOTE}</p> : null}
     </Sheet>
   );
 }

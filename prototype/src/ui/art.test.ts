@@ -3,8 +3,9 @@ import { readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { AppState, Dish, Protein } from '../engine';
 import { CUISINE_LABEL, MEALS_LABEL, PROTEIN_LABEL, createInitialState } from '../engine';
-import { ALL_DISHES, ALL_INGREDIENTS, DEMO_ONBOARDING, EXTRA_DISHES, defaultCatalog } from '../data';
+import { ALLERGENS, ALL_DISHES, ALL_INGREDIENTS, DEMO_ONBOARDING, EXTRA_DISHES, defaultCatalog } from '../data';
 import { CUISINE_ART, DISH_ART, MAX_DISH_ART, MEALS_ART, PROTEIN_ART, SAME_PICTURE, artNames, artUrl, dishArt, ingredientArt, mealArt } from './art';
+import { ALLERGEN_ART, GOAL_ART, QUICK_ART, SET_TABS, TIME_ART, allergenArt, quickArt } from './personal';
 
 const DIR = fileURLToPath(new URL('./art/', import.meta.url));
 const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
@@ -14,6 +15,15 @@ const FINISHED = new Set(['karaage', 'hamburg', 'gyoza', 'pork_cutlet', 'potato_
 
 /** 食材ではない絵（メニュー・見出し・案内）。 */
 const SCENES = ['hero', 'talk', 'dinner', 'calendar', 'basket', 'cups', 'purse', 'timer', 'notebook', 'bento', 'toast', 'eatout', 'pot', 'fridge', 'bell'];
+
+/** 体に合わせる画面（DESIGN.md 3-22）で使う絵：目的・設定の札・食べた物・アレルギーの品目・太陽と月。 */
+const PERSONAL = [
+  ...Object.values(GOAL_ART),
+  ...SET_TABS.map((t) => t.art),
+  ...[...defaultCatalog.quick.keys()].map(quickArt),
+  ...ALLERGENS.map((a) => allergenArt(a.id)),
+  ...Object.values(TIME_ART),
+];
 
 const custom = (name: string): Dish => ({ ...ALL_DISHES[0], id: 'custom_1', name, ingredients: [], custom: true });
 
@@ -108,6 +118,22 @@ describe('設定の札の絵', () => {
   });
 });
 
+describe('体に合わせる画面の絵', () => {
+  it('目的・設定の札・よくある食べ物・アレルギーの29品目の、どれにも絵がある', () => {
+    expect(PERSONAL.filter((name) => !artUrl(name))).toEqual([]);
+  });
+
+  it('アレルギーの品目には、1つずつ違う絵', () => {
+    expect(new Set(ALLERGENS.map((a) => allergenArt(a.id))).size).toBe(ALLERGENS.length);
+  });
+
+  it('違う名前の絵を使う決まりは、ある食べ物・ある品目だけに書く', () => {
+    expect(Object.keys(QUICK_ART).filter((id) => !defaultCatalog.quick.has(id) || artUrl(id))).toEqual([]);
+    const allergens = new Set<string>(ALLERGENS.map((a) => a.id));
+    expect(Object.keys(ALLERGEN_ART).filter((id) => !allergens.has(id) || artUrl(id))).toEqual([]);
+  });
+});
+
 describe('絵のファイル', () => {
   it('使わない絵は置かない（先に入れるファイルを増やさない）', () => {
     const used = new Set([
@@ -116,6 +142,7 @@ describe('絵のファイル', () => {
       ...Object.values(CUISINE_ART),
       ...Object.values(PROTEIN_ART),
       ...SCENES,
+      ...PERSONAL,
     ]);
     expect(artNames().filter((n) => !used.has(n))).toEqual([]);
     expect(artNames()).toHaveLength(files.length);

@@ -12,7 +12,7 @@ import type {
   PlannedMeal,
   Weekday,
 } from '../engine';
-import { COUNTRIES, COUNTRY_LABEL, WEEKDAY_JA, defaultOsusumeWish, findDish, formatJa, osusumeKeptDates, osusumeWeeks, useUpChoices, weekdayOf } from '../engine';
+import { COUNTRIES, COUNTRY_LABEL, WEEKDAY_JA, defaultOsusumeWish, findDish, formatJa, osusumeKeptDates, osusumeWeeks, portionOf, useUpChoices, weekdayOf } from '../engine';
 import type { AiMiss } from './ai';
 import { isRecord } from './drafts';
 import { mealMinutes, plainYen } from './lib';
@@ -72,7 +72,8 @@ export const sameWish = (a: OsusumeWish, b: OsusumeWish): boolean => wishKey(a) 
 const wishKey = (w: OsusumeWish) => JSON.stringify([w.weekStart, w.weekdays, w.budget, w.minutes, w.countries, w.useUp, w.keepMine]);
 
 /** 家族と設定のしるし。案を作ったあとに変わったら、案を作り直してもらう。 */
-export const homeKey = (state: AppState): string => JSON.stringify(state.household);
+export const homeKey = (state: AppState): string =>
+  JSON.stringify({ ...state.household, members: state.household.members.map((m) => (m.body ? { ...m, body: [portionOf(m), m.body.goal] } : m)) });
 
 /** 作る時間の言い方。 */
 export function minutesText(minutes: number | null): string {

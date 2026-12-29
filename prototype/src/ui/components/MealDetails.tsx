@@ -13,7 +13,6 @@ import {
   hasRecipe,
   mealMinutes,
   nobodyEats,
-  servingsLabel,
 } from '../lib';
 import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
@@ -116,7 +115,8 @@ export function MealDetails({
           )}
           <p className="meal-meta">
             {minutes > 0 ? <span className="num">{minutes}分</span> : null}
-            <span className="num">{servingsLabel(meal.servings, eatersOf(state, meal).length)}</span>
+            {/* 1人ずつの量は、盛りつけの絵で見せる（大人換算の数は、画面には出さない）。 */}
+            <span className="num">{eatersOf(state, meal).length}人分</span>
             {absent.length > 0 ? <span>{absent.join('・')}はいません</span> : null}
           </p>
         </div>

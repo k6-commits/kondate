@@ -17,6 +17,7 @@ import type {
   FridgeDish,
   Household,
   ISODate,
+  Member,
   OnboardingInput,
   PlannedMeal,
   WorldSettings,
@@ -32,6 +33,8 @@ import {
   formatJa,
   handleUserText,
   isExtraDinner,
+  isPersonal,
+  portionOf,
   weekStartOf,
   weekdayOf,
 } from '../engine';
@@ -81,6 +84,8 @@ import type { NoticePrefs } from './notices';
 import { NOTICE_DENIED_TOAST, useNotices } from './useNotices';
 import { useFridge } from './useFridge';
 import { useOsusume } from './useOsusume';
+import { eatsWithUs, japanHour, marksOf } from './personal';
+import type { SetTab } from './personal';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
 import { joined } from './components/Breaks';
@@ -96,6 +101,9 @@ import { Onboarding } from './components/Onboarding';
 import { FridgeSheet } from './components/FridgeSheet';
 import { OsusumeSheet } from './components/OsusumeSheet';
 import { PassportSheet } from './components/PassportSheet';
+import { PersonSetSheet } from './components/PersonSetSheet';
+import { PersonSheet } from './components/PersonSheet';
+import { PlateSheet } from './components/PlateSheet';
 import { ShoppingSheet } from './components/ShoppingSheet';
 import { Talk } from './components/Talk';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -116,6 +124,9 @@ export type Route =
   | 'fridge-dishes'
   | 'world'
   | 'passport'
+  | 'person'
+  | 'person-set'
+  | 'plate'
   | 'cook'
   | 'start';
 export const ROUTES: readonly Route[] = [
@@ -130,6 +141,9 @@ export const ROUTES: readonly Route[] = [
   'fridge-dishes',
   'world',
   'passport',
+  'person',
+  'person-set',
+  'plate',
   'cook',
   'start',
 ];
@@ -201,9 +215,14 @@ const FRIDGE_STEPS = { fridge: 'foods', 'fridge-dishes': 'dishes' } as const sat
 type FridgeRoute = keyof typeof FRIDGE_STEPS;
 const isFridge = (r: Route): r is FridgeRoute => r in FRIDGE_STEPS;
 
-/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（今週のおすすめ・いまある物で作る・世界の料理・料理パスポート・料理モード）。 */
-type OverRoute = OsusumeRoute | FridgeRoute | 'world' | 'passport' | 'cook';
-const isOver = (r: Route): r is OverRoute => isOsusume(r) || isFridge(r) || r === 'world' || r === 'passport' || r === 'cook';
+/** 家族1人ずつに合わせる画面（本人の画面・その設定・盛りつけ）。 */
+const PERSON_ROUTES = ['person', 'person-set', 'plate'] as const satisfies readonly Route[];
+type PersonRoute = (typeof PERSON_ROUTES)[number];
+const isPerson = (r: Route): r is PersonRoute => (PERSON_ROUTES as readonly Route[]).includes(r);
+
+/** ほかの画面から開いて、［戻る］で元の画面に戻る画面（今週のおすすめ・いまある物で作る・世界の料理・料理パスポート・本人の画面・料理モード）。 */
+type OverRoute = OsusumeRoute | FridgeRoute | PersonRoute | 'world' | 'passport' | 'cook';
+const isOver = (r: Route): r is OverRoute => isOsusume(r) || isFridge(r) || isPerson(r) || r === 'world' || r === 'passport' || r === 'cook';
 /** ［戻る］の行き先が決まっている画面（開いた道すじによらない）。 */
 const PARENT: Partial<Record<Route, OsusumeRoute | FridgeRoute>> = {
   'osusume-cards': 'osusume',
@@ -362,10 +381,35 @@ function hasDaysToPlan(s: AppState, weekStart: ISODate): boolean {
   return false;
 }
 
+/**
+ * 今週（と、もうある来週）の献立を、今の家族に合わせて作り直す。keepSafe：出せる料理は残し、人数と買い物だけを直す。
+ * 設定からの作り直しは、家族の書き込みではないので、エンジンが足す「献立を作り直す」の発言は残さない（送った人も付けない）。
+ */
+function replan(state: AppState, catalog: Catalog, chat: AppState['chat'], keepSafe: boolean): { state: AppState; regenerated: boolean } {
+  let s = state;
+  let regenerated = false;
+  const thisWeek = weekStartOf(s.today);
+  const nextWeek = addDays(thisWeek, 7);
+  const weeks = [thisWeek, ...(s.meals.some((m) => weekStartOf(m.date) === nextWeek) ? [nextWeek] : [])];
+  for (const w of weeks) {
+    if (!hasDaysToPlan(s, w)) continue;
+    s = applyAction(s, catalog, { type: 'regenerate_week', weekStart: w, ...(keepSafe ? { keepSafe: true } : {}) }).state;
+    regenerated = true;
+  }
+  if (!regenerated) s = { ...s, shopping: buildShoppingLists(s, catalog) };
+  const before = new Set(chat.map((m) => m.id));
+  return { state: { ...s, chat: s.chat.filter((m) => m.from !== 'user' || before.has(m.id)) }, regenerated };
+}
+
+/** 5分ごとに丸めた時刻（1分ごとに描き直さないように）。 */
+const fiveMinutes = (hour: number): number => Math.floor(hour * 12) / 12;
+
 export interface AppProps {
   catalog?: Catalog;
   /** 日本時間の今日（テストで差し替える）。 */
   todayFn?: () => ISODate;
+  /** 日本時間の、いまの時刻（0〜24。テストで差し替える）。 */
+  hourFn?: () => number;
   ai?: AiReader;
   /**
    * アプリの版（既定はこのビルドの版 APP_TARGET。テストで差し替える）。本番の版（'pwa' と 'native'）だけ、はじめの画面と、
@@ -411,7 +455,7 @@ function safeCheck(check: () => boolean): boolean {
   }
 }
 
-function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiProp, target = APP_TARGET }: AppProps) {
+function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = japanHour, ai: aiProp, target = APP_TARGET }: AppProps) {
   const pwa = target === 'pwa';
   const live = isLive(target);
   const aiRef = useRef<AiReader | null>(null);
@@ -483,6 +527,13 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     // 前の日の続きは開かない（タイマーが動いていれば、その分だけ残す）。
     return saved && saved.date !== null && saved.date < initial.state.today && saved.timers.length === 0 ? null : saved;
   });
+  /** 本人の画面で見ている人と、設定で開いている札。 */
+  const [personId, setPersonId] = useState<string | null>(null);
+  const [setTab, setSetTab] = useState<SetTab>('goal');
+  /** いまの時刻（5分ごと。食べた分の数え方と、食べる時間の点に使う）。 */
+  const [hour, setHour] = useState(() => fiveMinutes(hourFn()));
+  const hourRef = useRef(hourFn);
+  hourRef.current = hourFn;
   /** 料理モードの下にある画面（［戻る］で、そのまま続きが見えるように、開いたままにしておく）。 */
   const [under, setUnder] = useState<Route>('talk');
   /** ［戻る］で戻る画面（世界の料理・料理パスポート・料理モードを開く前の画面を、開いた順に）。 */
@@ -617,6 +668,18 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     writeUiPrefs(uiPrefsNow());
   }, [state.chat, senders, senderPref, aiMode, aboutSeen, clock, noticePrefs, welcome]);
 
+  /**
+   * 本人の画面に出す人：選んだ人。いなければ、体を入れてある人、だれでも（いっしょに食べない1歳未満は除く）の順。
+   * きょうの輪の画面は、体を入れてある人だけ。はじめての人の設定から［戻る］で戻ったら、その前に見ていた人を出す。
+   */
+  const eaters = state.household.members.filter(eatsWithUs);
+  const chosen = eaters.find((m) => m.id === personId);
+  const seenPerson = useRef<string | null>(null);
+  const onRing = (route === 'cook' ? under : route) === 'person';
+  const person =
+    (onRing && chosen && !isPersonal(chosen) ? eaters.find((m) => m.id === seenPerson.current && isPersonal(m)) : chosen) ?? eaters.find(isPersonal) ?? chosen ?? eaters[0];
+  if (onRing && person && isPersonal(person)) seenPerson.current = person.id;
+
   /** 「今週のおすすめ」：選んだ希望と、作った3つの案（決めるまで、ほかの画面へ移っても残る）。 */
   const osusume = useOsusume({
     state,
@@ -643,17 +706,20 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
           ? 'osusume-cards'
           : 'osusume'
         : null;
+  // 本人の画面も同じ：体をまだ入れていない人なら、その設定にする（家族を外したあとなどで、出す人がいなければ、トークにする）。
+  const personBack: Route | null = (route === 'person' || route === 'person-set') && !person ? 'talk' : route === 'person' && person && !isPersonal(person) ? 'person-set' : null;
+  const backTo = osusumeBack ?? personBack;
   useEffect(() => {
-    if (!osusumeBack) return;
-    const at = trail.current.indexOf(osusumeBack);
+    if (!backTo) return;
+    const at = trail.current.indexOf(backTo);
     if (at >= 0) trail.current = trail.current.slice(0, at);
-    setRoute(osusumeBack);
+    setRoute(backTo);
     try {
-      window.history.replaceState(window.history.state, '', `#${osusumeBack}`);
+      window.history.replaceState(window.history.state, '', `#${backTo}`);
     } catch {
       // ハッシュを変えられなくても、画面は切り替える。
     }
-  }, [osusumeBack]);
+  }, [backTo]);
   // 電波のない所でアプリを開いたあとでも、おすすめを開いたときに AI が使えるようになっていれば使う。
   useEffect(() => {
     if (route === 'osusume' && aiMode !== 'off') ai.recheck();
@@ -777,6 +843,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     const run = () => {
       adoptRef.current();
       catchUpRef.current();
+      setHour(fiveMinutes(hourRef.current()));
     };
     const onVisibility = () => {
       if (document.visibilityState !== 'hidden') run();
@@ -809,7 +876,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
       if (isSheet(r) && (!isSheet(routeRef.current) || from?.closest('.menu'))) sheetReturn.current = from;
       // 本番の版：初回設定（#start）から出るとき（始めた・やめた）は、履歴を足さずに置き換える。Android の「戻る」で、
       // 終えた初回設定の空の画面に戻らないように。
-      const leaveStart = live && routeRef.current === 'start' && r !== 'start';
+      // 本人の設定を終えたときも同じ（「戻る」で、終えた設定に戻らないように）。
+      const leaveStart = (live && routeRef.current === 'start' && r !== 'start') || (routeRef.current === 'person-set' && r === 'person');
       setRoute(r);
       setAboutOpen(false);
       try {
@@ -836,10 +904,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     }
     navigate(r, true);
   };
-  /** ［戻る］。戻る先がなければ（この画面の名前で開いたとき）、料理モードはトークへ、ほかは今週の献立へ。 */
+  /** ［戻る］。戻る先がなければ（この画面の名前で開いたとき）、料理モードと本人の画面はトークへ、ほかは今週の献立へ。 */
   const goBack = () => {
     const parent = PARENT[routeRef.current];
-    const to = parent ?? trail.current[trail.current.length - 1] ?? (routeRef.current === 'cook' ? 'talk' : 'week');
+    const to = parent ?? trail.current[trail.current.length - 1] ?? (routeRef.current === 'cook' || isPerson(routeRef.current) ? 'talk' : 'week');
     const at = parent ? trail.current.lastIndexOf(parent) : trail.current.length - 1;
     if (at >= 0) trail.current = trail.current.slice(0, at);
     navigate(to, true);
@@ -853,6 +921,25 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     setAboutSeen(true);
   };
 
+  /** 家族の丸を押したとき：その人の画面を開く（まだ体を入れていなければ、設定から始める）。 */
+  const openPerson = (id: string) => {
+    const m = stateRef.current.household.members.find((x) => x.id === id);
+    if (!m || !eatsWithUs(m)) return;
+    setPersonId(id);
+    if (isPersonal(m)) {
+      if (routeRef.current !== 'person') openOver('person');
+      return;
+    }
+    setSetTab(m.ageBand === 'adult' ? 'goal' : 'body');
+    openOver('person-set');
+  };
+  /** 設定で［決める］を押したとき：その人の画面へ（はじめて入れた人は、設定の代わりに開く）。 */
+  const savePerson = (next: Member, note = '') => {
+    setPersonId(next.id);
+    changeMember(next, 'settings', note);
+    if (trail.current[trail.current.length - 1] === 'person') trail.current = trail.current.slice(0, -1);
+    navigate('person', true);
+  };
   /** 料理モードを開いているか（アプリの上に重なる）。base は、その下（ふだんは今）の画面。 */
   const cooking = route === 'cook' && !welcome;
   const base: Route = route === 'cook' ? (under === 'start' ? 'talk' : under) : route;
@@ -1110,19 +1197,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
             isExtraDinner(prev.household.settings, m),
         ),
       };
-      const thisWeek = weekStartOf(s.today);
-      const nextWeek = addDays(thisWeek, 7);
-      const weeks = [thisWeek, ...(s.meals.some((m) => weekStartOf(m.date) === nextWeek) ? [nextWeek] : [])];
-      for (const w of weeks) {
-        if (!hasDaysToPlan(s, w)) continue;
-        // 家族の変更（keepSafe）は、今の家族で出せなくなった日だけを作り直す。設定の変更は週を作り直す。
-        s = applyAction(s, catalog, { type: 'regenerate_week', weekStart: w, ...(change.keepSafe ? { keepSafe: true } : {}) }).state;
-        regenerated = true;
-      }
-      if (!regenerated) s = { ...s, shopping: buildShoppingLists(s, catalog) };
-      // 設定からの作り直しは、家族の書き込みではない。エンジンが足す「献立を作り直す」の発言は残さない（送った人も付けない）。
-      const before = new Set(prev.chat.map((m) => m.id));
-      s = { ...s, chat: s.chat.filter((m) => m.from !== 'user' || before.has(m.id)) };
+      // 家族の変更（keepSafe）は、今の家族で出せなくなった日だけを作り直す。設定の変更は週を作り直す。
+      const r = replan(s, catalog, prev.chat, !!change.keepSafe);
+      s = r.state;
+      regenerated = r.regenerated;
     }
     // 食事（お弁当・朝ごはん・お昼）の変更：夕食の献立は作り直さず、買い物リストだけを作り直す（チェックは引き継ぐ）。
     const reshopped = !change.regenerate && !!change.reshop;
@@ -1139,6 +1217,36 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
     } else {
       showToast(`${change.toast}献立も作り直しました。${keptText(prev, s)}`);
     }
+  };
+
+  /**
+   * 1人分の、目的・体・アレルギー・食べた物を変える。目的が変わったら献立を作り直し、アレルギーが変わったら出せない日だけを
+   * 替え、食べる量が変わったら人数と買い物だけを直す。how が 'quiet'（食べた物・体重の記録など）なら、知らせを出さない。
+   * note は、知らせのはじめに足すひとこと。
+   */
+  const changeMember = (next: Member, how: 'settings' | 'quiet', note = '') => {
+    const prev = stateRef.current;
+    const old = prev.household.members.find((m) => m.id === next.id);
+    if (!old) return;
+    const goal = (old.body?.goal ?? 'keep') !== (next.body?.goal ?? 'keep');
+    const safety = JSON.stringify(old.exclusions) !== JSON.stringify(next.exclusions);
+    let s: AppState = { ...prev, household: { ...prev.household, members: prev.household.members.map((m) => (m.id === next.id ? next : m)) } };
+    let replanned = false;
+    if (goal || safety || portionOf(old) !== portionOf(next)) {
+      const r = replan(s, catalog, prev.chat, !goal);
+      s = r.state;
+      replanned = r.regenerated;
+    }
+    const { redone, raku } = redoneDays(prev, s);
+    const changed = replanned && (redone.length > 0 || raku.length > 0 || droppedMeals(prev, s).length > 0);
+    // 料理が変わらなければ、トークには何も足さない（人数と買い物だけを、だまって直す）。
+    if (!changed) s = { ...s, chat: prev.chat };
+    commit(s);
+    if (how === 'quiet') return;
+    const fitted = `${note}${next.nickname}に合わせ`;
+    if (!changed) showToast(`${fitted}ました。`);
+    else if (goal) showToast(`${fitted}て、献立も作り直しました。${keptText(prev, s)}`);
+    else showToast(`${fitted}ました。${familyRedoText(redone, raku, droppedMealsText(s, catalog, droppedMeals(prev, s)))}`);
   };
 
   /** mode：日付の進め方。本物の日付（calendar）で始めるときは、today を日本時間の今日にする。 */
@@ -1457,6 +1565,9 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                     onAction={(a) => runAction(a)}
                     cardHandlers={cardHandlers}
                     onOpenDay={(date) => openWeek(weekStartOf(date), date)}
+                    hour={hour}
+                    onOpenPerson={openPerson}
+                    onOpenPlate={() => openOver('plate')}
                     visible={!sheetOpen}
                     showTimes={clock !== 'calendar'}
                     examples={!live}
@@ -1529,6 +1640,40 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       onBack={goBack}
                     />
                   ) : null}
+                  {base === 'person' && person && isPersonal(person) ? (
+                    <PersonSheet
+                      key={person.id}
+                      state={state}
+                      catalog={catalog}
+                      member={person}
+                      hour={hour}
+                      onPick={openPerson}
+                      onSet={(tab) => {
+                        setPersonId(person.id);
+                        setSetTab(tab ?? (person.body.age >= 18 ? 'goal' : 'body'));
+                        openOver('person-set');
+                      }}
+                      onPlate={() => openOver('plate')}
+                      onBody={(body) => changeMember({ ...person, body }, 'quiet')}
+                      onBack={goBack}
+                    />
+                  ) : null}
+                  {base === 'person-set' && person ? (
+                    <PersonSetSheet
+                      key={person.id}
+                      state={state}
+                      catalog={catalog}
+                      member={person}
+                      mark={marksOf(state.household.members).get(person.id)!}
+                      live={live}
+                      tab={setTab}
+                      onTab={setSetTab}
+                      onDone={savePerson}
+                      onToast={showToast}
+                      onBack={goBack}
+                    />
+                  ) : null}
+                  {base === 'plate' ? <PlateSheet state={state} catalog={catalog} onBack={goBack} /> : null}
                   {base === 'shopping' ? (
                     <ShoppingSheet
                       state={state}
@@ -1561,6 +1706,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, ai: aiPro
                       onReset={resetAll}
                       onStartOver={() => navigate('start')}
                       onOpenWorld={() => openOver('world')}
+                      hour={hour}
+                      onOpenPerson={openPerson}
                       onBack={() => navigate('talk')}
                       onToast={showToast}
                     />

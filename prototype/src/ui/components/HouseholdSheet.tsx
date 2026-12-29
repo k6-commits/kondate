@@ -14,6 +14,7 @@ import {
   cookTimeOf,
   cuisinesOf,
   findDish,
+  fitBody,
   formatTrialReport,
   householdNotices,
   lunchStyleOf,
@@ -32,15 +33,17 @@ import type { AiMode, AiStatus } from '../ai';
 import { OSUSUME_AI_PRIVACY_TEXT, PWA_AI_PRIVACY_TEXT, PWA_AI_SERVER_TEXT, READ_AI_PRIVACY_TEXT, RULES_ONLY_TEXT, aiModesFor } from '../ai';
 import { dishArt } from '../art';
 import { isRecord, isText, keptDraft, useDraftText, useKeepDraft } from '../drafts';
-import { SERVINGS_NOTE, SIDE_POLICY, budgetText, cls, hasPartialServings, isLive, nextMemberId, normalizeForSearch, planToast } from '../lib';
+import { SIDE_POLICY, budgetText, cls, isLive, nextMemberId, normalizeForSearch, planToast } from '../lib';
 import { parseImportedState } from '../storage';
 import type { ClockMode } from '../storage';
 import type { NoticeTools } from '../useNotices';
+import { marksOf, peopleOf } from '../personal';
 import { worldText } from '../world';
 import { Art, ArtCluster } from './Art';
 import type { MemberDraft } from './Forms';
-import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, exclusionLine, isMemberDraft, memberLine } from './Forms';
+import { MemberEditor, PlanPicker, RadioSeg, Segmented, WeekdayPicker, emptyMemberDraft, isMemberDraft } from './Forms';
 import { Icon } from './Icon';
+import { MemberRow } from './MemberRow';
 import { NameText } from './NameText';
 import { NoticeSettings } from './Notices';
 import type { MealsValue } from './SettingsFields';
@@ -225,6 +228,8 @@ export function HouseholdSheet({
   onReset,
   onStartOver,
   onOpenWorld,
+  hour = 0,
+  onOpenPerson,
   onBack,
   onToast,
 }: {
@@ -252,10 +257,16 @@ export function HouseholdSheet({
   onStartOver: () => void;
   /** 世界の料理（国をえらぶ画面）を開く。 */
   onOpenWorld: () => void;
+  /** いまの時刻（家族の丸の、今日の輪に使う）。 */
+  hour?: number;
+  /** 家族の丸を押したとき：その人の画面を開く。 */
+  onOpenPerson?: (id: string) => void;
   onBack: () => void;
   onToast: (text: string) => void;
 }) {
   const h = state.household;
+  const marks = marksOf(h.members);
+  const people = useMemo(() => peopleOf(state, catalog, hour), [state, catalog, hour]);
   const settings = h.settings;
   const live = isLive(target);
   // 直しかけの家族。前の版から受け取ったときは、その人がまだ家族にいるときだけ使う（いないと、直す欄が出ないまま閉じられない）。
@@ -326,15 +337,18 @@ export function HouseholdSheet({
       setEditError('同じニックネームの家族がいます。別の名前にしてください。');
       return;
     }
+    const before = editing.id ? h.members.find((m) => m.id === editing.id) : undefined;
+    // 目的と体は、この欄では変えない。年齢帯を変えたら、その年齢帯に合わせて直す。
+    const body = before?.body && fitBody(before.body, editing.draft.ageBand);
     const member: Member = {
       id: editing.id ?? nextMemberId(h.members),
       nickname,
       ageBand: editing.draft.ageBand,
       ...(editing.draft.role ? { role: editing.draft.role } : {}),
       exclusions: editing.draft.exclusions,
+      ...(body ? { body } : {}),
     };
     const members = editing.id ? h.members.map((m) => (m.id === editing.id ? member : m)) : [...h.members, member];
-    const before = editing.id ? h.members.find((m) => m.id === editing.id) : undefined;
     setEditing(null);
     setEditError(null);
     if (!before) {
@@ -390,10 +404,27 @@ export function HouseholdSheet({
               </li>
             ) : (
               <li key={m.id} className="member-card">
-                <div className="member-main">
-                  <span className="member-name">{m.nickname}</span>
-                  <span className="member-sub">{memberLine(m)}</span>
-                  <span className="member-ex">{exclusionLine(m, catalog)}</span>
+                <div className="member-row">
+                  <MemberRow member={m} mark={marks.get(m.id)!} person={people.find((p) => p.member.id === m.id)} catalog={catalog} onOpen={onOpenPerson && !editing ? () => onOpenPerson(m.id) : undefined} />
+                  {confirmDelete === m.id ? null : (
+                    <>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="直す"
+                        disabled={!!editing}
+                        onClick={() => {
+                          setEditing({ id: m.id, draft: toDraft(m) });
+                          setEditError(null);
+                        }}
+                      >
+                        <Icon name="edit" size={18} />
+                      </button>
+                      <button type="button" className="icon-btn" aria-label="外す" disabled={h.members.length <= 1 || !!editing} onClick={() => setConfirmDelete(m.id)}>
+                        <Icon name="trash" size={18} />
+                      </button>
+                    </>
+                  )}
                 </div>
                 {confirmDelete === m.id ? (
                   <div className="confirm" role="group" aria-label={`${m.nickname}を外すかの確認`}>
@@ -407,31 +438,7 @@ export function HouseholdSheet({
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      disabled={!!editing}
-                      onClick={() => {
-                        setEditing({ id: m.id, draft: toDraft(m) });
-                        setEditError(null);
-                      }}
-                    >
-                      <Icon name="edit" size={16} />
-                      直す
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      disabled={h.members.length <= 1 || !!editing}
-                      onClick={() => setConfirmDelete(m.id)}
-                    >
-                      <Icon name="trash" size={16} />
-                      外す
-                    </button>
-                  </div>
-                )}
+                ) : null}
               </li>
             ),
           )}
@@ -461,7 +468,6 @@ export function HouseholdSheet({
             家族を加える
           </button>
         ) : null}
-        {hasPartialServings(h.members) ? <p className="field-note">{SERVINGS_NOTE}</p> : null}
       </section>
 
       <section className="block" aria-labelledby="meals-title">

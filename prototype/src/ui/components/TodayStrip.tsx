@@ -1,13 +1,14 @@
-// トークの上に留めておく帯：今日の夕食（なければ、次の夕食）と、買い物の日なら今日の買い物。
+// トークの上に留めておく帯：今日の夕食（なければ、次の夕食）、家族1人ずつの輪とごはんの量、買い物の日なら今日の買い物。
 // 押すと、今週の献立のその日・買い物リストが開く。右の［作り方］は、その日の料理モードを開く。中身は、いつも今の献立から描く。
 import type { AppState, Catalog, ISODate, PlannedMeal } from '../../engine';
-import { addDays, findDish, formatJa } from '../../engine';
+import { addDays, findDish, formatJa, hasPersonal } from '../../engine';
 import { mealArt } from '../art';
 import { NO_DINNER_TEXT, cls, hasRecipe, leftCount, mealMinutes, nobodyEats, stripMeal } from '../lib';
 import { Art, ArtCluster } from './Art';
 import { Icon } from './Icon';
 import { RakuBadge, StatusBadge, statusBadgeShown } from './MealDetails';
 import { NameText } from './NameText';
+import { PeopleRow } from './PeopleRow';
 
 /** 帯の見出し：「今日の夕食」「明日の夕食」、それより先は「次の夕食 12/21(月)」。 */
 export function stripLabel(today: ISODate, date: ISODate): string {
@@ -18,25 +19,33 @@ export function stripLabel(today: ISODate, date: ISODate): string {
 export function TodayStrip({
   state,
   catalog,
+  hour,
   onOpenDay,
   onOpenShopping,
   onCook,
+  onPerson,
+  onPlate,
 }: {
   state: AppState;
   catalog: Catalog;
+  /** いまの日本の時刻（0〜24。家族の輪に使う）。 */
+  hour: number;
   onOpenDay: (date: ISODate) => void;
   onOpenShopping: (date: ISODate) => void;
   onCook: (date: ISODate) => void;
+  onPerson: (id: string) => void;
+  onPlate: () => void;
 }) {
   const meal = stripMeal(state);
   const list = state.shopping.find((l) => l.date === state.today);
   const left = list ? leftCount(state, list) : 0;
-  if (!meal && left === 0) return null;
+  if (!meal && left === 0 && !hasPersonal(state.household)) return null;
   return (
     <div className="today-strip">
       {meal ? (
         <MealStrip state={state} catalog={catalog} meal={meal} onOpen={() => onOpenDay(meal.date)} onCook={() => onCook(meal.date)} />
       ) : null}
+      <PeopleRow state={state} catalog={catalog} meal={meal} hour={hour} onPerson={onPerson} onPlate={onPlate} />
       {left > 0 ? (
         <button type="button" className="strip-row strip-shop" onClick={() => onOpenShopping(state.today)}>
           <Art name="basket" size={28} />

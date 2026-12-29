@@ -212,23 +212,6 @@ export function leftCount(state: AppState, list: ShoppingList): number {
   return unchecked.filter((i) => i.forDates.some((d) => d >= state.today && !nobodyEatsOn(state, d))).length;
 }
 
-/**
- * 量の表示。食べる人数を主にし、子どもがいて大人換算と違うときだけ換算を添える。
- * 例：'4人分（大人換算3.2）'、大人だけなら '2人分'。
- */
-export function servingsLabel(servings: number, eaters: number): string {
-  const n = Number.isInteger(servings) ? String(servings) : servings.toFixed(1);
-  return Math.abs(servings - eaters) < 0.05 ? `${eaters}人分` : `${eaters}人分（大人換算${n}）`;
-}
-
-/** 大人換算の説明（小学生・幼児がいる家族にだけ出す）。 */
-export const SERVINGS_NOTE = '量は、大人・中高生を1人分、小学生を0.7人分、幼児を0.5人分として計算しています（大人換算）。';
-
-/** 大人換算が人数と違う家族か（小学生・幼児がいる）。体に合わせた人は、絵で大きさを見せるので数えない。 */
-export function hasPartialServings(members: Member[]): boolean {
-  return members.some((m) => !m.body && SERVING_WEIGHT[m.ageBand] > 0 && SERVING_WEIGHT[m.ageBand] < 1);
-}
-
 export function absentNames(state: AppState, meal: PlannedMeal): string[] {
   return meal.absentMemberIds.map((id) => state.household.members.find((m) => m.id === id)?.nickname ?? id);
 }

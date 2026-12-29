@@ -2,7 +2,7 @@
 // 主菜・副菜・汁物は上の札で行き来でき、進んだ所は料理ごとに覚えている。タイマーは、画面を移っても動き続ける（App が持つ）。
 import { Fragment, useEffect, useRef } from 'react';
 import type { AppState, Catalog, CookingRecipe, CookingStep, ISODate, PlannedMeal, RecipeAmount } from '../../engine';
-import { dishWarnings, findDish, formatJa, swapSentences } from '../../engine';
+import { dishWarnings, findDish, formatJa, platingOn, swapSentences } from '../../engine';
 import { unlock } from '../alarm';
 import { dishArt, ingredientArt } from '../art';
 import type { CookSession, CookTimer } from '../cook';
@@ -21,7 +21,7 @@ import {
   startTimer,
   stopTimer,
 } from '../cook';
-import { SERVINGS_NOTE, cls, eatersOf, hasPartialServings, servingsLabel } from '../lib';
+import { cls, eatersOf } from '../lib';
 import { phrases } from '../phrases';
 import { useNow, useWakeLock } from '../useCook';
 import type { TimerNotice } from '../useNotices';
@@ -30,6 +30,7 @@ import { Art, ArtCluster } from './Art';
 import { joined } from './Breaks';
 import { CookTimers } from './CookTimers';
 import { Icon } from './Icon';
+import { PlateView } from './PlateSheet';
 import { Warnings } from './MealDetails';
 import { NameText } from './NameText';
 
@@ -395,7 +396,7 @@ function ReadyPage({
         <div>
           <p className="cook-ready-title">材料をそろえましょう</p>
           <p className="cook-ready-meta num">
-            {servingsLabel(recipe.servings, eaters)}・{recipe.minutes}分くらい
+            {eaters}人分・{recipe.minutes}分くらい
           </p>
         </div>
       </div>
@@ -404,7 +405,6 @@ function ReadyPage({
       <Amounts title="材料" items={foods} />
       <Amounts title="調味料など" items={basics} />
       {recipe.steps.length === 0 ? <p className="hint">この料理の手順は、まだありません。家の作り方で作ってください。</p> : null}
-      {hasPartialServings(members) ? <p className="hint">{SERVINGS_NOTE}</p> : null}
       {awake && recipe.steps.length > 0 ? <p className="hint">料理モードのあいだは、画面が自動で消えないようにしています。</p> : null}
     </div>
   );
@@ -451,6 +451,16 @@ function DonePage({
   rest: number;
   canRecord: boolean;
 }) {
+  // 最後の1品ができたら、分け方とごはんの量を、絵で見せる（その日の夕食だけ。先の日は、［作った］を押せないわけを書く）。
+  const plating = rest === 0 && meal?.date === state.today ? platingOn(state, catalog, meal) : null;
+  if (meal && plating) {
+    return (
+      <div className="cook-main cook-main--done">
+        <p className="cook-text">できあがり</p>
+        <PlateView state={state} catalog={catalog} meal={meal} plating={plating} />
+      </div>
+    );
+  }
   return (
     <div className="cook-main cook-main--done">
       <ArtCluster names={artOf(state, catalog, recipe)} size={150} className="cook-art" />

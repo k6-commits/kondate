@@ -7,7 +7,7 @@ import { advanceDay, applyAction, createInitialState, handleUserText, renderCard
 import { DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { App } from './App';
 import { STORAGE_KEY } from './storage';
-import { NO_DINNER_TEXT, SERVINGS_NOTE, eatersOf, leftCount, nobodyEats, nobodyEatsOn, servingsLabel } from './lib';
+import { NO_DINNER_TEXT, eatersOf, leftCount, nobodyEats, nobodyEatsOn } from './lib';
 import type { MemberDraft } from './components/Forms';
 import { customDishSafety, emptyMemberDraft, exclusionLine, pickAgeBand, withAgeBand } from './components/Forms';
 import { memberChangeAffectsMeals } from './components/HouseholdSheet';
@@ -535,14 +535,7 @@ describe('PRD-9：家族と設定に、うちの定番を出す', () => {
   });
 });
 
-describe('PRD-10：量は人数を主に出し、大人換算は添えて説明する', () => {
-  it('servingsLabel：人数と大人換算が違うときだけ換算を添える', () => {
-    expect(servingsLabel(3.2, 4)).toBe('4人分（大人換算3.2）');
-    expect(servingsLabel(2.2, 3)).toBe('3人分（大人換算2.2）');
-    expect(servingsLabel(2, 2)).toBe('2人分');
-    expect(servingsLabel(0, 0)).toBe('0人分');
-  });
-
+describe('PRD-10：量は人数で出す（1人ずつの量は、盛りつけの絵で見せる）', () => {
   it('eatersOf：乳児と欠席の人は食べる人に数えない', () => {
     const s = createInitialState(
       { ...DEMO_ONBOARDING, members: [...DEMO_ONBOARDING.members, { nickname: 'あか', ageBand: 'infant', role: 'child', exclusions: [] }] },
@@ -554,7 +547,7 @@ describe('PRD-10：量は人数を主に出し、大人換算は添えて説明�
     expect(eatersOf(s, { ...meal, absentMemberIds: ['member_2'] }).map((m) => m.nickname)).toEqual(['ママ', 'はると', 'ゆい']);
   });
 
-  it('週の献立に「4人分（大人換算3.2）」と、換算の説明を出す。欠席の日は人数が減る', () => {
+  it('週の献立には「4人分」だけを出し、換算の数や説明は出さない。欠席の日は人数が減る', () => {
     render(<App todayFn={todayFn} />);
     fireEvent.change(screen.getByLabelText('きめとくへの書き込み'), { target: { value: '水曜はパパが飲み会' } });
     fireEvent.click(screen.getByRole('button', { name: '送る' }));
@@ -562,12 +555,12 @@ describe('PRD-10：量は人数を主に出し、大人換算は添えて説明�
     const sheet = document.querySelector('[data-sheet="week"]') as HTMLElement;
     const mon = sheet.querySelector('[data-date="2026-11-09"]') as HTMLElement;
     const wed = sheet.querySelector('[data-date="2026-11-11"]') as HTMLElement;
-    expect(mon.querySelector('.meal-meta')?.textContent).toContain('4人分（大人換算3.2）');
-    expect(wed.querySelector('.meal-meta')?.textContent).toContain('3人分（大人換算2.2）');
-    expect(within(sheet).getByText(SERVINGS_NOTE)).toBeTruthy();
+    expect(mon.querySelector('.meal-meta')?.textContent).toMatch(/^\d+分4人分$/);
+    expect(wed.querySelector('.meal-meta')?.textContent).toMatch(/^\d+分3人分パパはいません$/);
+    expect(sheet.textContent).not.toContain('大人換算');
   });
 
-  it('大人だけの家族には、換算の説明を出さない', () => {
+  it('大人だけの家族も、同じ形', () => {
     const s = createInitialState(
       {
         members: [
@@ -586,25 +579,19 @@ describe('PRD-10：量は人数を主に出し、大人換算は添えて説明�
     render(<App todayFn={todayFn} />);
     openMenu('今週の献立');
     const sheet = document.querySelector('[data-sheet="week"]') as HTMLElement;
-    expect(sheet.querySelector('[data-date="2026-11-09"] .meal-meta')?.textContent).toContain('2人分');
-    expect(sheet.textContent).not.toContain('大人換算');
+    expect(sheet.querySelector('[data-date="2026-11-09"] .meal-meta')?.textContent).toMatch(/^\d+分2人分$/);
   });
 
-  it('エンジンのカードの文（LINE に送る文）と同じ表現になる（欠席の日も）', () => {
+  it('エンジンのカードの文（LINE に送る文）と、人数が同じ（欠席の日も）。盛りつけの絵がない LINE には、換算の数も添える', () => {
     let s = createInitialState(DEMO_ONBOARDING, defaultCatalog, MONDAY);
     s = handleUserText(s, defaultCatalog, '水曜はパパが飲み会').state;
     s = handleUserText(s, defaultCatalog, '木曜はゆいがいない').state;
-    expect(s.meals.map((m) => servingsLabel(m.servings, eatersOf(s, m).length))).toEqual([
-      '4人分（大人換算3.2）',
-      '4人分（大人換算3.2）',
-      '3人分（大人換算2.2）',
-      '3人分（大人換算2.7）',
-      '4人分（大人換算3.2）',
-    ]);
-    for (const meal of s.meals) {
+    const adults = [3.2, 3.2, 2.2, 2.7, 3.2];
+    s.meals.forEach((meal, i) => {
       const text = renderCardText(s, defaultCatalog, { kind: 'meal', date: meal.date });
-      expect(text).toContain(`分・${servingsLabel(meal.servings, eatersOf(s, meal).length)}`);
-    }
+      expect(text).toContain(`分・${eatersOf(s, meal).length}人分（大人換算${adults[i]}）`);
+    });
+    expect(s.meals.map((m) => eatersOf(s, m).length)).toEqual([4, 4, 3, 3, 4]);
   });
 });
 
@@ -824,7 +811,7 @@ describe('U1：みんな外で食べる日は「夕食なし」と出し、量�
     expect(within(fri).queryAllByRole('button')).toHaveLength(0);
     // ほかの日は今までどおり
     const thu = weekDay('2026-11-12');
-    expect(thu.textContent).toContain('4人分（大人換算3.2）');
+    expect(thu.textContent).toContain('4人分');
     expect(dayButtons(thu)).toEqual(['差し替え']);
   });
 
@@ -930,7 +917,7 @@ describe('U1：みんな外で食べる日は「夕食なし」と出し、量�
     openMenu('今週の献立');
     const fri = weekDay(FRIDAY);
     expect(fri.textContent).not.toContain(NO_DINNER_TEXT);
-    expect(fri.textContent).toContain('4人分（大人換算3.2）');
+    expect(fri.textContent).toContain('4人分');
     expect(dayButtons(fri)).toEqual(['差し替え']);
   });
 });

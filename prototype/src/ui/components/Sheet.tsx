@@ -1,6 +1,7 @@
 // トークの上に重なる全画面のシート（LIFF に似せた画面）。
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { cls } from '../lib';
 import { Art } from './Art';
 import { Icon } from './Icon';
 
@@ -42,6 +43,8 @@ export function Sheet({
   children,
   footer,
   backLabel = '戻る',
+  head,
+  over,
 }: {
   id: string;
   title: string;
@@ -50,6 +53,10 @@ export function Sheet({
   /** いつも下に出しておくボタン（中身を送っても動かない）。 */
   footer?: ReactNode;
   backLabel?: string;
+  /** 見出しの文字の代わりに出す物（家族の丸など）。見出しは、読み上げだけにする。 */
+  head?: ReactNode;
+  /** この画面の上に重ねる物（Panel）。あるあいだ、下は押せない。 */
+  over?: ReactNode;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -57,17 +64,25 @@ export function Sheet({
   }, [id]);
   return (
     <section className="sheet" data-sheet={id} aria-labelledby={`${id}-title`}>
-      <header className="sheet-head">
+      <header className="sheet-head" inert={!!over}>
         <button type="button" className="back-btn" onClick={onBack}>
           <Icon name="back" size={20} />
           {backLabel}
         </button>
-        <h2 id={`${id}-title`} className="sheet-title" tabIndex={-1} ref={headingRef}>
+        <h2 id={`${id}-title`} className={cls('sheet-title', !!head && 'sr-only')} tabIndex={-1} ref={headingRef}>
           {title}
         </h2>
+        {head}
       </header>
-      <div className="sheet-body">{children}</div>
-      {footer ? <footer className="sheet-foot">{footer}</footer> : null}
+      <div className="sheet-body" inert={!!over}>
+        {children}
+      </div>
+      {footer ? (
+        <footer className="sheet-foot" inert={!!over}>
+          {footer}
+        </footer>
+      ) : null}
+      {over}
     </section>
   );
 }

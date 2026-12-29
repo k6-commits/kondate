@@ -9,6 +9,7 @@ import './shell.css';
 import './world.css';
 import './osusume.css';
 import './fridge.css';
+import './personal.css';
 
 export function mount(root: HTMLElement): void {
   startWithDrafts(() => {

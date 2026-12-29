@@ -10,7 +10,10 @@ import pathlib
 from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
-SCENES = {'calendar', 'dinner', 'basket', 'cups', 'bento', 'purse', 'eatout', 'talk', 'pot', 'timer', 'notebook', 'fridge', 'bell'}
+SCENES = {
+    'calendar', 'dinner', 'basket', 'cups', 'bento', 'purse', 'eatout', 'talk', 'pot', 'timer', 'notebook', 'fridge', 'bell',
+    'tape', 'dumbbell', 'heart',
+}
 WIDE = {'hero': 1120}
 
 

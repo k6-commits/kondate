@@ -123,6 +123,19 @@ describe('今日の夕食・買い物の日', () => {
     expect(all(out).some((n) => n.at === at)).toBe(false);
   });
 
+  test('食べる時間を決めている人には、食べ終わる時刻も添える。その日に家で食べない人の分は出さない', () => {
+    const s = demo();
+    const window = (hours: 8 | 10 | 12, start: number) => ({ sex: 'female', age: 40, ageOn: MON, heightCm: 158, weightKg: 58, activity: 'normal', goal: 'keep', window: { hours, start } }) as const;
+    const bodies: Record<string, ReturnType<typeof window>> = { ママ: window(8, 12), パパ: window(10, 9), ばあば: window(12, 8) };
+    const members = [...s.household.members, { ...s.household.members[0], id: 'member_9', nickname: 'ばあば' }].map((m) => ({ ...m, body: bodies[m.nickname] }));
+    const timed: AppState = { ...s, household: { ...s.household, members } };
+    const body = (x: AppState) => all(x).find((n) => n.at === noticeAt(MON, '16:00'))?.body.split('\n');
+    expect(body(timed)).toEqual([mealLine(timed, defaultCatalog, timed.meals[0]), 'パパは19時まで、ママ・ばあばは20時まで']);
+    const out = { ...timed, meals: timed.meals.map((m) => (m.date === MON ? { ...m, absentMemberIds: [members[1].id] } : m)) };
+    expect(body(out)?.[1]).toBe('ママ・ばあばは20時まで');
+    expect(body(s)).toHaveLength(1);
+  });
+
   test('買い物の日は、その朝に、買う物の数と目安の金額を知らせる。買った物は数えない', () => {
     const s = demo();
     const list = s.shopping.find((l) => l.date >= MON)!;

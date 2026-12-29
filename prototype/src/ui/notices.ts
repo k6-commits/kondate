@@ -3,12 +3,12 @@
 // 通知は、このスマホの中だけで予約する（サーバーは使わない）。アプリを閉じているあいだは献立を直せないので、2週間先までの
 // 献立を、アプリを毎日開いたときと同じ計算（advanceDay）で先に作っておき、その日の分をまとめて予約する。献立や設定が変わる
 // たびに、予約し直す。ここは計算だけで、端末に頼むのは useNotices.ts。
-import type { AppState, Catalog, ISODate } from '../engine';
+import type { AppState, Catalog, ISODate, PlannedMeal } from '../engine';
 import { addDays, advanceDay, listCost, mealLine, thawText, yenText } from '../engine';
 import type { DeviceNotice } from '../device';
 import { TIMER_NOTICE_ID } from '../device';
 import type { CookTimer } from './cook';
-import { leftCount, nobodyEats } from './lib';
+import { eatersOf, leftCount, nobodyEats } from './lib';
 
 /** 通知の設定（画面の覚え書きに入れる）。まだ決めていなければ、覚え書きにない（はじめの1回だけ、受け取るかを聞く）。 */
 export interface NoticePrefs {
@@ -61,6 +61,18 @@ export function noticeAt(date: ISODate, time: string): number {
   return Date.parse(`${date}T${time}:00+09:00`);
 }
 
+/** 食べる時間を決めている人が、その日の夕食を食べ終わる時刻（早い順。「ママは20時まで」）。 */
+function untilText(state: AppState, meal: PlannedMeal): string | null {
+  const ends = new Map<number, string[]>();
+  for (const { nickname, body } of eatersOf(state, meal)) {
+    if (!body?.window) continue;
+    const end = body.window.start + body.window.hours;
+    ends.set(end, [...(ends.get(end) ?? []), nickname]);
+  }
+  const lines = [...ends].sort(([a], [b]) => a - b).map(([end, names]) => `${names.join('・')}は${end}時まで`);
+  return lines.length > 0 ? lines.join('、') : null;
+}
+
 /** その日（state.today）の通知。過ぎた時刻の分は出さない。 */
 function noticesOfDay(state: AppState, catalog: Catalog, prefs: NoticePrefs, now: number): DeviceNotice[] {
   const date = state.today;
@@ -85,12 +97,13 @@ function noticesOfDay(state: AppState, catalog: Catalog, prefs: NoticePrefs, now
     // 冷凍の食材を使う日の前の日の連絡は、有料版だけ（トークに届く配信と同じ）。夕食を作らない日でも知らせる。
     const next = state.household.settings.plan === 'paid' ? cooks(addDays(date, 1)) : undefined;
     const thaw = next ? thawText(state, catalog, next) : null;
+    const until = meal ? untilText(state, meal) : null;
     if (meal || thaw) {
       out.push({
         id: DINNER_ID + dayNumber(date),
         at: noticeAt(date, prefs.dinnerAt),
         title: meal ? '今日の夕食' : '明日の準備',
-        body: [...(meal ? [mealLine(state, catalog, meal)] : []), ...(thaw ? [thaw] : [])].join('\n'),
+        body: [meal ? mealLine(state, catalog, meal) : null, until, thaw].filter((line) => line !== null).join('\n'),
         kind: 'daily',
         target: { open: 'dinner', date: meal ? date : addDays(date, 1) },
       });

@@ -33,6 +33,14 @@
   --ai-wash: #e2e9f2;
   --focus: #1d5fb0;
   --shadow: rgba(60, 45, 25, 0.16);
+  /* 家族1人ずつの色（丸と、盛りつけの分け方。色の見え方のちがう人にも見分けやすい組み合わせを、計算で選んだ）。--on-m は、その上の文字。 */
+  --m1: #b8511c;
+  --m2: #1f68bc;
+  --m3: #297d22;
+  --m4: #b54879;
+  --m5: #5e3999;
+  --m6: #846305;
+  --on-m: #ffffff;
 
   /* 文字：見出しは丸みのある和文、本文は読みやすいゴシック */
   --font-display: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
@@ -71,6 +79,13 @@
     --ai-wash: #1d2836;
     --focus: #8fb9f2;
     --shadow: rgba(0, 0, 0, 0.5);
+    --m1: #e27641;
+    --m2: #539af2;
+    --m3: #50a248;
+    --m4: #e16f9f;
+    --m5: #9470d8;
+    --m6: #b08505;
+    --on-m: #1b120c;
     color-scheme: dark;
   }
 }
@@ -101,6 +116,13 @@
   --ai-wash: #1d2836;
   --focus: #8fb9f2;
   --shadow: rgba(0, 0, 0, 0.5);
+  --m1: #e27641;
+  --m2: #539af2;
+  --m3: #50a248;
+  --m4: #e16f9f;
+  --m5: #9470d8;
+  --m6: #b08505;
+  --on-m: #1b120c;
   color-scheme: dark;
 }
 
@@ -186,7 +208,7 @@ h4 {
 
 /* スクロールする箱は、中の absolute（.sr-only など）の位置の基準にもする。基準が箱の外にあると、箱を送っても付いていかず、
    外側の枠（.app・.phone）に見えない高さができる。読み上げやページ内検索がその文字を見せようとすると、枠ごとずれて、
-   画面が真っ白になる。スクロールする箱を足したら、ここにも足す（scrollBoxes.test.ts が確かめる）。 */
+   画面が真っ白になる。スクロールする箱を足したら、ここにも足す（cssRules.test.ts が確かめる）。 */
 .about-col,
 .log,
 .examples,
@@ -196,6 +218,7 @@ h4 {
 .ob-body,
 .welcome-body,
 .timers,
+.pick-body,
 .cook-body {
   position: relative;
 }
