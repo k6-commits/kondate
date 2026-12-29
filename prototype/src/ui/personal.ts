@@ -1,6 +1,6 @@
 // 体に合わせる（パーソナル）の画面で使う、言葉・絵・色。
 // 言葉は、部品1つに1つだけ。説明の文は置かない（DESIGN.md 3-22）。
-import type { Activity, AllergenId, AppState, Care, Catalog, EatSlot, Goal, Member, PersonDay, Sex, SlotDay } from '../engine';
+import type { Activity, AllergenId, AppState, Body, Care, Catalog, EatSlot, Goal, Member, PersonDay, Sex, SlotDay } from '../engine';
 import { isPersonal, personDay } from '../engine';
 import { dishArt } from './art';
 
@@ -14,6 +14,14 @@ export const GOAL_ART: Readonly<Record<Goal, string>> = { keep: 'rice', slim: 't
 export const SEX_LABEL: Readonly<Record<Sex, string>> = { female: '女性', male: '男性' };
 export const ACTIVITY_LABEL: Readonly<Record<Activity, string>> = { low: '座る', normal: '歩く', high: 'よく動く' };
 export const CARE_LABEL: Readonly<Record<Care, string>> = { early: '初期', mid: '中期', late: '後期', nursing: '授乳' };
+
+/** 体重などが変わって、選べなくなった目的・食べる時間を直したときの、ひとこと（直していなければ、空）。 */
+export function backNote(chosen: Body, fitted: Body): string {
+  const goal = chosen.goal !== fitted.goal ? `目的は「${GOAL_LABEL[fitted.goal]}」` : '';
+  if (fitted.window && chosen.window && fitted.window.hours !== chosen.window.hours) return `${goal ? `${goal}、` : ''}食べる時間は${fitted.window.hours}時間にしました。`;
+  const time = chosen.window && !fitted.window ? '食べる時間は「なし」' : '';
+  return goal || time ? `${[goal, time].filter(Boolean).join('、')}に戻しました。` : '';
+}
 
 /** 食べる時間帯の名前。 */
 export const SLOT_LABEL: Readonly<Record<EatSlot, string>> = { breakfast: '朝', lunch: '昼', snack: '間食', dinner: '夕' };

@@ -203,6 +203,15 @@ describe('記録', () => {
     expect(ageBody(body, 'adult', '2029-12-29').age).toBe(41);
     expect(ageBody({ ...body, age: 5 }, 'preschool', '2027-12-29').age).toBe(5); // 区分の中に収める
   });
+  it('65歳になったら、8時間・10時間は12時間に。やせている人は、ダイエットを終える', () => {
+    const body = mama({ age: 64, goal: 'slim', window: { start: 12, hours: 8 } });
+    expect(ageBody(body, 'adult', '2027-12-28')).toBe(body);
+    expect(ageBody(body, 'adult', '2027-12-29')).toMatchObject({ age: 65, goal: 'slim', window: { start: 10, hours: 12 } });
+    // 65歳からは、やせの線が上がる（BMI 21.5）
+    const light = ageBody({ ...body, weightKg: 53 }, 'adult', '2027-12-29');
+    expect(light.goal).toBe('keep');
+    expect(light.window).toBeUndefined();
+  });
   it('古い食べた記録を片づける', () => {
     const body = mama({ log: { '2026-11-01': { lunch: { foods: ['ramen'] } }, '2026-12-28': { lunch: { foods: ['curry'] } } } });
     expect(Object.keys(ageBody(body, 'adult', TODAY).log ?? {})).toEqual(['2026-12-28']);

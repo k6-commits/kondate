@@ -11,6 +11,7 @@ import type { ErrorInfo, ReactNode } from 'react';
 import type {
   Action,
   AppState,
+  Body,
   Catalog,
   CountryId,
   FridgeChoice,
@@ -30,6 +31,7 @@ import {
   createInitialState,
   decideFridge,
   droppedMealsText,
+  fitBody,
   formatJa,
   handleUserText,
   isExtraDinner,
@@ -84,7 +86,7 @@ import type { NoticePrefs } from './notices';
 import { NOTICE_DENIED_TOAST, useNotices } from './useNotices';
 import { useFridge } from './useFridge';
 import { useOsusume } from './useOsusume';
-import { eatsWithUs, japanHour, marksOf } from './personal';
+import { backNote, eatsWithUs, japanHour, marksOf } from './personal';
 import type { SetTab } from './personal';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
@@ -940,6 +942,12 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
     if (trail.current[trail.current.length - 1] === 'person') trail.current = trail.current.slice(0, -1);
     navigate('person', true);
   };
+  /** 本人の画面で記録したとき（食べた物・体重・ごはんの量）：何も言わない。体重がへって、選べなくなった目的・食べる時間を戻したときだけ知らせる。 */
+  const recordBody = (member: Member, body: Body) => {
+    const fitted = fitBody(body, member.ageBand) ?? body;
+    const note = backNote(body, fitted);
+    changeMember({ ...member, body: fitted }, note ? 'settings' : 'quiet', note);
+  };
   /** 料理モードを開いているか（アプリの上に重なる）。base は、その下（ふだんは今）の画面。 */
   const cooking = route === 'cook' && !welcome;
   const base: Route = route === 'cook' ? (under === 'start' ? 'talk' : under) : route;
@@ -1654,7 +1662,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
                         openOver('person-set');
                       }}
                       onPlate={() => openOver('plate')}
-                      onBody={(body) => changeMember({ ...person, body }, 'quiet')}
+                      onBody={(body) => recordBody(person, body)}
                       onBack={goBack}
                     />
                   ) : null}

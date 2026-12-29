@@ -25,7 +25,7 @@ import {
   usualSize,
   weightRange,
 } from '../../engine';
-import { ACTIVITY_LABEL, CARE_LABEL, GOAL_ART, GOAL_LABEL, SET_TABS, SEX_LABEL, allergenArt, allergenShort, guessSex, hourText } from '../personal';
+import { ACTIVITY_LABEL, CARE_LABEL, GOAL_ART, GOAL_LABEL, SET_TABS, SEX_LABEL, allergenArt, allergenShort, backNote, guessSex, hourText } from '../personal';
 import type { Mark, SetTab } from '../personal';
 import { arcPath, hourAngle, pointAt } from '../arc';
 import { artUrl } from '../art';
@@ -65,7 +65,7 @@ export function PersonSetSheet({
   live: boolean;
   tab: SetTab;
   onTab: (tab: SetTab) => void;
-  /** note：選んだ目的を戻したときの、ひとこと。 */
+  /** note：選べなくなった目的・時間を戻したときの、ひとこと。 */
   onDone: (next: Member, note?: string) => void;
   onToast: (text: string) => void;
   onBack: () => void;
@@ -111,7 +111,7 @@ export function PersonSetSheet({
       onToast('女性か男性を選んでください');
       return;
     }
-    onDone(draft, fitted.goal !== body.goal ? `目的は「${GOAL_LABEL[fitted.goal]}」に戻しました。` : undefined);
+    onDone(draft, backNote(body, fitted));
   };
 
   return (

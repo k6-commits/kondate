@@ -323,6 +323,21 @@ describe('選べない目的と時間（無理をさせない）', () => {
     expect(toast()).toMatch(/^目的は「いまのまま」に戻しました。ママに合わせ/);
   });
 
+  it('体重を記録して、これ以上へらさない方がよい所まで来たら、ダイエットを終えて知らせる', () => {
+    open(family({ ママ: { ...mamaBody, weightKg: 49, goal: 'slim', window: { start: 12, hours: 8 } } }), 'person');
+    press('体重 49.0kg');
+    slide('体重', 47);
+    press('記録', dialog() as HTMLElement);
+    // 47kg は、まだやせではないので、食べる時間はそのまま
+    expect(savedBody()).toMatchObject({ weightKg: 47, goal: 'keep', window: { start: 12, hours: 8 } });
+    expect(toast()).toMatch(/^目的は「いまのまま」に戻しました。ママに合わせ/);
+    press('体重 47.0kg');
+    slide('体重', 45.5);
+    press('記録', dialog() as HTMLElement);
+    expect(savedBody().window).toBeUndefined();
+    expect(toast()).toMatch(/^食べる時間は「なし」に戻しました。ママに合わせ/);
+  });
+
   it('ずっとダイエットの人が、ほかの札を直すときは、もう聞かない', () => {
     const set = setting({ ...mamaBody, goal: 'slim' });
     tab('時間');

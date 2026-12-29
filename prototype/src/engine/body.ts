@@ -308,7 +308,8 @@ export function ageBody(body: Body, band: AgeBand, today: ISODate): Body {
   if (age === body.age && old.length === 0) return body;
   const next: Body = { ...body, age: between(age, bodyRangeOf(band)?.age ?? [age, age]), ageOn };
   if (old.length > 0) next.log = Object.fromEntries(Object.entries(body.log ?? {}).filter(([d]) => !old.includes(d)));
-  return next;
+  // 65歳になったときなど、選べなくなった目的と時間は直す。
+  return age === body.age ? next : (fitBody(next, band) ?? next);
 }
 
 /** 食べた記録を残す日数。 */

@@ -11,8 +11,9 @@ import { Breaks } from './Breaks';
 import { aiStatusText } from './HouseholdSheet';
 import { Icon } from './Icon';
 
-/** 今週のおすすめ・いまある物で作る・世界の料理・作り方の案内（どちらの版にも出す）。 */
+/** 体に合わせる・今週のおすすめ・いまある物で作る・世界の料理・作り方の案内（どちらの版にも出す）。 */
 const NEW_THESE: { action: string; result: string }[] = [
+  { action: 'トークの上の、家族の丸を押す', result: '目的や体を選ぶと、1日の目安と、その人の分量が出ます。' },
   { action: '今週の献立の［今週のおすすめ］を押す', result: '予算や国を選ぶと、1週間の案が3つ出ます。選ぶだけで、献立と買い物リストが決まります。' },
   { action: '今週の献立の［いまある物で作る］を押す', result: '家にある食材を選ぶと、作れる料理と、あと1品買えば作れる料理が出ます。' },
   { action: '献立の［作り方を見る］を押す', result: '大きな字の手順が、1つずつ出ます。タイマーつきです。' },
@@ -101,6 +102,8 @@ export const ABOUT_TEXT = {
     web: '献立・分量・在庫は試作の計算です。消費期限を優先してください。',
     pwa: '献立・分量・在庫は目安です。消費期限を優先してください。',
   },
+  /** 1日の目安（体に合わせる）の、もとと限り。画面には置かず、ここだけに書く。 */
+  body: '1日の目安は、国の「日本人の食事摂取基準（2025年版）」からの計算です。病気の治療には使えません。',
   storageCalendar: {
     web: '状態はこのブラウザの中だけに保存します。日付は、本物の日付（日本時間）に合わせて進みます。',
     pwa: '家族と記録は、この端末のこのアプリの中だけに保存します。日付は、本物の日付（日本時間）に合わせて進みます。',
@@ -198,6 +201,7 @@ export function AboutPanel({
       <ul className="about-notes">
         <li>アプリは除外の補助で、アレルギーの安全を保証するものではありません。重い食物アレルギーは対象外です。</li>
         <li>{ABOUT_TEXT.estimate[version]}</li>
+        <li>{ABOUT_TEXT.body}</li>
         <li>{(clock === 'calendar' || live ? ABOUT_TEXT.storageCalendar : ABOUT_TEXT.storageDemo)[version]}</li>
       </ul>
       {app ? <p className="about-status num">きめとく {app.version}</p> : null}
