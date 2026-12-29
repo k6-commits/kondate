@@ -279,6 +279,37 @@ sleep 1
 check "閉じてから、Dock の絵を押す" env APP=com.apple.dock "$T" press きめとく
 sleep 1.5
 check "Dock から開いても、押せる" pressed
+"$T" key cmd+m
+sleep 2
+shot minimized
+APP=com.apple.dock "$T" list > "$OUT/list-dock.txt" 2>&1
+check "しまったら、前に使っていたアプリに譲る" behind
+# Dock には、アプリの絵と、しまった窓が並ぶ（どちらも同じ名前。しまった窓は右のほう）。
+check "Dock の、しまった窓を押す" env APP=com.apple.dock "$T" press きめとく
+sleep 2
+lights しまって、戻したとき
+check "しまって、戻しても、押せる" pressed
+"$T" key cmd+m
+sleep 2
+start
+sleep 2
+check "しまってから、アプリの絵を押しても、戻る" pressed
+before=$("$T" window)
+"$T" key ctrl+cmd+f
+sleep 3
+"$T" key cmd+w
+sleep 3
+shot closed-full
+check "フルスクリーンのまま閉じても、前に使っていたアプリに譲る" behind
+start
+sleep 3
+shot reopened-full
+say "    フルスクリーンのまま閉じて、また開いた窓：$("$T" window)（前は ${before}）"
+check "フルスクリーンのまま閉じて、また開いても、押せる" pressed
+if [ "$("$T" window)" != "$before" ]; then
+  "$T" key ctrl+cmd+f
+  sleep 3
+fi
 # フルスクリーンのまま終わっても、次は、いつもの窓で開く。
 before=$("$T" window)
 "$T" key ctrl+cmd+f

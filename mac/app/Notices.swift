@@ -74,27 +74,15 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
             identifier: "\(kind)-\(id)", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
     }
 
-    /// アプリを使っているあいだも、通知を出す（ほかのアプリを使っているあいだは、聞かれずに、そのまま出る。窓を閉じたあとも：MainWindow）。
+    /// きめとくを使っているあいだも、通知を出す（ほかのアプリを使っているあいだは、聞かれずに、そのまま出る）。
     ///
-    /// ここの返事が 0.01 秒くらい遅れると、Mac は音だけを鳴らして、画面の右上には出さない（一覧には残る）。アプリや Mac が忙しいと起きるので、
-    /// 遅れたときは、これは出さずに、少し待って、同じ物を出し直す。出し直すたびに、名前のうしろに + を付けて、3回まで（最後は、遅れていても出す）。
+    /// ここの返事が 0.01 秒くらい遅れると、Mac は音だけを鳴らして、画面の右上には出さない（一覧には残る）。それで、窓が見えていないときは、
+    /// 聞かれないようにしてある（MainWindow の giveWay）。遅れたときに同じ物を出し直すのは、だめ（macOS 27 では、ほとんど出なくなった）。
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let request = notification.request
-        // 時刻を決めて予約した物は、Mac の通知の係が、時刻から 0.1 秒待って聞いてくる。
-        let late = -notification.date.timeIntervalSinceNow - (request.trigger == nil ? 0 : 0.1)
-        guard late > 0.015, !request.identifier.hasSuffix("+++") else {
-            done([.banner, .list, .sound])
-            return
-        }
-        done([])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            center.add(UNNotificationRequest(identifier: request.identifier + "+", content: request.content, trigger: nil)) { _ in
-                center.removeDeliveredNotifications(withIdentifiers: [request.identifier])
-            }
-        }
+        done([.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(

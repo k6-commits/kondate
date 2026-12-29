@@ -128,7 +128,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func show() {
-        // 窓を閉じたときに、隠してある。
+        // 窓を閉じたとき・しまったときに、隠してある。
         NSApp.unhideWithoutActivation()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -245,12 +245,14 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
-    /// 窓を閉じたら、前に使っていたアプリに譲る。窓がないのに手前に残っていると、Mac は、通知を出してよいかをきめとくに聞いてきて、
+    /// 窓を閉じたら・しまったら、前に使っていたアプリに譲る。窓が見えないのに手前に残っていると、Mac は、通知を出してよいかをきめとくに聞いてきて、
     /// そのやりとりが少し遅れただけで、画面の右上に出さないことがある（Notices.swift）。手前にいなければ、聞かずに出す。
-    func windowWillClose(_ notification: Notification) {
-        DispatchQueue.main.async { if !self.window.isVisible { NSApp.hide(nil) } }
+    private func giveWay() {
+        DispatchQueue.main.async { if self.window.isMiniaturized || !self.window.isVisible { NSApp.hide(nil) } }
     }
 
+    func windowWillClose(_ notification: Notification) { giveWay() }
+    func windowDidMiniaturize(_ notification: Notification) { giveWay() }
     func windowDidResize(_ notification: Notification) { placeLights() }
     func windowDidBecomeKey(_ notification: Notification) { placeLights() }
     func windowDidResignKey(_ notification: Notification) { placeLights() }
