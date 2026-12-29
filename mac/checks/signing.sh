@@ -1,7 +1,8 @@
 #!/bin/bash
 # 署名の準備（scripts/signing-setup.sh）を、使う人の代わりに通してみて、GitHub に貼り付ける値を作る（Mac だけ。.github/workflows/mac-release.yml の練習が動かす）。
 # Apple と GitHub のページは開かず、開くはずの所で代わりをする（その場で作った証明書を「ダウンロード」に置く・クリップボードの中身を受け取る）。
-# 使い方：bash checks/signing.sh 出す所   → 出す所に、value（貼り付ける値）・ca.pem（練習の証明書を出した所）・setup.txt（画面に出た文）
+# 使い方：bash checks/signing.sh 出す所   → 出す所に、value（貼り付ける値）・value-new（同じ中身で、p12 が新しい openssl の形）・
+#   ca.pem（練習の証明書を出した所）・setup.txt（画面に出た文）
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
@@ -13,8 +14,6 @@ export OPENSSL=$tool
   -addext keyUsage=critical,keyCertSign 2> /dev/null
 
 mkdir -p "$OUT/bin" "$HOME/Downloads"
-# 使う人の Mac にはじめから入っている openssl で動くことを、確かめる（GitHub の Mac では、ほかの openssl が先に見つかる）。
-[ "$(uname)" != Darwin ] || ln -sf /usr/bin/openssl "$OUT/bin/openssl"
 cat > "$OUT/bin/open" <<'STAND'
 #!/bin/bash
 echo "（開いたページ：${1}）"
@@ -53,4 +52,10 @@ grep -qE 'Himitsu2026|abcd-efgh' "$OUT/setup.txt" && { echo "NG  パスワード
 [ ! -e "$HOME/Library/Application Support/kimetoku-signing" ] || { echo "NG  作りかけの物が残っている"; exit 1; }
 [ ! -e "$HOME/Downloads/kimetoku.certSigningRequest" ] || { echo "NG  申し込みの紙が残っている"; exit 1; }
 rm -f "$HOME/Downloads/development.cer" "$HOME/Downloads/developerID_application.cer"
+# 渡した zip（kimetoku-mac-2 まで）の準備は、先に見つかった openssl を使う。Homebrew などの新しい物なら、p12 が別の形になる。
+mkdir "$OUT/new"
+base64 --decode < "$OUT/value" | tar -xzf - -C "$OUT/new"
+/usr/bin/openssl pkcs12 -in "$OUT/new/identity.p12" -passin "file:$OUT/new/lock" -nodes -out "$OUT/new/identity.pem" 2> /dev/null
+"$OPENSSL" pkcs12 -export -in "$OUT/new/identity.pem" -passout "file:$OUT/new/lock" -out "$OUT/new/identity.p12"
+tar -czf - -C "$OUT/new" identity.p12 lock name team account password | base64 | tr -d '\n' > "$OUT/value-new"
 echo "OK  準備が通った（値は $(wc -c < "$OUT/value" | tr -d ' ') 文字）"

@@ -16,6 +16,8 @@ PASSWORD_PAGE=https://account.apple.com/account/manage
 SECRET_PAGE=https://github.com/k6-commits/kondate/settings/secrets/actions/new
 KIND='Developer ID Application'
 
+# ほかの openssl が入っている Mac でも、標準の物を使う（できる物の形が変わらないように）。
+openssl() { /usr/bin/openssl "$@"; }
 say() { printf '%s\n' "$*"; }
 done_() { say "  ✓ $*"; }
 stop() {

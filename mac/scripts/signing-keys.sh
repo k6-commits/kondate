@@ -5,6 +5,9 @@
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# 証明書と鍵をまとめた物（identity.p12）の形は、作った openssl でちがう。Mac の標準の openssl は、どちらの形も読めて、キーチェーンが読める形で
+# 書ける。GitHub の Mac では、標準の物が作った形を読まない、新しい openssl が先に見つかることがある。
+openssl() { /usr/bin/openssl "$@"; }
 
 printf %s "$MAC_SIGNING" | base64 -D | tar -xzf - -C "$work"
 # このリポジトリの実行の記録は、だれでも見られる。名前・番号・メールアドレスも、出ないようにする。
@@ -18,6 +21,8 @@ echo "::add-mask::$door"
 security create-keychain -p "$door" "$KEYCHAIN"
 security set-keychain-settings -lut 21600 "$KEYCHAIN"
 security unlock-keychain -p "$door" "$KEYCHAIN"
+openssl pkcs12 -in "$work/identity.p12" -passin "file:$work/lock" -nodes -out "$work/identity.pem" 2> /dev/null
+openssl pkcs12 -export -in "$work/identity.pem" -passout "file:$work/lock" -out "$work/identity.p12"
 security import "$work/identity.p12" -f pkcs12 -P "$(cat "$work/lock")" -T /usr/bin/codesign -k "$KEYCHAIN" > /dev/null
 # Apple の、間に入る証明書（https://www.apple.com/certificateauthority/）。
 for ca in DeveloperIDG2CA DeveloperIDCA; do
@@ -27,8 +32,9 @@ done
 security set-key-partition-list -S apple-tool:,apple: -s -k "$door" "$KEYCHAIN" > /dev/null
 security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
 
-SIGN=$(openssl pkcs12 -in "$work/identity.p12" -passin "file:$work/lock" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
+SIGN=$(openssl x509 -in "$work/identity.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
 echo "::add-mask::$SIGN"
+[[ $(security find-identity -p codesigning "$KEYCHAIN") == *"$SIGN"* ]] || { echo "キーチェーンに、証明書と鍵がそろっていません。"; exit 1; }
 {
   echo "SIGN=$SIGN"
   echo "KEYCHAIN=$KEYCHAIN"
