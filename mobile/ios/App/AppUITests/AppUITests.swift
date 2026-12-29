@@ -307,6 +307,9 @@ final class AppUITests: XCTestCase {
             settle(closed ? 4 : 1) // 起動したばかりだと、絵は文字より少しあとに出る。
             picture(closed ? "timer-opened-closed" : "timer-opened")
             tap(button("止める"), "止める")
+            // 止めたことは、0.3秒ためてから端末に書く。次の確認は、アプリをいきなり終わらせて始まるので、書き終わるまで待つ。
+            settle()
+            XCTAssertFalse(words("時間です").exists, "［止める］を押しても、タイマーが止まらない（\(how)）")
         }
     }
 

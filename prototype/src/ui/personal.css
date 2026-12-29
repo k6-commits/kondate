@@ -1032,6 +1032,8 @@ button.member-open {
 .sheet[data-sheet="person-set"] .sheet-body {
   /* 札を、すきまなく上に貼りつけるため。 */
   padding-top: 0;
+  /* 時計（.dial）の大きさを、いま見えている高さで決めるため。 */
+  container-type: size;
 }
 
 .set-tabs {
@@ -1193,20 +1195,16 @@ button.member-open {
   color: var(--kaki-strong);
 }
 
-/* 食べる時間の、24時間の時計。背の低い画面では、下のバーに隠れないように、小さくする。 */
+/* 食べる時間の、24時間の時計。輪が下の段に隠れないように、あいている高さ（100cqh）に合わせて小さくする。
+   小さいスマホのほか、タイマーの札やデモの帯が出ていて、本文が低いときも。 */
 .dial {
   position: relative;
-  /* 画面の高さから、上の段と下の段を引いた残り。小さいスマホで、輪の下が隠れないように、時刻や電池の帯の分も引く。 */
-  width: clamp(240px, calc(100vh - 380px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 300px);
+  width: 260px; /* cqh を知らない、古いブラウザー */
+  width: clamp(160px, calc(100cqh - 116px), 300px);
   max-width: 100%;
   aspect-ratio: 1;
   margin: 4px auto 0;
   container-type: inline-size;
-}
-
-/* デモの版は、いちばん上の帯が高い。 */
-.shell:not(.shell--pwa) .dial {
-  width: clamp(240px, calc(100vh - 480px), 300px);
 }
 
 .dial svg {

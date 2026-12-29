@@ -31,3 +31,13 @@ it('文字の幅で決まる列と、baseline のそろえを、1つの grid で
   expect(grids.length).toBeGreaterThan(5);
   expect(grids.filter((r) => /\bbaseline\b/.test(r.body)).map((r) => r.selector)).toEqual([]);
 });
+
+// 食べる時間の時計は、本文の見えている高さ（100cqh）から大きさを決める。箱の印（container-type: size）が外れると、cqh は画面の高さになって、
+// 小さいスマホや、タイマーの札が出ているときに、輪が下の段に隠れる。
+it('食べる時間の時計は、本文の見えている高さに合わせて小さくなる', () => {
+  const body = (selector: string) => all.filter((r) => r.selector === selector).map((r) => r.body).join(';');
+  expect(body('.dial')).toMatch(/width\s*:[^;]*\b100cqh\b/);
+  expect(body('.sheet[data-sheet="person-set"] .sheet-body')).toMatch(/container-type\s*:\s*size\b/);
+  // 版や画面ごとの、別の大きさは決めない。
+  expect(all.filter((r) => /(^|\s)\.dial$/.test(r.selector) && /\bwidth\s*:/.test(r.body)).map((r) => r.selector)).toEqual(['.dial']);
+});
