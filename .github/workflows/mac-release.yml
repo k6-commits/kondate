@@ -70,6 +70,7 @@ jobs:
           bash mac/scripts/build-app.sh
           bash mac/scripts/release.sh "mac/out/きめとく.app" "$DONE"
       - name: 受け取った人と同じように、開いてみる
+        timeout-minutes: 10
         env:
           PRACTICE: ${{ inputs.practice && 'practice' || '' }}
         run: |
