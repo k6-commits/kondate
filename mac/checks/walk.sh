@@ -62,9 +62,9 @@ running() { pgrep -f "$APP_PATH/Contents/MacOS/kimetoku" > /dev/null; }
 # いちばん手前にいるのが、ほかのアプリか。
 behind() {
   local front
-  front=$(lsappinfo info -only bundleid "$(lsappinfo front)")
+  front=$(lsappinfo info -only bundleid "$(lsappinfo front)" | grep -oE '[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+' | head -1)
   echo "$front"
-  case $front in *"$ID"*) return 1 ;; esac
+  [ -n "$front" ] && [ "$front" != "$ID" ]
 }
 start() { open "$APP_PATH"; }
 # 閉じるように言って、終わるのを待つ。
