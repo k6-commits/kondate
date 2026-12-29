@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       before:
-        description: 前に配った版（コミットの番号。空なら、いまダウンロードできる版＝タグ android）
+        description: 前に配った版（コミットの番号。空なら、いまダウンロードできる版）
         default: ''
       publish:
         description: 確かめがすべて通ったら、だれでも取れるダウンロードのリンクにする
@@ -96,10 +96,14 @@ jobs:
         id: find
         env:
           BEFORE: ${{ inputs.before }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          # いまダウンロードできる版のコミットは、リリースの文のおわりに書いてある（1.1.0 だけは、タグが指している）。
+          now=$(gh release view android --json body --jq .body 2> /dev/null | grep -oE '[0-9a-f]{40}' | tail -1)
           git init -q .
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          if git fetch -q --depth 1 origin "${BEFORE:-refs/tags/android}"; then
+          if git fetch -q --depth 1 origin "${BEFORE:-${now:-refs/tags/android}}"; then
             git checkout -q FETCH_HEAD
             git log -1 --format='%H %s'
             echo there=1 >> "$GITHUB_OUTPUT"
@@ -223,7 +227,8 @@ jobs:
           name: android
           path: app
       - name: GitHub の Release に置く
-        # タグは、いつも android。版が上がるたびに、タグを新しいコミットに移して、ファイルを入れ替える（Mac の mac-v… とは別）。
+        # タグは、いつも android（Mac の mac-v… とは別）。版が上がっても、タグは動かさず、ファイルと文だけを入れ替える
+        # （この鍵では、タグを動かすのを断られることがある：403）。どのコミットの版かは、文のおわりに書く。前に配った版をさがすときに読む。
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -235,11 +240,12 @@ jobs:
             2. ダウンロードしたファイルを開いて、［インストール］を押します。「この提供元のアプリを許可」と出たら、許します。
 
             前の版が入っているときは、そのまま上から入れます。記録は残ります。記録は、そのスマホの中だけにあります。
+
+            この版の元：${{ github.sha }}
         run: |
           cp app/kimetoku-trial.apk kimetoku.apk
           sha256sum kimetoku.apk
           if gh release view android > /dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/android" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release upload android kimetoku.apk --clobber
             gh release edit android --title "$TITLE" --notes "$NOTES"
           else
