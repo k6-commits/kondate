@@ -8,7 +8,7 @@ import '../../prototype/src/ui/mac.css';
 import { call, listen, openBridge } from './bridge';
 import { createDevice, createNotices, mirrorStore, rememberPress, within } from './device';
 import './fonts';
-import { holdBar, setLook } from './window';
+import { holdBar, setLook, tellComposing } from './window';
 
 /** はじめの画面の書体を待つ長さ（過ぎたら、待たずに見せる）。 */
 const FONT_WAIT_MS = 700;
@@ -40,6 +40,7 @@ async function start(root: HTMLElement): Promise<void> {
   openBridge();
   rememberPress();
   holdBar();
+  tellComposing();
   const mirror = createMirror(mirrorStore, localStorage, STORED_KEYS);
   const [version] = await Promise.all([call('version').catch(() => ''), mirror.restore()]);
   const notices = createNotices();

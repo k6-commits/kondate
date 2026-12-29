@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 // 窓の題の帯：つかむと窓が動く。帯の中のボタンや、帯の外では動かない。画面を拡大しても、帯の高さは変わらない。
 import { fakeBridge, removeFakeBridge } from './bridge.fake';
-import { holdBar, setLook } from './window';
+import { holdBar, setLook, tellComposing } from './window';
 
 let fake: ReturnType<typeof fakeBridge>;
-beforeAll(() => holdBar());
+beforeAll(() => {
+  holdBar();
+  tellComposing();
+});
 beforeEach(() => {
   fake = fakeBridge();
 });
@@ -46,4 +49,13 @@ test('拡大しているときは、帯は画面の数え方では低くなる�
   setLook({ zoom: 'x', full: 'x' });
   expect(root.style.getPropertyValue('--zoom')).toBe('1.25');
   expect(root.hasAttribute('data-full')).toBe(false);
+});
+
+test('書きかけの文字があるあいだを、窓のほうに伝える', () => {
+  const field = document.body.appendChild(document.createElement('textarea'));
+  for (const name of ['compositionstart', 'compositionupdate', 'compositionend']) field.dispatchEvent(new CompositionEvent(name, { bubbles: true }));
+  expect(fake.calls).toEqual([
+    { call: 'composing', on: true },
+    { call: 'composing', on: false },
+  ]);
 });

@@ -31,6 +31,8 @@ interface Calls {
   noticeSettings: [object, null];
   /** いちばん上の帯をつかんだ（窓を動かす）。twice は、続けて2回押したとき（窓を広げるなど、Mac の設定のとおりに）。 */
   grab: [{ twice: boolean }, null];
+  /** 書きかけ（確定する前）の文字が、できた・なくなった。 */
+  composing: [{ on: boolean }, null];
   /** 画面が描けた（見せてよい。押された通知があれば、ここから届く）。 */
   ready: [object, null];
 }
