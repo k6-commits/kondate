@@ -160,33 +160,38 @@
   left: clamp(452px, calc(100px + (100% - 100px) * 0.38 + 12px), 572px);
 }
 
-/* はじめの画面：絵を左に、説明を右に並べる。 */
+/* はじめの画面：絵を左に、説明と始めるボタンを右に並べる。 */
 @media (min-width: 900px) {
-  .shell--mac .welcome-body {
+  .shell--mac .welcome {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-content: safe center;
     gap: 16px 40px;
-    padding: 0 max(28px, calc((100% - 1080px) / 2)) 20px;
+    padding: 0 max(28px, calc((100% - 1080px) / 2)) 24px;
+    overflow-y: auto;
   }
 
-  .shell--mac .welcome-body > * {
+  .shell--mac .welcome-body {
+    display: contents;
+  }
+
+  .shell--mac .welcome-body > *,
+  .shell--mac .welcome-actions.is-fixed {
     grid-column: 2;
   }
 
   .shell--mac .welcome-hero {
-    grid-area: 1 / 1 / span 5;
+    grid-area: 1 / 1 / span 6;
     align-self: center;
     width: 100%;
     margin: 0;
   }
 
+  /* 窓が低くて中身が収まらないときも、始めるボタンはいつも見えている。 */
   .shell--mac .welcome-actions.is-fixed {
+    position: sticky;
+    bottom: -24px;
+    padding: 4px 0 16px;
     border-top: 0;
-  }
-
-  .shell--mac .welcome-actions .btn {
-    width: 360px;
-    align-self: center;
   }
 }
