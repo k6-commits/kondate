@@ -114,7 +114,7 @@ jobs:
           # スマホの分は偽物の道具で試すので、APK は空でよい。
           : > "$RUNNER_TEMP/none.apk"
           bash mac/scripts/make-package.sh "mac/out/きめとく.app" "$RUNNER_TEMP/none.apk" "$RUNNER_TEMP"
-          bash mac/checks/installer.sh "$RUNNER_TEMP/kimetoku-mac.zip" shots
+          bash mac/checks/installer.sh "$RUNNER_TEMP"/kimetoku-mac-[0-9]*.zip shots
       - name: 開いて、触って確かめる
         # 入れるところで NG が出ても、続けて見る（実行は失敗のまま）。
         if: ${{ !cancelled() && steps.japanese.outcome == 'success' }}

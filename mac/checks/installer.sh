@@ -3,7 +3,7 @@
 # ブラウザで受け取ったときと同じ「インターネットから取ってきた」印を zip に付けて、README.md の1行を、そのまま貼り付けたように動かす。
 # スマホの分は、Google の道具の偽物（adb-stand-in.sh）で。本物の Android で試すのは .github/workflows/mobile-android.yml。
 #
-# 使い方：bash checks/installer.sh kimetoku-mac.zip 出す所（出す所の installer.txt に、OK か NG で始まる行を残す）
+# 使い方：bash checks/installer.sh kimetoku-mac-番号.zip 出す所（出す所の installer.txt に、OK か NG で始まる行を残す）
 set -u
 ZIP=$1
 mkdir -p "$2"
@@ -11,8 +11,9 @@ OUT=$(cd "$2" && pwd)
 HERE=$(cd "$(dirname "$0")" && pwd)
 APP=/Applications/きめとく.app
 ICON=$HOME/Desktop/きめとく
-GOT=$HOME/Downloads/kimetoku-mac
-LINE=$(grep -m1 'kimetoku-mac/install.sh' "$HERE/../README.md")
+LINE=$(grep -m1 '^cd ~/Downloads .*/install\.sh$' "$HERE/../README.md")
+NAME=${LINE##* }
+GOT=$HOME/Downloads/${NAME%/install.sh}
 FAKE=$(mktemp -d)
 export FAKE
 : > "$OUT/installer.txt"

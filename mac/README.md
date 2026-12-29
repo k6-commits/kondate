@@ -22,10 +22,10 @@
 
 ## 入れ方（使う人）
 
-`kimetoku-mac.zip`（きめとく・スマホの試し用の APK・入れる係などが入っている）を「ダウンロード」に受け取って、［ターミナル］に、次の1行を貼り付けて Return を押す。
+`kimetoku-mac-2.zip`（きめとく・スマホの試し用の APK・入れる係などが入っている）を「ダウンロード」に受け取って、［ターミナル］に、次の1行を貼り付けて Return を押す。
 
 ```sh
-cd ~/Downloads && { [ -d kimetoku-mac ] || ditto -xk kimetoku-mac.zip .; } && bash kimetoku-mac/install.sh
+cd ~/Downloads && { [ -d kimetoku-mac-2 ] || ditto -xk kimetoku-mac-2.zip .; } && bash kimetoku-mac-2/install.sh
 ```
 
 入れる係（[scripts/install.sh](scripts/install.sh)）がすること：
@@ -39,7 +39,7 @@ cd ~/Downloads && { [ -d kimetoku-mac ] || ditto -xk kimetoku-mac.zip .; } && ba
 
 ターミナルを使わないなら：zip を開いて、中の「きめとく」を「アプリケーション」に移し、ダブルクリックする。Apple の開発者の署名がないので、はじめは止められる。［システム設定］→［プライバシーとセキュリティ］のいちばん下の［このまま開く］で開く（[Apple の説明](https://support.apple.com/ja-jp/102445)）。入れる係で入れると止められないのは、置いたアプリから「インターネットから取ってきた」印を取るため。
 
-スマホだけ、あとから入れるとき：`bash ~/Downloads/kimetoku-mac/install.sh phone`
+スマホだけ、あとから入れるとき：`bash ~/Downloads/kimetoku-mac-2/install.sh phone`
 
 やめるとき：「アプリケーション」の「きめとく」と、デスクトップのアイコンを、ゴミ箱に入れる。記録も消すなら、その前に「家族と設定」→「データ」→［リセット］。
 
@@ -50,7 +50,7 @@ Apple の開発者の署名と公証を付けると、受け取った人は、�
 1. **はじめの1回だけの準備**。登録した本人（Account Holder）が、自分の Mac の［ターミナル］で、次の1行を動かす。
 
    ```sh
-   bash ~/Downloads/kimetoku-mac/signing-setup.sh
+   bash ~/Downloads/kimetoku-mac-2/signing-setup.sh
    ```
 
    [scripts/signing-setup.sh](scripts/signing-setup.sh) が、順に案内する：署名の証明書（Developer ID Application）を作る → Apple のアプリ用パスワードを作る → 1つにまとめた値を、GitHub のシークレット `MAC_SIGNING` に入れる。鍵はその Mac で作り、GitHub のほかには送らない。

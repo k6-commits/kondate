@@ -1,7 +1,7 @@
 {
   "name": "kimetoku-mac",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "きめとくの Mac アプリ。画面と計算は ../prototype のものを、そのまま使う",
   "type": "module",
   "engines": {
