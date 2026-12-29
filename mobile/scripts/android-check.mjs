@@ -105,6 +105,7 @@ async function connect(first = '#root > *', left = 2) {
     await page.connect();
     const [width, height] = opt.size.split('x').map(Number);
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     await page.js(() => location.reload());
     await sleep(1000);
     return;
@@ -158,11 +159,13 @@ async function place(x, y) {
   return [origin[0] + x * dpr, origin[1] + y * dpr].map(Math.round);
 }
 
+/** ブラウザーで試すときも、マウスでなく指で触る。マウスでは、指の動きが画面の送りに取られる不具合が、見えない。 */
+const finger = (type, ...at) => page.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y]) => ({ x, y })) });
+
 async function tapAt(x, y) {
   if (web) {
-    const at = { x, y, button: 'left', clickCount: 1 };
-    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
-    return page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+    await finger('touchStart', [x, y]);
+    return finger('touchEnd');
   }
   return phone.tapAt(...(await place(x, y)));
 }
@@ -176,10 +179,12 @@ async function tap(q, ms) {
 /** 画面の中を、指でなぞる（CSS の px。[横, 縦] から [横, 縦] まで）。 */
 async function swipe(from, to, ms = 600) {
   if (web) {
-    const at = (t) => ({ x: from[0] + (to[0] - from[0]) * t, y: from[1] + (to[1] - from[1]) * t, button: 'left', buttons: 1, clickCount: 1 });
-    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at(0) });
-    for (let i = 1; i <= 12; i++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at(i / 12) });
-    return page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at(1) });
+    await finger('touchStart', from);
+    for (let i = 1; i <= 20; i++) {
+      await sleep(16);
+      await finger('touchMove', [from[0] + ((to[0] - from[0]) * i) / 20, from[1] + ((to[1] - from[1]) * i) / 20]);
+    }
+    return finger('touchEnd');
   }
   return phone.shell(`input swipe ${[...(await place(...from)), ...(await place(...to))].join(' ')} ${ms}`);
 }
@@ -375,17 +380,21 @@ async function personal() {
     await tap('つぎへ');
     await tap({ sel: '.hour', text: '12時間' });
     await page.locate({ sel: '.dial svg' });
-    // 緑の帯（7〜19時）の、13時の所をつかんで、15時の所まで、時計の上をなぞる（昼の12時が上。1時間は15度）。
-    const at = await page.js(() => {
-      const r = document.querySelector('.dial svg').getBoundingClientRect();
-      const on = (hour) => [r.left + r.width / 2 + Math.sin(((hour - 12) * Math.PI) / 12) * r.width * (122 / 300), r.top + r.height / 2 - Math.cos(((hour - 12) * Math.PI) / 12) * r.width * (122 / 300)];
-      return [on(13), on(15)];
-    });
-    await swipe(at[0], at[1], 700);
-    await sleep(400);
-    const hours = (await text('.dial-text')).match(/\d+:\d\d/g).join('−');
-    note(`時計の帯：7:00−19:00 → ${hours}`);
-    must(hours === '9:00−21:00', '時計の帯が、指に付いてこない');
+    // 帯の上の、その時刻の所（昼の12時が上。1時間は15度）。
+    const spot = (hour) =>
+      page.js((h) => {
+        const r = document.querySelector('.dial svg').getBoundingClientRect();
+        const turn = ((h - 12) * Math.PI) / 12;
+        return [r.left + r.width / 2 + Math.sin(turn) * r.width * (122 / 300), r.top + r.height / 2 - Math.cos(turn) * r.width * (122 / 300)];
+      }, hour);
+    // はじめは 7:00−19:00。緑の帯のまん中を1時間、つぎに、終わりの白い丸の外側をつかんで、もう1時間。
+    for (const [name, from, to, want] of [['帯', 13, 14, '8:00−20:00'], ['終わりの丸', 20.4, 21.4, '9:00−21:00']]) {
+      await swipe(await spot(from), await spot(to), 700);
+      await sleep(400);
+      const hours = (await text('.dial-text')).match(/\d+:\d\d/g).join('−');
+      note(`時計の${name}をなぞる → ${hours}`);
+      must(hours === want, `時計の${name}が、指に付いてこない（${hours}）`);
+    }
     await fits('時間');
     await shot('hours');
     await tap('つぎへ');

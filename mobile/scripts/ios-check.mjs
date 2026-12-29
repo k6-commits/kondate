@@ -248,7 +248,7 @@ say('起動した');
 const waited = `${await ready(device.udid).catch((e) => `確かめられない：${e.message.slice(0, 300)}`)}、${await calm()}`;
 say(waited);
 
-const results = await test(device.udid, 'main', (opt.tests ?? 'test1FirstRun,test2Talk,test3Timer,test4Share,test5Turned').split(','));
+const results = await test(device.udid, 'main', (opt.tests ?? 'test1FirstRun,test2Talk,test3Timer,test4Share,test5Body,test5Turned').split(','));
 // 画面の外で起きることは、アプリの記録で確かめる。
 const log = await readFile(join(OUT, 'main-app.log'), 'utf8').catch(() => '');
 for (const [after, what, proof] of [

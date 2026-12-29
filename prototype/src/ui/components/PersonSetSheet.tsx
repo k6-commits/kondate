@@ -406,6 +406,19 @@ function TimeFields({ body, onPick, onMove, onBlocked }: { body: Body; onPick: (
   );
 }
 
+/**
+ * 指で触れたら、離すまで画面を送らない。止めないと、指の動きが画面の送りに取られて、帯が付いてこない。
+ * CSS の touch-action は、SVG の中の形には効かない（Chrome）。React の onTouchStart では止められない（passive で聞いている）ので、じかに聞く。
+ */
+function holdPage(el: SVGPathElement | null) {
+  if (!el) return undefined;
+  const hold = (e: TouchEvent) => {
+    if (e.cancelable) e.preventDefault();
+  };
+  el.addEventListener('touchstart', hold, { passive: false });
+  return () => el.removeEventListener('touchstart', hold);
+}
+
 /** 24時間の時計（昼の12時が上）。緑の帯をなぞると、時間帯ごと動く。 */
 function Dial({ start, hours, onMove }: { start: number | null; hours: number; onMove: (start: number) => void }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -451,11 +464,12 @@ function Dial({ start, hours, onMove }: { start: number | null; hours: number; o
               const [x, y] = pointAt(DIAL, DIAL, DIAL_R, a);
               return <circle key={i} className="dial-end" cx={x.toFixed(2)} cy={y.toFixed(2)} r="17" />;
             })}
-            <path className="dial-window" d={arcPath(DIAL, DIAL, DIAL_R, from, to)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+            <path className="dial-window" d={arcPath(DIAL, DIAL, DIAL_R, from, to)} />
             {[from, to].map((a, i) => {
               const [x, y] = pointAt(DIAL, DIAL, DIAL_R, a);
               return <circle key={i} className="dial-knob" cx={x.toFixed(2)} cy={y.toFixed(2)} r="13" />;
             })}
+            <path ref={holdPage} className="dial-grab" d={arcPath(DIAL, DIAL, DIAL_R, from, to)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
           </>
         )}
       </svg>

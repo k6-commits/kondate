@@ -1193,12 +1193,14 @@ button.member-open {
   color: var(--kaki-strong);
 }
 
-/* 食べる時間の、24時間の時計。 */
+/* 食べる時間の、24時間の時計。背の低い画面では、下のバーに隠れないように、小さくする。 */
 .dial {
   position: relative;
-  width: min(300px, 100%);
+  width: clamp(240px, calc(100vh - 380px), 300px);
+  max-width: 100%;
   aspect-ratio: 1;
   margin: 4px auto 0;
+  container-type: inline-size;
 }
 
 .dial svg {
@@ -1231,13 +1233,6 @@ button.member-open {
   fill: none;
   stroke: var(--matsu);
   stroke-width: 34;
-  cursor: grab;
-  /* 帯をなぞっているあいだは、画面を送らない。 */
-  touch-action: none;
-}
-
-.dial-window:active {
-  cursor: grabbing;
 }
 
 .dial-end {
@@ -1246,7 +1241,19 @@ button.member-open {
 
 .dial-knob {
   fill: var(--paper-raised);
-  pointer-events: none;
+}
+
+/* 指でつかむ所（見えない）。帯より広く、両端の丸の外側まで。 */
+.dial-grab {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 48;
+  stroke-linecap: round;
+  cursor: grab;
+}
+
+.dial-grab:active {
+  cursor: grabbing;
 }
 
 .dial-text {
@@ -1262,7 +1269,7 @@ button.member-open {
 
 .dial-text b {
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: min(28px, 10cqi);
   line-height: 1;
 }
 

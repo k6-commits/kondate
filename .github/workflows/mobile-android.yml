@@ -180,7 +180,7 @@ jobs:
           mkdir -p shots
           nohup emulator -avd check -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
           [ ! -f app/before.apk ] || before=app/before.apk
-          node mobile/scripts/android-check.mjs --apk app/inspect.apk --before "$before" --timers app/timers.json --out shots --only "$ONLY" --name "$NAME" || { tail -25 shots/emulator.log; exit 1; }
+          node mobile/scripts/android-check.mjs --apk app/inspect.apk --before "$before" --timers app/timers.json --out shots --only "$ONLY" --name "$NAME" || { tail -25 shots/emulator.log; sudo dmesg | tail -15; exit 1; }
       - name: Mac から入れる係（mac/scripts/install.sh）の、スマホの分
         if: matrix.only == ''
         run: |

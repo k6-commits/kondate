@@ -351,6 +351,29 @@ describe('選べない目的と時間（無理をさせない）', () => {
     expect(savedBody().window).toEqual({ start: 13, hours: 8 });
     expect(slot('朝').getAttribute('aria-label')).toBe('朝、食べない時間');
   });
+
+  it('時計の帯は、指でなぞって動かせる（触れたら、画面の送りを止める。帯の外では止めない）', () => {
+    const set = setting({ ...mamaBody, goal: 'slim', window: { start: 9, hours: 12 } });
+    tab('時間');
+    const clock = () => set.querySelector('.dial-text')?.textContent;
+    const grab = set.querySelector('.dial-grab') as SVGPathElement;
+    // 止めないと、本物のスマホでは、指の動きが画面の送りに取られて、帯が付いてこない。
+    expect(fireEvent.touchStart(grab)).toBe(false);
+    expect(fireEvent.touchStart(set.querySelector('.dial-rest') as Element)).toBe(true);
+    // 時計の中心から見た、その時刻の向き（1時間は15度。jsdom では、時計の中心が 0, 0）。
+    const at = (hour: number) => ({ pointerId: 1, clientX: 100 * Math.sin(((hour - 12) * Math.PI) / 12), clientY: -100 * Math.cos(((hour - 12) * Math.PI) / 12) });
+    expect(clock()).toBe('9:0021:00');
+    fireEvent.pointerDown(grab, at(13));
+    fireEvent.pointerMove(grab, at(12));
+    expect(clock()).toBe('8:0020:00');
+    fireEvent.pointerMove(grab, at(11));
+    expect(clock()).toBe('7:0019:00');
+    fireEvent.pointerUp(grab, at(11));
+    fireEvent.pointerMove(grab, at(14));
+    expect(clock()).toBe('7:0019:00');
+    press('決める', set);
+    expect(savedBody().window).toEqual({ start: 7, hours: 12 });
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -36,8 +36,34 @@ final class AppUITests: XCTestCase {
         (place ?? page).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// その名前の物（ボタンでない札なども）。
+    @MainActor private func thing(_ name: String) -> XCUIElement {
+        page.descendants(matching: .any).matching(named(name)).firstMatch
+    }
+
     private func flat(_ name: String) -> String {
         name.filter { !$0.isWhitespace }
+    }
+
+    /// いま画面にあるつまみの、場所と、読み上げの値（同じ名前の、左右の［−］［＋］の囲みは、値がない）。
+    @MainActor private func slider(_ name: String) -> (frame: CGRect, value: String)? {
+        guard let whole = try? page.snapshot() else { return nil }
+        var rest: [any XCUIElementSnapshot] = [whole]
+        while let next = rest.popLast() {
+            if flat(next.label) == name, let value = next.value as? String, value.contains(where: { $0.isNumber }) { return (next.frame, value) }
+            rest += next.children
+        }
+        return nil
+    }
+
+    /// 画面の上を、指でなぞる。
+    @MainActor private func drag(_ from: CGPoint, _ to: CGPoint) {
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let origin = app.frame.origin
+        let start = corner.withOffset(CGVector(dx: from.x - origin.x, dy: from.y - origin.y))
+        let end = corner.withOffset(CGVector(dx: to.x - origin.x, dy: to.y - origin.y))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        settle(0.5)
     }
 
     /// いま画面にあるボタンの名前。1回の読み取りで全部（ボタンを1つずつ読むと、とても遅い）。
@@ -309,6 +335,69 @@ final class AppUITests: XCTestCase {
         picture("copied")
     }
 
+    /// 体に合わせる：家族の丸から、目的・からだ・時間・アレルギーを選ぶ。つまみと、時計の帯は、指でなぞって動かす。
+    @MainActor func test5Body() {
+        guard enter() else { return }
+        tap(tile("トーク"), "トーク")
+        let me = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "体に合わせる")).firstMatch
+        guard tap(me, "家族の丸", opens: thing("ダイエット")) else { return }
+        guard tap(thing("ダイエット"), "ダイエット", opens: button("あてはまらない")) else { return }
+        settle()
+        picture("body-check")
+        tap(button("あてはまらない"), "あてはまらない")
+        settle()
+        tap(button("つぎへ"), "つぎへ（からだ）")
+        settle()
+
+        guard var weight = slider("体重") else { return XCTFail("体重のつまみが、読み取れない") }
+        // 小さい iPhone では、下のバーに隠れているので、指で送って出す。
+        if weight.frame.maxY > button("つぎへ").frame.minY - 12 {
+            drag(CGPoint(x: weight.frame.midX, y: page.frame.midY), CGPoint(x: weight.frame.midX, y: page.frame.midY - 150))
+            settle()
+            weight = slider("体重") ?? weight
+        }
+        // つまみ（37〜97kg）の丸（幅 28）を、いまの所から、まん中まで。
+        func number(_ text: String) -> Double { Double(text.replacingOccurrences(of: "kg", with: "")) ?? 0 }
+        let track = weight.frame.insetBy(dx: 14, dy: 0)
+        drag(CGPoint(x: track.minX + track.width * CGFloat((number(weight.value) - 37) / 60), y: track.midY), CGPoint(x: track.midX, y: track.midY))
+        let kg = slider("体重")?.value ?? "なし"
+        note("体重のつまみ：\(weight.value) → \(kg)")
+        XCTAssertTrue((64.0...70.0).contains(number(kg)), "体重のつまみが、指に付いてこない（\(weight.value) → \(kg)）")
+        picture("body")
+
+        tap(button("つぎへ"), "つぎへ（時間）")
+        settle()
+        tap(thing("12時間"), "12時間")
+        settle()
+        guard let start = slider("食べはじめ") else { return XCTFail("食べはじめのつまみが、読み取れない") }
+        XCTAssertEqual(start.value, "7:00から19:00まで")
+        // 時計は、読み上げに出ない（下のつまみが、同じことを伝える）。［12時間］とつまみのあいだの、四角の中にある（上に 18、下に 14 あく）。
+        let top = thing("12時間").frame.maxY + 18
+        let size = start.frame.minY - 14 - top
+        let middle = CGPoint(x: start.frame.midX, y: top + size / 2)
+        /// 帯の上の、その時刻の所（昼の12時が上。1時間は15度）。
+        func spot(_ hour: Double) -> CGPoint {
+            let turn = CGFloat((hour - 12) * Double.pi / 12)
+            return CGPoint(x: middle.x + sin(turn) * size * 122 / 300, y: middle.y - cos(turn) * size * 122 / 300)
+        }
+        for (what, from, to, want) in [("帯", 13.0, 14.0, "8:00から20:00まで"), ("終わりの丸の外側", 20.4, 21.4, "9:00から21:00まで")] {
+            drag(spot(from), spot(to))
+            let now = slider("食べはじめ")?.value ?? "なし"
+            note("時計（大きさ \(Int(size))）の\(what)をなぞる → \(now)")
+            XCTAssertEqual(now, want, "時計の\(what)が、指に付いてこない")
+        }
+        picture("hours")
+
+        tap(button("つぎへ"), "つぎへ（アレルギー）")
+        settle()
+        picture("allergy")
+        let lunch = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "昼、")).firstMatch
+        guard tap(button("決める"), "決める", opens: lunch) else { return }
+        settle(5) // 「合わせました」の知らせが消えるまで。
+        picture("person")
+        tap(tile("トーク"), "トーク")
+    }
+
     /// 横に倒す。電話は縦のまま、iPad は横に広がる。
     @MainActor func test5Turned() {
         guard enter() else { return }
@@ -342,5 +431,8 @@ final class AppUITests: XCTestCase {
         note("画面全体の明るさ \(Int(light * 100))%")
         XCTAssertLessThan(light, 0.4, "暗くならない")
         screens("dark")
+        tap(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "ママ、")).firstMatch, "家族の丸")
+        settle()
+        picture("dark-本人")
     }
 }
