@@ -45,3 +45,10 @@ it('食べる時間の時計は、本文の見えている高さに合わせて�
   // 版や画面ごとの、別の大きさは決めない。
   expect(all.filter((r) => /(^|\s)\.dial$/.test(r.selector) && /\bwidth\s*:/.test(r.body)).map((r) => r.selector)).toEqual(['.dial']);
 });
+
+// 横にしたスマホは低いので、体に合わせる設定の札を上に貼りつけたままにすると、選ぶ所が数 px しか見えず、押せない。
+it('低い画面では、体に合わせる設定の札を、中身といっしょに送る', () => {
+  const css = readFileSync(DIR + 'personal.css', 'utf8');
+  const low = [...css.matchAll(/@media\s*\(max-height:\s*480px\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].flatMap(([, block]) => rules(block));
+  expect(low.filter((r) => r.selector === '.set-tabs').map((r) => r.body.trim())).toEqual(['position: static;']);
+});

@@ -1076,6 +1076,27 @@ button.member-open {
   font-weight: 700;
 }
 
+/* 横にしたスマホでは、札を絵と名前の1段にして、中身といっしょに送る。いつも上に出しておくと、選ぶ所がほとんど見えない。 */
+@media (max-height: 480px) {
+  .set-tabs {
+    position: static;
+  }
+}
+
+@media (max-height: 480px) and (min-width: 560px) {
+  .set-tab {
+    flex-direction: row;
+    justify-content: center;
+    gap: 5px;
+    min-height: 44px;
+    padding-block: 3px 0;
+  }
+  .set-tab .art {
+    width: 26px;
+    height: 26px;
+  }
+}
+
 .goals {
   display: grid;
   grid-template-columns: 1fr 1fr;

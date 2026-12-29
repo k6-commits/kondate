@@ -119,10 +119,20 @@ export const pwaOptions: Partial<VitePWAOptions> = {
  * 高さ 64px。見る人は隠せない）を出す。そのままだと、はじめの設定の［次へ］やメニューのボタンに重なり、押すと Netlify の
  * 案内が開く。枠が出ているあいだだけ、画面（.shell）の下をその高さの分あける（下の安全領域（iPhone のホームバー）の分は、
  * 画面がもうあけているので差し引く）。枠がないとき（手元・オフライン・バッジを切ったプロジェクト）は何もしない。
- * 枠の id と高さは、Netlify の script の中の値で、決まりとして公開されてはいない（変わったら、ここも直す）。
+ * 横にしたスマホでは高さが足りないので、下ではなく、枠のある右（幅 201px）をあけて、高さいっぱいに使う。案内を横に並べる幅
+ * （900px 以上）では、案内のほうを右に置いて、枠の上で終わらせる。
+ * 枠の id と大きさは、Netlify の script の中の値で、決まりとして公開されてはいない（変わったら、ここも直す）。
  */
-export const NETLIFY_BADGE_SPACE_CSS =
-  'body:has(> #nl-badge-frame) .shell { bottom: max(0px, calc(64px - env(safe-area-inset-bottom, 0px))); }';
+export const NETLIFY_BADGE_SPACE_CSS = `
+      body:has(> #nl-badge-frame) .shell { bottom: max(0px, calc(64px - env(safe-area-inset-bottom, 0px))); }
+      @media (max-height: 480px) and (min-width: 560px) {
+        body:has(> #nl-badge-frame) .shell { left: env(safe-area-inset-left, 0px); right: 201px; bottom: 0; }
+      }
+      @media (max-height: 480px) and (min-width: 900px) {
+        body:has(> #nl-badge-frame) .shell { left: 0; right: 0; flex-direction: row-reverse; padding-block: 0; }
+        body:has(> #nl-badge-frame) .about-col { margin-bottom: 64px; }
+      }
+    `;
 
 /**
  * PWA の版だけの <head> のタグ。説明・アイコン・ホーム画面のアプリの名前と表示・Netlify のバッジの分の余白。

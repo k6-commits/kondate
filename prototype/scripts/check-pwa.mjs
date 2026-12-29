@@ -154,6 +154,10 @@ const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m)
 if (!styles.some((css) => /body:has\(>\s*#nl-badge-frame\)\s+\.shell\s*\{[^}]*\bbottom\s*:/.test(css))) {
   problems.push('index.html：Netlify のバッジ（#nl-badge-frame）の分を画面の下にあける <style> がありません（vite.pwa.ts の NETLIFY_BADGE_SPACE_CSS）');
 }
+// 横にしたスマホ（低い画面）では、下ではなく右をあける。下をあけると、選ぶ所がほとんど見えなくなる。
+if (!styles.some((css) => /@media[^{]*\bmax-height\b[^{]*\{\s*body:has\(>\s*#nl-badge-frame\)\s+\.shell\s*\{(?=[^}]*\bright\s*:\s*\d+px)[^}]*\bbottom\s*:\s*0\s*;/.test(css))) {
+  problems.push('index.html：低い画面で、Netlify のバッジの分を下ではなく右にあける決まりがありません（vite.pwa.ts の NETLIFY_BADGE_SPACE_CSS）');
+}
 
 // ページが読み込む JS・CSS（vite が付けたもの）。
 const pageAssets = [
