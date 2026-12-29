@@ -77,8 +77,6 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, NSSharingServiceP
             notices.openSettings()
         case "grab":
             main?.grab(twice: args["twice"] as? Bool ?? false)
-        case "composing":
-            main?.composing(args["on"] as? Bool ?? false)
         case "ready":
             main?.ready()
         default:

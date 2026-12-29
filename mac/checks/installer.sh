@@ -80,6 +80,14 @@ second=$(pgrep -x kimetoku)
 check "新しいほうが開いている" test -n "$second" -a "$first" != "$second"
 check "取ってきた印は写っていない" unmarked "$APP"
 
+echo "== 開いたままのきめとくが、返事をしないとき"
+first=$(pgrep -x kimetoku)
+pkill -STOP -x kimetoku
+check "貼り付けた1行が、最後まで動く" paste stuck STATES=device
+sleep 3
+second=$(pgrep -x kimetoku)
+check "新しいほうが開いている" test -n "$second" -a "$first" != "$second"
+
 echo "== デスクトップのアイコンから開く"
 pkill -x kimetoku
 sleep 3

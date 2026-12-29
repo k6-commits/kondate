@@ -184,13 +184,9 @@ func spot(_ name: String) -> CGPoint {
     return at
 }
 
-/// 調べ物：本物のマウスの合図のように、押すたびに違う番号を付ける（NUMBERED）、合図の出どころを付ける（HID）。
-let pressNumber: Int64 = ProcessInfo.processInfo.environment["NUMBERED"] == nil ? 0 : Int64(Date().timeIntervalSince1970 * 20) % 30000 + 1
-let pressSource: CGEventSource? = ProcessInfo.processInfo.environment["HID"] == nil ? nil : CGEventSource(stateID: .hidSystemState)
 func mouse(_ type: CGEventType, _ at: CGPoint, clicks: Int64 = 1) {
-    let event = CGEvent(mouseEventSource: pressSource, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+    let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
     event?.setIntegerValueField(.mouseEventClickState, value: clicks)
-    if pressNumber > 0 { event?.setIntegerValueField(.mouseEventNumber, value: pressNumber) }
     event?.post(tap: .cghidEventTap)
     usleep(60_000)
 }

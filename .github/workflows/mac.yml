@@ -18,8 +18,8 @@ on:
         description: 組み立てずに、前の実行でできたアプリを試すとき、その実行の番号
         default: ''
       check:
-        description: 触って確かめる手順（mac/checks の中の名前）
-        default: walk.sh
+        description: 触って確かめる手順（mac/checks の中の名前。空白で区切って、いくつでも）
+        default: walk.sh taps.sh
       trial:
         description: 確かめる道具のほうを直しているとき（NG があっても、実行を失敗にしない）
         type: boolean
@@ -119,10 +119,16 @@ jobs:
         # 入れるところで NG が出ても、続けて見る（実行は失敗のまま）。
         if: ${{ !cancelled() && steps.japanese.outcome == 'success' }}
         continue-on-error: ${{ inputs.trial || false }}
-        timeout-minutes: 40
+        timeout-minutes: 30
         env:
-          CHECK: ${{ inputs.check || 'walk.sh' }}
-        run: bash "mac/checks/$CHECK" /Applications/きめとく.app shots
+          CHECKS: ${{ inputs.check || 'walk.sh taps.sh' }}
+        run: |
+          failed=
+          for check in $CHECKS; do
+            echo "=== $check"
+            bash "mac/checks/$check" /Applications/きめとく.app "shots/${check%.sh}" || failed=yes
+          done
+          [ ! "$failed" ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.build.outcome == 'success'
         with:

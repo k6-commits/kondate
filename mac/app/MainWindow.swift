@@ -5,20 +5,17 @@ import WebKit
 final class PageView: WKWebView {
     /// 明るい・暗いの見た目が変わった。
     var onLook: (() -> Void)?
-    /// 書きかけ（確定する前）の文字があるか（画面が知らせる）。
-    var isComposing = false
     /// 押した・離したの合図を、そのまま画面に渡しているところか。
     private var isDirect = false
-    /// 調べ物（checks/taps.sh）：none は前のまま、idle は書きかけの文字がないときだけ、always はいつも、そのまま渡す。
-    private lazy var mode = UserDefaults.standard.string(forKey: "direct") ?? "idle"
 
-    /// 日本語などの入力を使っていると、WebKit は、マウスの合図を先に入力の仕組みに見せて、答えが返ってから画面に渡す。
-    /// トラックパッドに軽く触れたとき（押す・離すが、ほとんど同時に来る）は、答えの順番が入れかわって、押したことにならないことがある
-    /// （https://bugs.webkit.org/show_bug.cgi?id=219670）。書きかけの文字がなければ、入力の仕組みに見せる用はないので、そのまま渡す。
+    /// 書く所にカーソルがあると、WebKit は、マウスの合図を先に文字の入力の仕組みに見せて、答えが返ってから画面に渡す。
+    /// トラックパッドに軽く触れたとき（押す・離すが、ほとんど同時に来る）は、日本語などの入力だと答えの順番が入れかわって、押したことに
+    /// ならないことがある（https://bugs.webkit.org/show_bug.cgi?id=219670）。それで、押す・離すは、入力の仕組みに見せずに、そのまま渡す。
+    /// 書きかけの文字があるときに押すと、文字はそのまま決まる（画面のほうが決めて、入力の仕組みにも知らせる）。
     override var inputContext: NSTextInputContext? { isDirect ? nil : super.inputContext }
 
     private func direct(_ pass: () -> Void) {
-        isDirect = mode == "always" || mode == "idle" && !isComposing
+        isDirect = true
         pass()
         isDirect = false
     }
@@ -158,9 +155,6 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.finishWithin, execute: once)
     }
 
-    /// 書きかけ（確定する前）の文字が、できた・なくなった。
-    func composing(_ on: Bool) { page.isComposing = on }
-
     // MARK: - 画面への知らせ
 
     /// 画面に知らせる（まだ描けていなければ、描けてから）。
@@ -296,7 +290,6 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// 画面を描く部品が落ちたら、読み直す（記録は残っている）。
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         isReady = false
-        page.isComposing = false
         page.load(URLRequest(url: WebFiles.start))
     }
 }
