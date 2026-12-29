@@ -1196,7 +1196,8 @@ button.member-open {
 /* 食べる時間の、24時間の時計。背の低い画面では、下のバーに隠れないように、小さくする。 */
 .dial {
   position: relative;
-  width: clamp(240px, calc(100vh - 380px), 300px);
+  /* 画面の高さから、上の段と下の段を引いた残り。小さいスマホで、輪の下が隠れないように、時刻や電池の帯の分も引く。 */
+  width: clamp(240px, calc(100vh - 380px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 300px);
   max-width: 100%;
   aspect-ratio: 1;
   margin: 4px auto 0;
