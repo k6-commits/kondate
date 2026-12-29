@@ -873,9 +873,11 @@ button.member-open {
   padding: 6px 16px 14px;
 }
 
+/* 文字を大きくしたスマホで入りきらないときは、ボタンを次の段に送る（隠れたり、切れたりしないように）。 */
 .pick-foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 10px 16px 14px;
@@ -887,9 +889,10 @@ button.member-open {
   padding-inline: 10px;
 }
 
-/* 開いてすぐは、前の知らせが残っていることがある。下のボタンに重ねない。 */
+/* 開いてすぐは、前の知らせが残っていることがある。下から出るこの画面には重ねず、上に出す。 */
 .app:has(.pick-foot) .toast-region {
-  bottom: calc(var(--menu-height) + 84px);
+  top: 12px;
+  bottom: auto;
 }
 
 .pick-go {
@@ -1350,15 +1353,16 @@ button.member-open {
   color: var(--paper-raised);
 }
 
-/* 下の帯：1日のカロリーと、今夜のごはん。 */
+/* 下の帯：1日のカロリーと、今夜のごはん。入りきらないときは、ボタンを次の段に送って、幅いっぱいにする。 */
 .set-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 10px 14px;
 }
 
 .set-sum {
-  flex: 1 1 auto;
+  flex: 1000 1 auto;
   min-width: 0;
   margin: 0;
   display: flex;
@@ -1393,7 +1397,7 @@ button.member-open {
 }
 
 .set-foot > .btn--big {
-  flex: none;
+  flex: 1 0 auto;
   width: auto;
   padding: 0 24px;
 }

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Android のエミュレーターで、アプリを人と同じように触って確かめる（GitHub の .github/workflows/mobile-android.yml から走る）。
 //
-//   node scripts/android-check.mjs --apk <組み立てた APK> --timers <check/timers.mjs の答え> --out <写真と記録を置く所> [--only unsupported|tablet]
-//   node scripts/android-check.mjs --web http://127.0.0.1:5460/ --port 9334 --out <…>   画面の流れだけを、Chromium で試す
+//   node scripts/android-check.mjs --apk <組み立てた APK> --timers <check/timers.mjs の答え> --out <写真と記録を置く所> [--only unsupported|tablet] [--before <前の版の APK>]
+//   node scripts/android-check.mjs --web http://127.0.0.1:5460/ --port 9334 --out <…> [--size 1280x800]   画面の流れだけを、Chromium で試す
 //
 // APK は、KIMETOKU_INSPECT=1 で同期した物（画面の中を外から見られる）。端末は google_apis の像（adb root ができる）。
+// --before を付けると、先に前の版を入れて家族を設定し、その上から新しい版を入れる（いま使っている人の、更新と同じ順）。
 // 1つ失敗しても、残りの確認を続ける。どれか失敗したら、終わりに 1 を返す。写真は、確認ごとに1枚ずつ残す。
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -13,7 +14,7 @@ import * as phone from './check/adb.mjs';
 import { Page, sleep, until } from './check/page.mjs';
 
 const { values: opt } = parseArgs({
-  options: { apk: { type: 'string' }, timers: { type: 'string' }, out: { type: 'string', default: 'check' }, only: { type: 'string' }, web: { type: 'string' }, port: { type: 'string', default: '9333' }, name: { type: 'string', default: 'Android' } },
+  options: { apk: { type: 'string' }, timers: { type: 'string' }, out: { type: 'string', default: 'check' }, only: { type: 'string' }, before: { type: 'string' }, web: { type: 'string' }, port: { type: 'string', default: '9333' }, size: { type: 'string', default: '412x915' }, name: { type: 'string', default: 'Android' } },
 });
 
 const APP = 'app.netlify.kimetoku.trial';
@@ -99,7 +100,15 @@ const now = () => Date.now() + ahead;
 
 /** 動いているアプリの画面につなぐ。first：画面が始まったと分かる物。途中で画面が作り直されて切れたら、もう一度つなぐ。 */
 async function connect(first = '#root > *', left = 2) {
-  if (web) return page.connect();
+  if (web) {
+    // 画面の広さの指定は、つなぎ直すと消える。
+    await page.connect();
+    const [width, height] = opt.size.split('x').map(Number);
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await page.js(() => location.reload());
+    await sleep(1000);
+    return;
+  }
   try {
     await attach(first);
   } catch (e) {
@@ -162,6 +171,35 @@ async function tapAt(x, y) {
 async function tap(q, ms) {
   const { x, y } = await page.locate(typeof q === 'string' ? { text: q } : q, ms);
   await tapAt(x, y);
+}
+
+/** 画面の中を、指でなぞる（CSS の px。[横, 縦] から [横, 縦] まで）。 */
+async function swipe(from, to, ms = 600) {
+  if (web) {
+    const at = (t) => ({ x: from[0] + (to[0] - from[0]) * t, y: from[1] + (to[1] - from[1]) * t, button: 'left', buttons: 1, clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at(0) });
+    for (let i = 1; i <= 12; i++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at(i / 12) });
+    return page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at(1) });
+  }
+  return phone.shell(`input swipe ${[...(await place(...from)), ...(await place(...to))].join(' ')} ${ms}`);
+}
+
+/** つまみ（input range）を、いまの所から、横幅の to（0〜1）の所まで、指で動かす。動かす前とあとの、値と、縦の場所を返す。 */
+async function slide(sel, to) {
+  const { x, y } = await page.locate({ sel });
+  const look = () =>
+    page.js((s) => {
+      const e = document.querySelector(s);
+      const r = e.getBoundingClientRect();
+      return { value: Number(e.value), left: r.left, width: r.width, top: Math.round(r.top), share: (Number(e.value) - Number(e.min)) / (Number(e.max) - Number(e.min)) };
+    }, sel);
+  const before = await look();
+  // つまみの丸は、端では、丸の半分（13px）だけ内側にある。
+  const at = (share) => before.left + 13 + (before.width - 26) * share;
+  must(Math.abs(x - (before.left + before.width / 2)) < 2, 'つまみの場所が読めない');
+  await swipe([at(before.share), y], [at(to), y]);
+  await sleep(400);
+  return { before, after: await look() };
 }
 
 const shows = (what, q, ms) => until(`${what} が出ない`, () => page.has(typeof q === 'string' ? { text: q } : q), ms);
@@ -284,6 +322,119 @@ async function notices() {
   });
 }
 
+/** 前の版で作った記録が、上から新しい版を入れても残るか。 */
+async function updated() {
+  await check('前の版の上から、新しい版を入れる（記録が残る）', async (note) => {
+    const version = async () => /versionName=(\S+)/.exec(await phone.shell(`dumpsys package ${APP} | grep -m1 versionName`))[1];
+    const [was, before] = [await version(), await state()];
+    page.close();
+    await phone.adb('install', '-r', resolve(opt.apk));
+    await launch();
+    await connect();
+    await shows('トーク', { sel: '.tile', text: 'トーク' }, 20_000);
+    const [is, after] = [await version(), await state()];
+    note(`${was} → ${is}`);
+    for (const key of ['household', 'meals', 'shopping', 'history', 'inventory']) must(JSON.stringify(after[key]) === JSON.stringify(before[key]), `記録が変わった（${key}）`);
+    const list = await until('通知の予約が、なくなった', async () => ((await booked()).length > 0 ? booked() : null), 15_000);
+    note(`家族${after.household.members.length}人・献立${after.meals.length}日分・通知の予約${list.length}件が、そのまま`);
+    await settled('updated');
+  });
+}
+
+/** 体に合わせる：トークの上の家族の丸から、目的・からだ・時間・アレルギーを選び、その人の画面と、盛りつけまで。 */
+async function personal() {
+  const me = async () => (await state()).household.members[0].body;
+  await check('体に合わせる（目的・からだ・時間・アレルギーを選ぶ。つまみと時計は、指でなぞる）', async (note) => {
+    await tap({ sel: '.tile', text: 'トーク' });
+    await sleep(500);
+    await shot('people');
+    await tap({ sel: '.people-one' });
+    await shows('目的', { sel: '.goal' });
+    await fits('目的');
+    await tap({ sel: '.goal', text: 'ダイエット' });
+    await shows('はじめる前の確かめ', 'あてはまらない');
+    await sleep(500);
+    await shot('body-check');
+    if (!web) {
+      await back();
+      await until('［戻る］で、確かめが閉じない', async () => !(await page.has({ text: 'あてはまらない' })));
+      must(await page.has({ sel: '.goal' }), '［戻る］で、設定の画面まで閉じた');
+      await tap({ sel: '.goal', text: 'ダイエット' });
+    }
+    await tap('あてはまらない');
+    await tap('つぎへ');
+    const kg = await slide('input[aria-label="体重"]', 0.5);
+    note(`体重のつまみ：${kg.before.value} → ${kg.after.value}kg`);
+    must(kg.after.value !== kg.before.value && Math.abs(kg.after.share - 0.5) < 0.06, '体重のつまみが、指に付いてこない');
+    must(kg.after.top === kg.before.top, 'つまみを動かすと、画面が動く');
+    await tap({ sel: '[role="group"][aria-label="体重"] .pm-btn', text: '増やす' });
+    const set = await page.js(() => Number(document.querySelector('[role="group"][aria-label="体重"] .num').textContent));
+    must(Math.abs(set - kg.after.value - 0.1) < 0.01, `［＋］で 0.1kg ふえない（${kg.after.value} → ${set}）`);
+    await fits('からだ');
+    await shot('body');
+    await tap('つぎへ');
+    await tap({ sel: '.hour', text: '12時間' });
+    await page.locate({ sel: '.dial svg' });
+    // 緑の帯（7〜19時）の、13時の所をつかんで、15時の所まで、時計の上をなぞる（昼の12時が上。1時間は15度）。
+    const at = await page.js(() => {
+      const r = document.querySelector('.dial svg').getBoundingClientRect();
+      const on = (hour) => [r.left + r.width / 2 + Math.sin(((hour - 12) * Math.PI) / 12) * r.width * (122 / 300), r.top + r.height / 2 - Math.cos(((hour - 12) * Math.PI) / 12) * r.width * (122 / 300)];
+      return [on(13), on(15)];
+    });
+    await swipe(at[0], at[1], 700);
+    await sleep(400);
+    const hours = (await text('.dial-text')).match(/\d+:\d\d/g).join('−');
+    note(`時計の帯：7:00−19:00 → ${hours}`);
+    must(hours === '9:00−21:00', '時計の帯が、指に付いてこない');
+    await fits('時間');
+    await shot('hours');
+    await tap('つぎへ');
+    await shows('アレルギー', { sel: '.set-tab', text: 'アレルギー' });
+    await fits('アレルギー');
+    await shot('allergy');
+    await tap('決める');
+    await shows('本人の画面', { sel: '.slot' });
+    const body = await me();
+    must(body.goal === 'slim' && body.window?.start === 9 && body.window.hours === 12 && body.weightKg === set, `選んだとおりに残っていない（${JSON.stringify(body)}）`);
+    await until('知らせが消えない', async () => !(await page.js(() => document.querySelector('.toast'))), 12_000);
+    await fits('本人の画面');
+    await shot('person');
+    note(`1日の目安と、食べる時間：${/[\d,]+ kcal/.exec(await text('.day-of'))?.[0]}・${await text('.time-pill')}`);
+  });
+
+  await check('食べた物を選ぶ・ごはんのつまみ・盛りつけ・体重の記録', async (note) => {
+    await tap({ sel: '.slot', starts: '昼' });
+    await tap({ sel: '.food-tile', text: 'おにぎり' });
+    await sleep(400);
+    await shot('food');
+    await tap({ sel: '.pick-go' });
+    await shows('選んだ昼', { sel: '.slot', starts: '昼、おにぎり' });
+    const rice = await slide('.rice-card input[type="range"]', 0.2);
+    note(`ごはんのつまみ：${rice.before.value} → ${rice.after.value}g`);
+    must(rice.after.value < rice.before.value, 'ごはんのつまみが、指に付いてこない');
+    must(rice.after.top === rice.before.top, 'つまみを動かすと、画面が動く');
+    must((await me()).rice > 0, '動かしたごはんの量が、残っていない');
+    await tap({ sel: '.side--left' });
+    await shows('体重の画面', { sel: '.pick' });
+    await sleep(500);
+    await fits('体重');
+    await shot('weight');
+    if (web) for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    else await back();
+    await until('体重の画面が閉じない', async () => !(await page.has({ sel: '.pick' })));
+    must(await page.has({ sel: '.slot' }), '［戻る］で、本人の画面まで閉じた');
+    await tap({ sel: '.to-plate' });
+    await shows('盛りつけ', { sel: '.plate-view, .bowls' });
+    await sleep(500);
+    await fits('盛りつけ');
+    await shot('plate');
+    if (web) return;
+    const list = (await booked()).filter((n) => n.title === '今日の夕食');
+    must(list.length > 0 && list.every((n) => n.body.includes('ママは21時まで')), `夕食の通知に、食べる時間の終わりがない（${list[0]?.body}）`);
+    note(`夕食の通知：${list[0].body.replace(/\n/g, '／')}`);
+  });
+}
+
 /** 画面を1つずつ開いて、はみ出していないかを見て、写す。more：メニューにない画面も。 */
 async function screens(tag, more = false) {
   await tap({ sel: '.tile', text: '今日のごはん' });
@@ -301,6 +452,16 @@ async function screens(tag, more = false) {
     await sleep(700);
     await fits(name);
     await shot(`${tag}-${name}`);
+  }
+  // 体を入れたあとなら、その3つの画面も（文字を大きくしたときも、必ず見る）。
+  if ((await state()).household.members[0].body) {
+    for (const [at, name, sel] of [['person', '本人の画面', '.slot'], ['person-set', '体の設定', '.set-tab'], ['plate', '盛りつけ', '.bowls']]) {
+      await page.js((h) => void (location.hash = h), at);
+      await until(`${name} が開かない`, () => page.has({ sel }));
+      await sleep(700);
+      await fits(name);
+      await shot(`${tag}-${name}`);
+    }
   }
   await tap({ sel: '.tile', text: 'トーク' });
   await sleep(500);
@@ -797,10 +958,9 @@ async function unsupported() {
 // ---------------------------------------------------------------- 流れ
 
 if (web) {
-  await connect();
-  await page.send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });
   await firstRun();
   await notices();
+  await personal();
   await check('それぞれの画面', () => screens('light', true));
   await timers();
 } else {
@@ -821,13 +981,15 @@ if (web) {
   if (opt.only === 'unsupported') await sleep(20_000);
   else await setClock(nextMonday());
   console.log(`端末：${await phone.shell('getprop ro.product.model; getprop ro.build.version.release; getprop persist.sys.locale; date')}`.replace(/\n/g, '・'));
-  await phone.adb('install', '-r', resolve(opt.apk));
+  await phone.adb('install', '-r', resolve((opt.only !== 'unsupported' && opt.before) || opt.apk));
   if (opt.only !== 'unsupported') await phone.calm();
   if (opt.only === 'unsupported') {
     await unsupported();
   } else {
     await firstRun();
     await notices();
+    if (opt.before) await updated();
+    await personal();
     await check('それぞれの画面', () => screens('light', true));
     await pressing();
     await turned();

@@ -1,6 +1,9 @@
 # スマホアプリ（mobile/）を Android で組み立てる（iPhone は、もう1つのファイル）。push のたびに、組み立てとテスト。
 # 手で動かしたとき（Actions → スマホアプリ（Android）→ Run workflow）は、エミュレーターの中で、人と同じように触って確かめるところまで。
-# 写真と、スマホに入れて試せるアプリ（kimetoku-trial.apk）は、実行の画面のいちばん下の Artifacts に残る。鍵や秘密は使わない。
+# 前に配った版があれば、それを先に入れて家族を設定し、その上から新しい版を入れて、記録が残ることも確かめる。
+# publish を選ぶと、確かめがすべて通ったあとで、だれでも取れるダウンロードのリンクにする（版が上がっても、リンクは同じ）：
+#   https://github.com/k6-commits/kondate/releases/download/android/kimetoku.apk
+# 写真と、スマホに入れて試せるアプリ（kimetoku-trial.apk）は、実行の画面のいちばん下の Artifacts にも残る。鍵や秘密は使わない。
 name: スマホアプリ（Android）
 
 on:
@@ -14,6 +17,14 @@ on:
       - .github/workflows/mobile-android.yml
       - '!**.md'
   workflow_dispatch:
+    inputs:
+      before:
+        description: 前に配った版（コミットの番号。空なら、いまダウンロードできる版＝タグ android）
+        default: ''
+      publish:
+        description: 確かめがすべて通ったら、だれでも取れるダウンロードのリンクにする
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,13 +38,17 @@ jobs:
     name: Android を組み立てる
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.tools.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: 道具をそろえる
+        id: tools
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "version=$(node -p "require('./mobile/package.json').version")" >> "$GITHUB_OUTPUT"
           node --version
           npm ci --prefix prototype --no-audit --no-fund
           npm ci --prefix mobile --no-audit --no-fund
@@ -69,9 +84,51 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  android-before:
+    name: 前に配った版を組み立てる
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    outputs:
+      there: ${{ steps.find.outputs.there }}
+    steps:
+      - name: 前に配った版をさがす
+        id: find
+        env:
+          BEFORE: ${{ inputs.before }}
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if git fetch -q --depth 1 origin "${BEFORE:-refs/tags/android}"; then
+            git checkout -q FETCH_HEAD
+            git log -1 --format='%H %s'
+            echo there=1 >> "$GITHUB_OUTPUT"
+          elif [ -n "$BEFORE" ]; then
+            echo "$BEFORE がありません"; exit 1
+          else
+            echo '前に配った版は、まだない'
+          fi
+      - name: 組み立てる（画面の中を外から見られる形で）
+        if: steps.find.outputs.there
+        env:
+          KIMETOKU_INSPECT: '1'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          npm ci --prefix prototype --no-audit --no-fund
+          npm ci --prefix mobile --no-audit --no-fund
+          (cd mobile && npm run sync:android && cd android && ./gradlew --no-daemon assembleTrial)
+          mv mobile/android/app/build/outputs/apk/trial/app-trial.apk before.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.find.outputs.there
+        with:
+          name: before
+          path: before.apk
+          retention-days: 3
+          if-no-files-found: error
+
   android-check:
     name: ${{ matrix.name }} で確かめる
-    needs: android-build
+    needs: [android-build, android-before]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -91,6 +148,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android
+          path: app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.android-before.outputs.there && matrix.only != 'unsupported'
+        with:
+          name: before
           path: app
       - name: エミュレーターを入れる
         env:
@@ -117,7 +179,8 @@ jobs:
         run: |
           mkdir -p shots
           nohup emulator -avd check -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -timezone Asia/Tokyo > shots/emulator.log 2>&1 &
-          node mobile/scripts/android-check.mjs --apk app/inspect.apk --timers app/timers.json --out shots --only "$ONLY" --name "$NAME" || { tail -25 shots/emulator.log; exit 1; }
+          [ ! -f app/before.apk ] || before=app/before.apk
+          node mobile/scripts/android-check.mjs --apk app/inspect.apk --before "$before" --timers app/timers.json --out shots --only "$ONLY" --name "$NAME" || { tail -25 shots/emulator.log; exit 1; }
       - name: Mac から入れる係（mac/scripts/install.sh）の、スマホの分
         if: matrix.only == ''
         run: |
@@ -140,3 +203,41 @@ jobs:
           name: shots-${{ matrix.slug }}
           path: shots
           retention-days: 14
+
+  android-publish:
+    name: ダウンロードできるようにする
+    needs: [android-build, android-check]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+          path: app
+      - name: GitHub の Release に置く
+        # タグは、いつも android。版が上がるたびに、タグを新しいコミットに移して、ファイルを入れ替える（Mac の mac-v… とは別）。
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: きめとく（Android）${{ needs.android-build.outputs.version }}
+          NOTES: |
+            Android 8 以降のスマホで使えます。
+
+            1. スマホで、下の「kimetoku.apk」を押して、ダウンロードします。
+            2. ダウンロードしたファイルを開いて、［インストール］を押します。「この提供元のアプリを許可」と出たら、許します。
+
+            前の版が入っているときは、そのまま上から入れます。記録は残ります。記録は、そのスマホの中だけにあります。
+        run: |
+          cp app/kimetoku-trial.apk kimetoku.apk
+          sha256sum kimetoku.apk
+          if gh release view android > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/android" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release upload android kimetoku.apk --clobber
+            gh release edit android --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create android kimetoku.apk --target "$GITHUB_SHA" --latest=false --title "$TITLE" --notes "$NOTES"
+          fi
+          echo "[ダウンロード]($GITHUB_SERVER_URL/$GH_REPO/releases/download/android/kimetoku.apk)" >> "$GITHUB_STEP_SUMMARY"
