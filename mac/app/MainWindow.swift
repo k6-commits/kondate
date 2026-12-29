@@ -296,6 +296,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// 画面を描く部品が落ちたら、読み直す（記録は残っている）。
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         isReady = false
+        page.isComposing = false
         page.load(URLRequest(url: WebFiles.start))
     }
 }

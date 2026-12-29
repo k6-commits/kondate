@@ -17,10 +17,12 @@ xcrun swiftc -O -swift-version 5 "$HERE/touch.swift" -o "$T" || exit 1
 
 say() { echo "$1" | tee -a "$OUT/results.txt"; }
 bad=0
-# 今週の献立にしてから、並びの［家族と設定］を押して、その画面が出るか。
+# 今週の献立にして、書く所にカーソルを置いてから、並びの［家族と設定］を押して、その画面が出るか。
+# カーソルが書く所にあるときだけ、WebKit は、マウスの合図を入力の仕組みに見せる。
 once() {
   "$T" key cmd+2
   "$T" gone 家族を加える 5 > /dev/null || return 1
+  "$T" click きめとくへの書き込み || return 1
   sleep 0.5
   "$T" "$1" 家族と設定 && "$T" wait 家族を加える 1.5 > /dev/null 2>&1
 }
