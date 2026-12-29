@@ -54,7 +54,7 @@ static NSString *situation(void) {
                                       front.className, (long)front.windowNumber, modal.className, key.firstResponder.class, (unsigned long)NSEvent.pressedMouseButtons, recognizers(YES)];
 }
 
-static NSString *const listen =
+static NSString *const earsOnPage =
     @"(() => { if (window.__seen) return; window.__seen = [];"
      "for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dragstart', 'contextmenu'])"
      " addEventListener(t, (e) => window.__seen.push(t + '(' + Math.round(e.clientX) + ',' + Math.round(e.clientY) + ' ' + (e.target?.closest?.('button,a,input,textarea')?.textContent?.slice(0, 12) || e.target?.tagName) + ')'), true); })()";
@@ -224,7 +224,7 @@ static void begin(void) {
                                               return event;
                                           }];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        [page() evaluateJavaScript:listen completionHandler:nil];
+        [page() evaluateJavaScript:earsOnPage completionHandler:nil];
         say([NSString stringWithFormat:@"部品：%@", recognizers(NO)]);
         features();
     });
