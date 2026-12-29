@@ -3,6 +3,7 @@
 # 手で動かしたとき（Actions → スマホアプリ（iPhone）→ Run workflow）は、シミュレーターの中で、人と同じように触って確かめるところも。
 # 写真は、実行の画面のいちばん下の Artifacts に残る。鍵や秘密は使わない（実機やストアに入れるアプリは、ここでは作らない）。
 # GitHub の Mac は数が少なく、15分のうちに空かないと、始まらないまま取り消される（あとで、もう一度動かす）。だから、1台で順に済ませる。
+# Apple のチップの Mac が足りない日は、古い iOS だけなら Intel の Mac でも確かめられる（old_mac を macos-15-intel に。遅い）。
 name: スマホアプリ（iPhone）
 
 on:
@@ -14,17 +15,32 @@ on:
       - mobile/capacitor.config.ts
       - .github/workflows/mobile-ios.yml
   workflow_dispatch:
+    inputs:
+      new:
+        description: 新しい iPhone と iPad も確かめる
+        type: boolean
+        default: true
+      old:
+        description: 確かめる古い iOS（小さい iPhone）の並び
+        default: '["16.4", "17.5"]'
+      old_mac:
+        description: 古い iOS を確かめる Mac（空かないときは macos-15-intel）
+        default: macos-15
+      old_tests:
+        description: 古い iOS で確かめること（空なら全部。例：test1FirstRun,test5Body）
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: mobile-ios-${{ github.ref }}
+  group: mobile-ios-${{ github.ref }}-${{ inputs.old_mac || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
   ios:
     name: iPhone と iPad
+    if: github.event_name != 'workflow_dispatch' || inputs.new
     runs-on: xcode-27
     timeout-minutes: 120
     steps:
@@ -84,11 +100,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ios: ['16.4', '17.5']
-    runs-on: macos-15
+        ios: ${{ fromJSON(inputs.old || '["16.4", "17.5"]') }}
+    runs-on: ${{ inputs.old_mac || 'macos-15' }}
     timeout-minutes: 120
     env:
       IOS: ${{ matrix.ios }}
+      TESTS: ${{ inputs.old_tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +115,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.3.app
           xcodebuild -version
           # この Mac のいつもの Node は古いので、置いてある 24 を使う。
-          node=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/arm64/bin | tail -1)
+          node=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/*/bin | tail -1)
           echo "$node" >> "$GITHUB_PATH"
           PATH="$node:$PATH"
           npm ci --prefix prototype --no-audit --no-fund
@@ -116,7 +133,7 @@ jobs:
           xcrun simctl create "iPhone SE $IOS" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "com.apple.CoreSimulator.SimRuntime.iOS-${IOS/./-}"
       - name: 触って確かめる
         working-directory: mobile
-        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out "../shots/old-$IOS" --device "iPhone SE $IOS"
+        run: node scripts/ios-check.mjs --built "$RUNNER_TEMP/sim" --out "../shots/old-$IOS" --device "iPhone SE $IOS" ${TESTS:+--tests "$TESTS"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
