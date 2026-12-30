@@ -30,5 +30,5 @@ export default defineConfig({
     reportCompressedSize: false,
   },
   server: { host: true, port: 5174 },
-  test: { globals: true, environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { globals: true, environment: 'node', include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'] },
 });

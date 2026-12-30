@@ -104,8 +104,11 @@ const now = () => Date.now() + ahead;
 /** 動いているアプリの画面につなぐ。first：画面が始まったと分かる物。途中で画面が作り直されて切れたら、もう一度つなぐ。 */
 async function connect(first = '#root > *', left = 2) {
   if (web) {
-    // 画面の広さの指定は、つなぎ直すと消える。
+    // 画面の広さと時計の指定は、つなぎ直すと消える。時計は、エミュレーターと同じ月曜の朝にする（めんの日には、ごはんのつまみが出ない）。
     await page.connect();
+    ahead ||= nextMonday() - Date.now();
+    await page.send('Page.enable');
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${moveClock})(${ahead})` });
     const [width, height] = opt.size.split('x').map(Number);
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -131,6 +134,19 @@ async function attach(first) {
   ahead = (await page.js(() => Date.now())) - Date.now();
   origin = null;
 }
+
+/** ページの中で動かす：時計を ms だけ進める。 */
+const moveClock = (ms) => {
+  const real = Date;
+  globalThis.Date = class extends real {
+    constructor(...at) {
+      super(...(at.length ? at : [real.now() + ms]));
+    }
+    static now() {
+      return real.now() + ms;
+    }
+  };
+};
 
 /** 端末の時計を合わせる（日本時間）。 */
 async function setClock(at) {

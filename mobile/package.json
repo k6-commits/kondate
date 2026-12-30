@@ -1,7 +1,7 @@
 {
   "name": "kimetoku-mobile",
   "private": true,
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "きめとくのスマホアプリ（Android・iPhone）。画面と計算は ../prototype のものを、そのまま使う",
   "type": "module",
   "engines": {

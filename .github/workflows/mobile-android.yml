@@ -29,9 +29,10 @@ on:
 permissions:
   contents: read
 
+# 新しい push が来たら、前の push の分はやめる。手で動かした分は、ダウンロードのリンクを入れ替えている途中かもしれないので、やめない。
 concurrency:
-  group: mobile-android-${{ github.ref }}
-  cancel-in-progress: true
+  group: mobile-android-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   android-build:
@@ -218,10 +219,15 @@ jobs:
     needs: [android-build, android-check]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
+      # 置く手順（scripts/publish-android.mjs）だけを使う。書き込める鍵を渡すので、よその部品は入れない。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android
@@ -229,6 +235,7 @@ jobs:
       - name: GitHub の Release に置く
         # タグは、いつも android（Mac の mac-v… とは別）。版が上がっても、タグは動かさず、ファイルと文だけを入れ替える
         # （この鍵では、タグを動かすのを断られることがある：403）。どのコミットの版かは、文のおわりに書く。前に配った版をさがすときに読む。
+        # 途中で失敗したら、前のファイルと文に戻る（リンクは切れない）。
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -243,12 +250,5 @@ jobs:
 
             この版の元：${{ github.sha }}
         run: |
-          cp app/kimetoku-trial.apk kimetoku.apk
-          sha256sum kimetoku.apk
-          if gh release view android > /dev/null 2>&1; then
-            gh release upload android kimetoku.apk --clobber
-            gh release edit android --title "$TITLE" --notes "$NOTES"
-          else
-            gh release create android kimetoku.apk --target "$GITHUB_SHA" --latest=false --title "$TITLE" --notes "$NOTES"
-          fi
+          node mobile/scripts/publish-android.mjs app/kimetoku-trial.apk
           echo "[ダウンロード]($GITHUB_SERVER_URL/$GH_REPO/releases/download/android/kimetoku.apk)" >> "$GITHUB_STEP_SUMMARY"
