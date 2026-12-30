@@ -1,7 +1,7 @@
 // 家族と設定の、1人分の行：丸（今日の輪）と名前と、目的・除外の絵。押すと、その人の画面が開く（まだなら、体の設定から）。
 import type { Catalog, Exclusion, Member } from '../../engine';
 import { ingredientArt } from '../art';
-import { GOAL_ART, GOAL_LABEL, allergenArt, allergenShort, eatsWithUs } from '../personal';
+import { ASK_NOTE, GOAL_ART, GOAL_LABEL, allergenArt, eatsWithUs, exclusionName } from '../personal';
 import type { Person } from '../personal';
 import { cls } from '../lib';
 import { Art } from './Art';
@@ -12,12 +12,10 @@ import { Who } from './Who';
 const MAX_CHIPS = 4;
 
 function chipOf(e: Exclusion, catalog: Catalog): { key: string; name: string; art: string | null; severe: boolean } {
-  if (e.type === 'allergen') {
-    const a = catalog.allergens.find((x) => x.id === e.id);
-    return { key: `a-${e.id}`, name: a ? allergenShort(a) : e.id, art: allergenArt(e.id), severe: !!e.severe };
-  }
-  if (e.type === 'ingredient') return { key: `i-${e.id}`, name: catalog.ingredientById.get(e.id)?.name ?? e.id, art: ingredientArt(e.id), severe: false };
-  return { key: `t-${e.text}`, name: e.text, art: null, severe: false };
+  const name = exclusionName(e, catalog);
+  if (e.type === 'allergen') return { key: `a-${e.id}`, name, art: allergenArt(e.id), severe: !!e.severe };
+  if (e.type === 'ingredient') return { key: `i-${e.id}`, name, art: ingredientArt(e.id), severe: false };
+  return { key: `t-${e.text}`, name, art: null, severe: false };
 }
 
 export function MemberRow({ member, person, mark, catalog, onOpen }: { member: Member; person: Person | undefined; mark: Person['mark']; catalog: Catalog; onOpen?: () => void }) {
@@ -27,12 +25,13 @@ export function MemberRow({ member, person, mark, catalog, onOpen }: { member: M
   const unused = !eatsWithUs(member) && chips.length > 0;
   const inside = (
     <>
-      <Who mark={mark} ring={person?.ring} size={44} />
+      <Who mark={mark} ring={person?.ring} dot={!!person?.ask} size={44} />
       <span className="member-main">
         <span className="member-name">{member.nickname}</span>
         <span className="sr-only member-sub">{memberLine(member)}</span>
         <span className={cls('member-ex', !unused && 'sr-only')}>{exclusionLine(member, catalog)}</span>
         {goal ? <span className="sr-only">目的：{GOAL_LABEL[goal]}</span> : null}
+        {person?.ask ? <span className="sr-only">{ASK_NOTE}</span> : null}
         {!unused && (goal || chips.length > 0) ? (
           <span className="member-chips" aria-hidden="true">
             {goal ? <Art name={GOAL_ART[goal]} size={26} /> : null}

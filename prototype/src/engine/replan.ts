@@ -39,7 +39,8 @@ import {
 import { checkDishSafetyFor, isAllowed } from './safety';
 import { buildShoppingLists, releaseBought } from './shopping';
 import { setStock } from './state';
-import { addBotMessage, nextId, normalizeJa, uniq } from './util';
+import { DONE_HOUR, dinnerOn } from './intake';
+import { addBotMessage, clone, nextId, normalizeJa, uniq } from './util';
 import { seedFrom } from './rng';
 import { BTN_SHOPPING, BTN_WEEK, addWeekMessage, mealActions } from './messages';
 import { backHomeHint, dateLabel, dayWord, dishName, mealTitle, namesLine, servingsText } from './text';
@@ -1199,6 +1200,24 @@ export function absence(
   for (const r of unknown) askWho(s, [date], r);
 }
 
+/**
+ * 体に合わせた人が画面で記録した「今夜の夕食」が、いま決まったこと（食べる・食べない）と食い違うなら、その記録を消す
+ * （あとから言ったことを優先する）。
+ */
+function dropDinnerRecord(s: AppState, date: ISODate, who: Member[], eats: boolean): void {
+  for (const { body } of who) {
+    const day = body?.log?.[date];
+    if (!body || !day?.dinner || day.dinner.foods.includes('plan') === eats) continue;
+    const { dinner: _, ...rest } = day;
+    if (Object.keys(rest).length > 0) body.log = { ...body.log, [date]: rest };
+    else {
+      const { [date]: _day, ...log } = body.log ?? {};
+      if (Object.keys(log).length > 0) body.log = log;
+      else delete body.log;
+    }
+  }
+}
+
 function absenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[]): void {
   const meal = mealOn(s, date);
   if (!meal) {
@@ -1219,6 +1238,7 @@ function absenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[]):
   const newly = who.filter((m) => !meal.absentMemberIds.includes(m.id));
   meal.absentMemberIds = [...new Set([...meal.absentMemberIds, ...who.map((m) => m.id)])];
   meal.servings = servingsFor(s.household, meal.absentMemberIds);
+  dropDinnerRecord(s, date, who, false);
   // 家族が決めた日（自分で替えた・特売で替えた・今日は無理で決めた日）は、その印を残す（作り直しやリクエストで上書きしない）。
   if (meal.changedBy !== 'user' && meal.changedBy !== 'sale') meal.changedBy = 'absence';
   refreshShopping(s, catalog);
@@ -1316,7 +1336,8 @@ function multiDayRun(s: AppState, meals: PlannedMeal[]): PlannedMeal[] | null {
   return long.length === 1 ? long[0] : null;
 }
 
-function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[], everyone: boolean, dated: boolean, text = ''): void {
+/** 戻り値：戻った人の除外に当たる料理があって、替えた（または、替えられなかった）か。 */
+function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[], everyone: boolean, dated: boolean, text = ''): boolean {
   const ids = who.map((m) => m.id);
   const isAbsent = (m: PlannedMeal | undefined) => !!m && m.absentMemberIds.some((id) => ids.includes(id));
   let meal = mealOn(s, date);
@@ -1330,11 +1351,11 @@ function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[],
     const run = pool.length > 1 && MULTI_DAY_EVENT.test(normalizeJa(text)) ? multiDayRun(s, pool) : null;
     if (run) {
       for (const m of run) presenceOf(s, catalog, m.date, who, everyone, true);
-      return;
+      return false;
     }
     if (pool.length > 1) {
       askWhichDay(s, pool, ids);
-      return;
+      return false;
     }
     const other = pool[0];
     if (!other) {
@@ -1342,14 +1363,14 @@ function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[],
       addBotMessage(s, `${names}は、${label(s, date)}も食べる予定になっています。このままで大丈夫です。`, {
         card: meal ? { kind: 'meal', date } : undefined,
       });
-      return;
+      return false;
     }
     meal = other;
   }
   const targetDate = meal?.date ?? date;
   if (!editable(s, meal)) {
     addBotMessage(s, `${label(s, targetDate)}の献立は、もう変えられません。`);
-    return;
+    return false;
   }
   const back = s.household.members.filter((m) => ids.includes(m.id) && meal!.absentMemberIds.includes(m.id));
   const names = back.map((m) => m.nickname).join('・');
@@ -1358,11 +1379,12 @@ function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[],
   const shopBefore = s.shopping;
   meal.absentMemberIds = meal.absentMemberIds.filter((id) => !ids.includes(id));
   meal.servings = servingsFor(s.household, meal.absentMemberIds);
+  dropDinnerRecord(s, day, back, true);
   if (everyoneOut(s.household, meal)) {
     // 戻ったのが乳児だけ（献立の「食べる人」に含めない）：まだ夕食なし。
     refreshShopping(s, catalog);
     addBotMessage(s, `了解です。${label(s, day)}は、まだ家で食べる人がいません（夕食なし）。`, { card: { kind: 'meal', date: day } });
-    return;
+    return false;
   }
   // みんな外で食べる日だったなら、家で食べる日に戻ったこと（と、戻った献立）を言う。
   const allBack = eatingMembers(s.household, meal.absentMemberIds).length === eatingMembers(s.household).length;
@@ -1400,6 +1422,32 @@ function presenceOf(s: AppState, catalog: Catalog, date: ISODate, who: Member[],
   const short = shortageText(shopBefore, s.shopping, s.today);
   if (short) lines.push(short);
   addBotMessage(s, lines.join('\n'), { card: { kind: 'meal', date: day }, actions });
+  return unsafe.length > 0;
+}
+
+/**
+ * 本人の画面で、今夜の献立を食べない（外で食べた・食べない）と記録したら、その人の分を、作る量・買い物・盛りつけから外す。
+ * やっぱり献立を食べる、と記録し直したら、戻す。もう作った日と、夕食が終わる時刻のあとは、記録だけにする（change は null）。
+ * 画面がひとことで知らせるので、トークには書かない（戻った人の除外に当たる料理を替えたときだけ、そのわけを残す）。
+ */
+export function followDinner(state: AppState, catalog: Catalog, memberId: string, hour: number): { state: AppState; change: 'out' | 'back' | null } {
+  const none = { state, change: null };
+  const said = state.household.members.find((m) => m.id === memberId)?.body?.log?.[state.today]?.dinner;
+  const meal = dinnerOn(state.meals, state.today);
+  if (!said || hour >= DONE_HOUR.dinner || !editable(state, meal)) return none;
+  const eats = said.foods.includes('plan');
+  if (eats !== meal.absentMemberIds.includes(memberId)) return none;
+  const s = clone(state);
+  const who = s.household.members.filter((m) => m.id === memberId);
+  if (eats) {
+    if (!presenceOf(s, catalog, s.today, who, false, true)) s.chat = state.chat;
+    // 献立だけなら、記録がなくても「食べる」になる。残すと、まだ食べていない夕食を、もう食べた分に数えてしまう。
+    if (said.foods.length === 1 && !said.size) dropDinnerRecord(s, s.today, who, false);
+    return { state: s, change: 'back' };
+  }
+  absenceOf(s, catalog, s.today, who);
+  s.chat = state.chat;
+  return { state: s, change: 'out' };
 }
 
 // ---------------------------------------------------------------------------

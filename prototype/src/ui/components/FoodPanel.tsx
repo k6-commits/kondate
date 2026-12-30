@@ -1,8 +1,10 @@
 // 食べた物を選ぶ（1つの食事）。絵を押すだけ。献立の食事・食べない・よくある食べ物から選び、量は茶わんの大きさ3つ。
 // はじめて選んだ食事は「いつもの」になり、次の日からは自動で入る（ちがう日だけ直せばよい）。
+// はじめから選ばれている食事（献立・いつもの物）は、ほかの食事を選ぶと入れ替わる（外で食べた日に、両方を数えないように）。
+// 両方食べた日は、もう一度押して足す。サラダや飲み物は、いつも足す。
 import { useState } from 'react';
 import type { AppState, Body, Catalog, EatSlot, Eaten, ISODate, Member } from '../../engine';
-import { findDish, personDay, planFor, quickFoodsFor, recordEaten } from '../../engine';
+import { canBeUsual, dinnerOn, findDish, personDay, planFor, quickFoodsFor, recordEaten } from '../../engine';
 import { dishArt } from '../art';
 import { SLOT_LABEL, kcalText, quickArt } from '../personal';
 import { cls } from '../lib';
@@ -40,11 +42,11 @@ export function FoodPanel({
   const { body } = member;
   const now = personDay(state, catalog, member, date, hour).slots.find((s) => s.slot === slot);
   const [size, setSize] = useState<'s' | 'm' | 'l'>(now?.size ?? 'm');
-  /** はじめて選ぶ食事は、いつもの物にする。夕食は献立から自動で数えるので、その日だけ。 */
-  const [always, setAlways] = useState(slot !== 'dinner' && !body.usual?.[slot]);
+  /** はじめて選ぶ食事は、いつもの物にする（夕食と、食べる時間に入らない朝は、その日だけ）。 */
+  const usual = canBeUsual(body, slot);
+  const [always, setAlways] = useState(usual && !body.usual?.[slot]);
 
-  const meal = slot === 'dinner' ? state.meals.find((m) => m.date === date && m.status !== 'skipped' && !m.absentMemberIds.includes(member.id)) : undefined;
-  const planned = slot === 'dinner' ? findDish(state, catalog, meal?.dishIds[0] ?? '') : planFor(state.household, catalog, member, slot, date)?.dish;
+  const planned = slot === 'dinner' ? findDish(state, catalog, dinnerOn(state.meals, date)?.dishIds[0] ?? '') : planFor(state.household, catalog, member, slot, date)?.dish;
   const tiles = [
     ...(planned ? [{ id: 'plan', name: '献立', art: dishArt(planned, catalog) }] : []),
     ...quickFoodsFor(catalog, body, slot).map((f) => ({ id: f.id, name: f.name, art: [quickArt(f.id)] })),
@@ -57,9 +59,26 @@ export function FoodPanel({
     return now.foods.length > 0 && known.length === 0 ? null : known;
   });
 
-  const toggle = (id: string) => setFoods((cur) => (cur?.includes(id) ? (cur.length > 1 ? cur.filter((f) => f !== id) : null) : [...(cur ?? []), id]));
+  /** これだけで1食になる物か（サラダ・飲み物・お菓子ではない）。 */
+  const isMeal = (id: string) => id === 'plan' || !catalog.quick.get(id)?.side;
+  /** 自分で押して選んだのではない食事。その日の記録なら、献立だけを選んであるときの献立。 */
+  const [given, setGiven] = useState<string[]>(() => {
+    const meals = (foods ?? []).filter(isMeal);
+    return now?.own && meals.join() !== 'plan' ? [] : meals;
+  });
+  const toggle = (id: string) => {
+    const mine = given.filter((f) => f !== id);
+    setGiven(mine);
+    setFoods((cur) => {
+      const had = cur ?? [];
+      if (!had.includes(id)) return [...(isMeal(id) ? had.filter((f) => !mine.includes(f)) : had), id];
+      const rest = had.filter((f) => f !== id);
+      // 押しまちがいを取り消したら、はじめの食事に戻す。
+      return rest.length > 0 ? rest : mine.length > 0 ? mine : null;
+    });
+  };
   const eaten: Eaten | null = foods && { foods, ...(size === 'm' || foods.length === 0 ? {} : { size }) };
-  const next = eaten && recordEaten(body, slot, date, eaten, always);
+  const next = eaten && recordEaten(body, slot, date, eaten, always, state.today);
   const kcal = next ? personDay(state, catalog, { ...member, body: next }, date, hour).slots.find((s) => s.slot === slot)?.nutrients.kcal : undefined;
 
   return (
@@ -69,7 +88,7 @@ export function FoodPanel({
       className="pick--food"
       footer={
         <>
-          {slot === 'dinner' ? null : (
+          {usual ? (
             <div className="seg" role="group" aria-label="いつ">
               <button type="button" className="seg-btn" aria-pressed={!always} onClick={() => setAlways(false)}>
                 {date === state.today ? 'きょう' : 'この日'}
@@ -78,7 +97,7 @@ export function FoodPanel({
                 いつも
               </button>
             </div>
-          )}
+          ) : null}
           {numbers ? (
             <p className="pick-sum num">
               <b>{kcal === undefined ? '−' : kcalText(kcal)}</b> kcal
@@ -93,7 +112,7 @@ export function FoodPanel({
       <ul className="food-tiles">
         {tiles.slice(0, planned ? 1 : 0).map(tile)}
         <li>
-          <button type="button" className={cls('food-tile', foods?.length === 0 && 'is-on')} aria-pressed={foods?.length === 0} onClick={() => setFoods((cur) => (cur?.length === 0 ? null : []))}>
+          <button type="button" className={cls('food-tile', foods?.length === 0 && 'is-on')} aria-pressed={foods?.length === 0} onClick={() => setFoods((cur) => (cur?.length === 0 ? (given.length > 0 ? given : null) : []))}>
             <span className="empty-plate" />
             食べない
           </button>

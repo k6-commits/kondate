@@ -243,6 +243,8 @@ export interface QuickFood extends Nutrients {
   ages?: readonly [from: number, to: number];
   /** 1日の量に対する割合で決まる物（給食＝3分の1）。kcal ほかの値は、この割合に合わせて直す。 */
   share?: number;
+  /** 食事に足す物（サラダ・飲み物・デザート・お酒）。これを選んでも、献立は「食べない」にならない。 */
+  side?: true;
 }
 
 /** 作り方の1手順（data/recipes）。 */
@@ -334,6 +336,8 @@ export type EatSlot = 'breakfast' | 'lunch' | 'snack' | 'dinner';
 export interface Eaten {
   foods: string[];
   size?: 's' | 'l';
+  /** いつもの物（Body.usual）だけ：この日から当てはめる。ないときは、日を決めずに当てはめる。 */
+  from?: ISODate;
 }
 export interface WeightRecord {
   date: ISODate;
@@ -347,11 +351,19 @@ export interface Body {
   heightCm: number;
   weightKg: number;
   activity: Activity;
+  /** 身長と体重を、最後に確かめた日（18歳より下の人だけ。育つので、しばらくたったら、しるしを出す）。 */
+  sizeOn?: ISODate;
   goal: Goal;
+  /** ダイエットをはじめたときの体重（めやすの線のもと）。 */
+  slimKg?: number;
+  /** 「はじめる前に」を確かめた（薬・持病・摂食障害は、あてはまらない）。 */
+  checked?: true;
   /** 食べる時間（ファスティング）。ないときは、決めていない。 */
   window?: EatWindow;
   care?: Care;
-  /** いつもの朝・昼・間食。決めていない枠は、ない。 */
+  /** 妊娠・授乳の時期を、選んだ（確かめた）日。しばらくたったら、もう一度聞く。 */
+  careOn?: ISODate;
+  /** いつもの朝・昼・間食（決めた日から）。決めていない枠は、ない。 */
   usual?: Partial<Record<EatSlot, Eaten>>;
   /** いつもとちがった日の、食べた物。 */
   log?: Record<ISODate, Partial<Record<EatSlot, Eaten>>>;

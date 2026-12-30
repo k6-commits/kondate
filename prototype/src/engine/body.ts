@@ -2,7 +2,7 @@
 //
 // 数字は「日本人の食事摂取基準（2025年版）」（厚生労働省。https://www.mhlw.go.jp/stf/newpage_44138.html）から。
 // 人によって、1日の量は 200kcal くらい違う。どれも目安で、診断や治療には使わない（docs は DESIGN.md 3-22）。
-import type { Activity, AgeBand, Body, Care, EatHours, EatWindow, Goal, Household, ISODate, Member, Sex } from './types';
+import type { Activity, AgeBand, Body, Care, EatHours, EatSlot, EatWindow, Eaten, Goal, Household, ISODate, Member, Sex } from './types';
 import { SERVING_WEIGHT } from './types';
 import { addDays, diffDays, isISODate } from './dates';
 
@@ -103,6 +103,13 @@ export function bodyRangeOf(band: AgeBand): BodyRange | null {
   return band === 'infant' ? null : BODY_RANGE[band];
 }
 
+/** その年齢の区分。いまの区分に入る年齢なら、そのまま（12歳は小学生と中高生、18歳は中高生と大人の、どちらにもいる）。 */
+export function bandAt(age: number, band: AgeBand): AgeBand {
+  const range = bodyRangeOf(band);
+  if (!range || (age >= range.age[0] && age <= range.age[1])) return band;
+  return age <= 5 ? 'preschool' : age <= 12 ? 'child' : age <= 18 ? 'teen' : 'adult';
+}
+
 const FIRST_AGE: Record<Exclude<AgeBand, 'infant'>, number> = { preschool: 4, child: 9, teen: 15, adult: 40 };
 
 /** その年齢・性別の、平均的な身長と体重（つまみの、はじめの位置）。 */
@@ -131,7 +138,9 @@ export function fitBody(body: Body, band: AgeBand): Body | undefined {
     weightKg: Math.round(between(body.weightKg, range.weight) * 10) / 10,
   };
   if (next.care && !canCare(next)) delete next.care;
+  if (!next.care) delete next.careOn;
   if (!goalChoices(next).includes(next.goal)) next.goal = 'keep';
+  if (next.goal !== 'slim') delete next.slimKg;
   const window = next.window && fitWindow(next, next.window);
   if (window) next.window = window;
   else delete next.window;
@@ -229,7 +238,7 @@ const thin = (body: Body, kg = body.weightKg): boolean => {
 /** その人が選べる目的。ダイエットは、減らしても（3%）やせすぎにならない大人だけ。妊娠・授乳中と18歳より下には出さない。 */
 export function goalChoices(body: Body): Goal[] {
   if (body.age < ADULT_AGE) return ['keep'];
-  return GOALS.filter((g) => (g !== 'slim' || (!body.care && !thin(body, body.weightKg * 0.97))) && (g !== 'build' || !body.care));
+  return GOALS.filter((g) => (g !== 'slim' || (!body.care && !thin(body, body.weightKg * (1 - FIRST_LOSS)))) && (g !== 'build' || !body.care));
 }
 
 /** その人が選べる、食べる時間の長さ。やせている人・妊娠・授乳中・18歳より下は選べない。65歳からは12時間だけ。 */
@@ -238,11 +247,29 @@ export function eatHourChoices(body: Body): EatHours[] {
   return body.age >= SENIOR_AGE ? [12] : [...EAT_HOURS];
 }
 
-/** 選んだら、持病・薬・摂食障害がないかを1度だけ確かめる物か（食べる量・回数を減らすもの）。 */
-export const needsCheck = (body: Pick<Body, 'goal' | 'window'>): boolean => body.goal === 'slim' || (!!body.window && body.window.hours < 12);
+/** 食べる量・回数を減らす物か。 */
+const cutsDown = (body: Pick<Body, 'goal' | 'window'>): boolean => body.goal === 'slim' || (!!body.window && body.window.hours < 12);
 
-/** はじめの減量のめやす（体重の3%。約半年で）。健診の数値がよくなり始める量。 */
-export const slimWeight = (body: Body): number => Math.round(body.weightKg * 0.97 * 10) / 10;
+/**
+ * 持病・薬・摂食障害がないかを確かめてから始める物か：食べる量・回数を減らす物と、たんぱく質を増やす物（筋トレ。腎臓の病気の人は、
+ * たんぱく質をひかえることがある）。
+ */
+export const needsCheck = (body: Pick<Body, 'goal' | 'window'>): boolean => cutsDown(body) || body.goal === 'build';
+
+/** もう確かめた人か（1人に1度だけ聞く）。印のない前からの記録では、量・回数を減らす物を選んでいる人には、もう聞いてある。 */
+export const wasChecked = (body: Pick<Body, 'goal' | 'window' | 'checked'>): boolean => !!body.checked || cutsDown(body);
+
+/** 減量のめやすで減らす割合。 */
+const FIRST_LOSS = 0.03;
+
+/** ダイエットをはじめたときの体重。控えのない前からの記録では、いちばん重かった記録（めやすが、きつくならないように）。 */
+const slimStart = (body: Body): number => body.slimKg ?? Math.max(body.weightKg, ...(body.weights ?? []).map((w) => w.kg));
+
+/**
+ * 減量のめやす（はじめたときの体重の3%減。約半年で）。健診の数値がよくなり始める量。
+ * ちょうどよい体重の範囲より下には、しない。
+ */
+export const slimWeight = (body: Body): number => Math.max(weightRange(body)?.[0] ?? 0, Math.round(slimStart(body) * (1 - FIRST_LOSS) * 10) / 10);
 
 /** 夕食（19時ごろ）が必ず入るように、終わりは 19〜22時。 */
 const END_RANGE: [number, number] = [19, 22];
@@ -297,23 +324,123 @@ export const hasPersonal = (household: Pick<Household, 'members'>): boolean => h
 // 日がたったとき・読み込みの検査
 // ---------------------------------------------------------------------------
 
-/** ageOn から1年たつごとに、年齢を1つ足す（古い食べた記録も片づける）。変わらなければ、同じ物を返す。 */
-export function ageBody(body: Body, band: AgeBand, today: ISODate): Body {
+/** 食べた記録を残す日数。 */
+export const LOG_DAYS = 35;
+
+/**
+ * ageOn から1年たつごとに、年齢を1つ足す（幼児 → 小学生 → 中高生 → 大人の区分も進める。古い食べた記録も片づける）。
+ * 変わらなければ、同じ物を返す。
+ */
+export function ageMember(member: Member, today: ISODate): Member {
+  const { body } = member;
+  if (!body) return member;
   let { age, ageOn } = body;
   while (diffDays(today, ageOn) >= 365) {
     age += 1;
     ageOn = addDays(ageOn, 365);
   }
-  const old = body.log ? Object.keys(body.log).filter((d) => diffDays(today, d) > LOG_DAYS) : [];
-  if (age === body.age && old.length === 0) return body;
-  const next: Body = { ...body, age: between(age, bodyRangeOf(band)?.age ?? [age, age]), ageOn };
+  const old = Object.keys(body.log ?? {}).filter((d) => diffDays(today, d) > LOG_DAYS);
+  if (age === body.age && old.length === 0) return member;
+  const next: Body = { ...body, age, ageOn };
   if (old.length > 0) next.log = Object.fromEntries(Object.entries(body.log ?? {}).filter(([d]) => !old.includes(d)));
+  if (age === body.age) return { ...member, body: next };
+  if (age < ADULT_AGE) next.sizeOn = body.sizeOn ?? body.ageOn;
+  if (body.care) next.careOn = body.careOn ?? body.ageOn;
+  const ageBand = bandAt(age, member.ageBand);
   // 65歳になったときなど、選べなくなった目的と時間は直す。
-  return age === body.age ? next : (fitBody(next, band) ?? next);
+  return { ...member, ageBand, body: noteBody(body, fitBody(next, ageBand) ?? next, today) };
 }
 
-/** 食べた記録を残す日数。 */
-export const LOG_DAYS = 35;
+export const GOAL_LABEL: Readonly<Record<Goal, string>> = { keep: 'いまのまま', slim: 'ダイエット', build: '筋トレ', health: '健康' };
+
+/**
+ * 体重や年齢が変わって、選べなくなった目的・食べる時間を戻したときの、ひとこと（変わらなければ、空）。
+ * 例：「目的は「いまのまま」、食べる時間は「なし」に戻しました。」
+ */
+export function backNote(chosen: Body, fitted: Body): string {
+  const goal = chosen.goal !== fitted.goal ? `目的は「${GOAL_LABEL[fitted.goal]}」` : '';
+  const hours = chosen.window && chosen.window.hours !== fitted.window?.hours ? (fitted.window?.hours ?? 0) : null;
+  const time = hours === null ? '' : hours === 0 ? '食べる時間は「なし」に戻しました。' : `食べる時間は${hours}時間にしました。`;
+  if (!goal) return time;
+  return hours === 0 ? `${goal}、${time}` : `${goal}に戻しました。${time}`;
+}
+
+/** 年齢を進めた日に、家族に知らせること（なければ、空）。直した目的・時間と、育つ人の身長・体重のこと。 */
+export function agedNote(before: Member, after: Member): string {
+  if (!before.body || !after.body || before.body.age === after.body.age) return '';
+  const back = backNote(before.body, after.body);
+  const size = after.body.age < ADULT_AGE ? '身長と体重も、新しくしてください。' : '';
+  return back || size ? `${after.nickname}の年齢を1つ進めました。${back}${size}` : '';
+}
+
+// ---------------------------------------------------------------------------
+// しばらくたったら、確かめること
+// ---------------------------------------------------------------------------
+
+/**
+ * 妊娠・授乳の時期を、もう一度聞くまでの日数。妊娠中は、健診と同じ4週間ごと（時期が変わると、必要な量が 200kcal ずつ変わる）。
+ * 時期は、日数だけでは決められない（いつ選んだかは、人によって違う）ので、アプリが進めずに、本人に聞く。
+ */
+const CARE_DAYS: Record<Care, number> = { early: 28, mid: 28, late: 28, nursing: 84 };
+/** 育つ人の身長・体重を、もう一度見てもらうまでの日数（約半年）。 */
+const SIZE_DAYS = 180;
+
+/** 本人の画面で、確かめてほしいこと：check＝はじめる前の確かめ、care＝妊娠・授乳の時期、size＝身長と体重。なければ null。 */
+export type BodyAsk = 'check' | 'care' | 'size';
+
+export function askOf(body: Body, today: ISODate): BodyAsk | null {
+  if (needsCheck(body) && !wasChecked(body)) return 'check';
+  if (body.care && diffDays(today, body.careOn ?? body.ageOn) >= CARE_DAYS[body.care]) return 'care';
+  if (body.age < ADULT_AGE && diffDays(today, body.sizeOn ?? body.ageOn) >= SIZE_DAYS) return 'size';
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// いつもの物と、過ぎた日
+// ---------------------------------------------------------------------------
+
+/** その日に当てはまる、いつもの物（決めた日より前には、当てはめない）。食べる時間に朝が入らない人の朝は、いつも「食べない」。 */
+export function usualOn(body: Body, slot: EatSlot, date: ISODate): Eaten | undefined {
+  if (slot === 'breakfast' && windowSkipsBreakfast(body.window)) return { foods: [] };
+  const usual = body.usual?.[slot];
+  return usual && (!usual.from || usual.from <= date) ? usual : undefined;
+}
+
+/**
+ * 過ぎた日の、記録のない食事を、その日の記録にしておく（いつもの物や食べる時間を変えても、過ぎた日は変わらないように）。
+ * otherwise：いつもの物も決めていなかった日に入れる物（なければ、何も入れない）。
+ */
+export function keepPast(body: Body, slot: EatSlot, today: ISODate, otherwise?: Eaten): Body {
+  const oldest = addDays(today, -LOG_DAYS);
+  const log = { ...body.log };
+  for (let d = body.ageOn > oldest ? body.ageOn : oldest; d < today; d = addDays(d, 1)) {
+    if (log[d]?.[slot]) continue;
+    const was = usualOn(body, slot, d) ?? otherwise;
+    if (was) log[d] = { ...log[d], [slot]: { foods: [...was.foods], ...(was.size ? { size: was.size } : {}) } };
+  }
+  return Object.keys(log).length > 0 ? { ...body, log } : body;
+}
+
+/**
+ * 体の情報を保存する前に、控えを付ける（画面は、いつもここを通して保存する）。
+ * - ダイエットをはじめたときの体重（めやすの線は、ここから）。
+ * - 妊娠・授乳の時期を選んだ日（しばらくたったら、もう一度聞く）。
+ * - 「はじめる前に」に答えたこと（やめたあとで、また始めるときには聞かない）。
+ * - 食べる時間を変えて、朝を食べるかどうかが変わったら、過ぎた日の朝は、そのときのまま残す。
+ */
+export function noteBody(prev: Body | undefined, next: Body, today: ISODate): Body {
+  const { slimKg, careOn, ...rest } = next;
+  let out: Body = rest;
+  if (prev && wasChecked(prev)) out.checked = true;
+  if (next.goal === 'slim') out.slimKg = prev?.goal === 'slim' ? (slimKg ?? slimStart(prev)) : next.weightKg;
+  // 控えのない前からの記録では、体を入れた日に選んだとみる。
+  if (next.care) out.careOn = next.care === prev?.care ? (careOn ?? prev.ageOn) : today;
+  if (prev && windowSkipsBreakfast(prev.window) !== windowSkipsBreakfast(next.window)) {
+    const { log } = keepPast({ ...prev, log: next.log }, 'breakfast', today, { foods: ['plan'] });
+    if (log) out = { ...out, log };
+  }
+  return out;
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNumIn = (v: unknown, lo: number, hi: number): boolean => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -327,7 +454,8 @@ const isMeals = (v: unknown): boolean =>
       isRecord(e) &&
       Array.isArray(e.foods) &&
       e.foods.every((f) => typeof f === 'string') &&
-      (e.size === undefined || e.size === 's' || e.size === 'l'),
+      (e.size === undefined || e.size === 's' || e.size === 'l') &&
+      (e.from === undefined || isDate(e.from)),
   );
 
 /** 読み込んだ体の情報の形が正しいか（ないのは、よい）。 */
@@ -341,6 +469,10 @@ export function isBody(v: unknown): v is Body {
     isNumIn(v.weightKg, 3, 400) &&
     isOneOf(v.activity, ACTIVITIES) &&
     isOneOf(v.goal, GOALS) &&
+    (v.sizeOn === undefined || isDate(v.sizeOn)) &&
+    (v.slimKg === undefined || isNumIn(v.slimKg, 3, 400)) &&
+    (v.checked === undefined || v.checked === true) &&
+    (v.careOn === undefined || isDate(v.careOn)) &&
     (v.window === undefined || (isRecord(v.window) && isNumIn(v.window.start, 0, 23) && isOneOf(v.window.hours, EAT_HOURS))) &&
     (v.care === undefined || isOneOf(v.care, CARES)) &&
     (v.rice === undefined || isNumIn(v.rice, 0, 3)) &&

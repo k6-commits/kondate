@@ -82,6 +82,18 @@
   stroke-width: 3;
 }
 
+/* 確かめてほしいことがある人の、小さなしるし（丸と、本人の画面の体重の絵に付ける）。 */
+.ask-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--kaki);
+  box-shadow: 0 0 0 2px var(--paper-raised);
+}
+
 /* ------------------------------------------------------------------ トークの帯の、家族の列 */
 
 .strip-people {
@@ -477,11 +489,59 @@ button.member-open {
   color: var(--ink);
 }
 
+.side-art {
+  position: relative;
+  display: grid;
+}
+
+.side-art .ask-dot {
+  top: 3px;
+  right: 1px;
+}
+
 .side-eye {
   position: absolute;
   right: 0;
   bottom: -6px;
   color: var(--ink-faint);
+}
+
+/* 妊娠・授乳の、いまの時期（いつも見えるように、輪の左下に置く）。押すと、からだの設定。 */
+.care-now {
+  position: absolute;
+  left: 0;
+  bottom: -6px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+/* いまの時期を聞く札（妊娠・授乳の人に、しばらくたつごとに）。 */
+.care-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--paper-raised);
+  font-size: 14px;
+}
+
+.care-ask .seg {
+  flex: 1 1 220px;
+}
+
+.care-ask .seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 2px;
 }
 
 /* ------------------------------------------------------------------ 本人の画面：4つの食事 */

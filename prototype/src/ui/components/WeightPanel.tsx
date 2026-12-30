@@ -1,4 +1,4 @@
-// 体重を記録する。2回目からは、線で動きを見せる。ダイエットの人には、はじめのめやす（3%減）の線も引く。
+// 体重を記録する。2回目からは、線で動きを見せる。ダイエットの人には、はじめのめやす（はじめたときの3%減）の線も引く。
 import { useState } from 'react';
 import type { Body, ISODate } from '../../engine';
 import { bodyRangeOf, diffDays, recordWeight, slimWeight } from '../../engine';
@@ -35,17 +35,16 @@ export function WeightPanel({ member, date, onSave, onClose }: { member: Member 
         <small>kg</small>
       </PlusMinus>
       <Slider label="体重" text={`${kgText(kg)}kg`} value={kg} min={Math.min(from, kg)} max={Math.max(to, kg)} step={0.1} onInput={setKg} />
-      {(next.weights?.length ?? 0) > 1 ? <WeightLine body={next} /> : null}
+      {(next.weights?.length ?? 0) > 1 ? <WeightLine body={next} goal={body.goal === 'slim' ? slimWeight(body) : null} /> : null}
     </Panel>
   );
 }
 
-/** 体重の線（日付に合わせた横の位置で、点を結ぶ）。 */
-export function WeightLine({ body }: { body: Body }) {
+/** 体重の線（日付に合わせた横の位置で、点を結ぶ）。goal：めやすの線（ダイエットの人だけ）。 */
+export function WeightLine({ body, goal }: { body: Body; goal: number | null }) {
   const records = body.weights ?? [];
   const first = records[0];
   const last = records[records.length - 1];
-  const goal = body.goal === 'slim' ? slimWeight({ ...body, weightKg: first.kg }) : null;
   const kgs = [...records.map((r) => r.kg), ...(goal === null ? [] : [goal])];
   // 小さな上下を大きく見せすぎないように、上下は 2kg より細かくしない。
   const mid = (Math.min(...kgs) + Math.max(...kgs)) / 2;

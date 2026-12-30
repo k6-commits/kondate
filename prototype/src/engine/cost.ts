@@ -3,7 +3,7 @@
 import type { AppState, Catalog, Dish, Household, Ingredient, ISODate, PlannedMeal, ShoppingList } from './types';
 import { addDays } from './dates';
 import { everyoneOut, ingredientsOf, mealDishes, servingsFor } from './context';
-import { extraCandidates, extraSlotsOf, extrasOn, slotServings } from './extras';
+import { extraCandidates, extraSlotsOf, extrasOn, slotAmount } from './extras';
 import { capacityOf } from './shopping';
 import { budgetOf } from './settings';
 
@@ -92,7 +92,7 @@ export function dinnerBudgetPerServing(household: Household, catalog: Catalog): 
       .map((d) => dishCost(d, household, catalog))
       .filter((c): c is number => c !== null);
     if (costs.length === 0) continue;
-    extrasWeek += (costs.reduce((a, b) => a + b, 0) / costs.length) * slotServings(household, slot) * days;
+    extrasWeek += (costs.reduce((a, b) => a + b, 0) / costs.length) * slotAmount(household, slot).servings * days;
   }
   const forDinners = Math.max(budget * 0.3, budget - extrasWeek);
   return forDinners / (days * servings);

@@ -16,12 +16,15 @@ const STEP = (2 * Math.PI * R) / DASHES;
 export function Who({
   mark,
   ring,
+  dot = false,
   size = 40,
   className,
 }: {
   mark: Mark;
   /** 輪（なければ、丸だけ）。empty＝まだ体に合わせていない人（点線の輪と、足すしるし）。 */
   ring?: Ring | 'empty';
+  /** 確かめてほしいことがある人の、小さなしるし。 */
+  dot?: boolean;
   size?: number;
   className?: string;
 }) {
@@ -47,6 +50,8 @@ export function Who({
         <span className="who-plus">
           <Icon name="plus" size={12} />
         </span>
+      ) : dot ? (
+        <span className="ask-dot" />
       ) : null}
     </span>
   );

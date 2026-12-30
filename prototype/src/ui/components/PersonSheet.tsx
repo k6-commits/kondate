@@ -1,14 +1,15 @@
 // 本人の画面：今日の輪（食べた分と、このあとの分）、4つの食事、とれた栄養、今夜のごはんの量、体重。
 // 数字と絵だけで分かるようにして、説明の文は置かない。食べすぎた日も、赤くしたり、責めたりしない。
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { AppState, Body, Catalog, EatSlot, ISODate, Member, PersonDay, SlotDay } from '../../engine';
-import { addDays, formatJa, hidesNumbers, personDay, usualRice, weekStartOf, zonesOf } from '../../engine';
-import { GOAL_ART, GOAL_LABEL, SLOT_LABEL, TIME_ART, hourText, kcalText, kgText, peopleOf, ringOf, slotArt, slotNames } from '../personal';
+import type { AppState, Body, Care, Catalog, EatSlot, ISODate, Member, PersonDay, SlotDay } from '../../engine';
+import { CARES, addDays, askOf, formatJa, hidesNumbers, personDay, usualRice, weekStartOf, zonesOf } from '../../engine';
+import { ASK_NOTE, CARE_LABEL, CARE_NOW, GOAL_ART, GOAL_LABEL, SLOT_LABEL, TIME_ART, hourText, kcalText, kgText, peopleOf, ringOf, slotArt, slotNames } from '../personal';
 import type { SetTab } from '../personal';
 import { cls } from '../lib';
 import { ringDash } from '../arc';
 import { Art, ArtCluster } from './Art';
+import { CheckPanel } from './CheckPanel';
 import { DayRing, isOpen } from './DayRing';
 import { FoodPanel } from './FoodPanel';
 import { Icon } from './Icon';
@@ -38,10 +39,14 @@ export function PersonSheet({
   onPick: (id: string) => void;
   onSet: (tab?: SetTab) => void;
   onPlate: () => void;
-  onBody: (next: Body) => void;
+  /** ended：目的をやめたか（選び直したのではないので、買ってある献立はそのままにする）。 */
+  onBody: (next: Body, ended?: boolean) => void;
   onBack: () => void;
 }) {
   const { body } = member;
+  /** しばらくたったので、確かめてほしいこと。 */
+  const ask = askOf(body, state.today);
+  const [later, setLater] = useState(false);
   const [picked, setPicked] = useState<ISODate>(state.today);
   // 次の日になったら、今日に戻る（先の日は見せない）。
   const date = picked < weekStartOf(state.today) || picked > state.today ? state.today : picked;
@@ -57,6 +62,15 @@ export function PersonSheet({
     setPanel(null);
     onBody(b);
   };
+  // 時期の札は、押すと消えるので、フォーカスを、いまの時期の名前へ移す（なくなったら、見出しへ）。
+  const stage = useRef<HTMLDivElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (!answered.current) return;
+    answered.current = false;
+    const to = stage.current?.querySelector<HTMLElement>('.care-now') ?? stage.current?.closest('.sheet')?.querySelector<HTMLElement>('.sheet-title');
+    to?.focus({ preventScroll: true });
+  }, [ask]);
 
   return (
     <Sheet
@@ -69,14 +83,35 @@ export function PersonSheet({
           <WeightPanel member={member} date={state.today} onSave={save} onClose={() => setPanel(null)} />
         ) : panel ? (
           <FoodPanel key={`${date}-${panel}`} state={state} catalog={catalog} member={member} slot={panel} date={date} hour={hour} numbers={numbers} onSave={save} onClose={() => setPanel(null)} />
+        ) : ask === 'check' && !later ? (
+          // 前の版で、確かめずに選んだ人。閉じたら、次に開いたときにまた聞く。
+          <CheckPanel onClose={() => setLater(true)} onStop={() => onBody({ ...body, goal: 'keep' }, true)} onGo={() => onBody({ ...body, checked: true })} />
         ) : null
       }
     >
       <Days state={state} catalog={catalog} member={member} hour={hour} date={date} onPick={setPicked} />
 
-      <div className="stage">
-        <button type="button" className="side side--left" aria-label={numbers ? `体重 ${kgText(body.weightKg)}kg` : '体重'} onClick={() => (numbers ? setPanel('weight') : onSet('body'))}>
-          <Art name="scale" size={52} />
+      {ask === 'care' ? (
+        <CareAsk
+          onPick={(care) => {
+            answered.current = true;
+            const { care: _, careOn: __, ...rest } = body;
+            onBody(care ? { ...rest, care, careOn: state.today } : rest);
+          }}
+        />
+      ) : null}
+
+      <div className="stage" ref={stage}>
+        <button
+          type="button"
+          className="side side--left"
+          aria-label={`${numbers ? `体重 ${kgText(body.weightKg)}kg` : '体重'}${ask === 'size' ? `、${ASK_NOTE}` : ''}`}
+          onClick={() => (numbers ? setPanel('weight') : onSet('body'))}
+        >
+          <span className="side-art">
+            <Art name="scale" size={52} />
+            {ask === 'size' ? <span className="ask-dot" /> : null}
+          </span>
           {numbers ? (
             <span className="num">
               <b>{kgText(body.weightKg)}</b>kg
@@ -106,6 +141,11 @@ export function PersonSheet({
           <button type="button" className="side side--right" onClick={() => onSet('goal')}>
             <Art name={GOAL_ART[body.goal]} size={52} />
             <span>{GOAL_LABEL[body.goal]}</span>
+          </button>
+        ) : null}
+        {body.care ? (
+          <button type="button" className="care-now" onClick={() => onSet('body')}>
+            {CARE_NOW[body.care]}
           </button>
         ) : null}
         {body.age >= 18 ? (
@@ -170,6 +210,25 @@ function Days({ state, catalog, member, hour, date, onPick }: { state: AppState;
           <span>{d.name}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/** いまの時期（妊娠・授乳の人に、しばらくたつごとに聞く）。押せば、すぐに直る。 */
+function CareAsk({ onPick }: { onPick: (care: Care | null) => void }) {
+  return (
+    <div className="care-ask" role="group" aria-labelledby="care-ask">
+      <b id="care-ask">いまの時期</b>
+      <div className="seg">
+        {CARES.map((c) => (
+          <button key={c} type="button" className="seg-btn" onClick={() => onPick(c)}>
+            {CARE_LABEL[c]}
+          </button>
+        ))}
+        <button type="button" className="seg-btn" onClick={() => onPick(null)}>
+          なし
+        </button>
+      </div>
     </div>
   );
 }

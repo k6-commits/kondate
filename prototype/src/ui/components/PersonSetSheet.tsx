@@ -2,13 +2,15 @@
 // はじめての人は、4つを順に選ぶ（［つぎへ］）。あとから直すときは、どの札でも［決める］。
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { AllergenId, AppState, Body, Care, Catalog, EatHours, Exclusion, Goal, Member } from '../../engine';
+import type { AgeBand, AllergenId, AppState, Body, Care, Catalog, EatHours, Exclusion, Goal, Member } from '../../engine';
 import {
   ACTIVITIES,
   CARES,
   EAT_HOURS,
   GOALS,
   SEXES,
+  backNote,
+  bandAt,
   bodyRangeOf,
   canCare,
   eatHourChoices,
@@ -23,17 +25,18 @@ import {
   targetOf,
   usualRice,
   usualSize,
+  wasChecked,
   weightRange,
 } from '../../engine';
-import { ACTIVITY_LABEL, CARE_LABEL, GOAL_ART, GOAL_LABEL, SET_TABS, SEX_LABEL, allergenArt, allergenShort, backNote, guessSex, hourText } from '../personal';
+import { ACTIVITY_LABEL, CARE_LABEL, GOAL_ART, GOAL_LABEL, SET_TABS, SEX_LABEL, allergenArt, allergenShort, guessSex, hourText } from '../personal';
 import type { Mark, SetTab } from '../personal';
 import { arcPath, hourAngle, pointAt } from '../arc';
 import { artUrl } from '../art';
 import { cls, stripMeal } from '../lib';
 import { Art } from './Art';
-import { RadioSeg, SEVERE_NOTE } from './Forms';
+import { CheckPanel } from './CheckPanel';
+import { RadioSeg, SEVERE_NOTE, withAgeBand } from './Forms';
 import { Icon } from './Icon';
-import { Panel } from './Panel';
 import { Sheet, toSheetTop } from './Sheet';
 import { PlusMinus, Slider } from './Slider';
 import { Who } from './Who';
@@ -53,6 +56,7 @@ export function PersonSetSheet({
   live,
   tab,
   onTab,
+  onAllergy,
   onDone,
   onToast,
   onBack,
@@ -65,8 +69,10 @@ export function PersonSetSheet({
   live: boolean;
   tab: SetTab;
   onTab: (tab: SetTab) => void;
-  /** note：選べなくなった目的・時間を戻したときの、ひとこと。 */
-  onDone: (next: Member, note?: string) => void;
+  /** アレルギーを押すたびに（［決める］を押さずに離れても、足した物が消えないように、App が覚えておく）。 */
+  onAllergy: (value: Exclusion[]) => void;
+  /** note：選べなくなった目的・時間を戻したときの、ひとこと。ended：そのために、目的が変わったか。 */
+  onDone: (next: Member, note: string, ended: boolean) => void;
   onToast: (text: string) => void;
   onBack: () => void;
 }) {
@@ -79,7 +85,6 @@ export function PersonSetSheet({
   const [exclusions, setExclusions] = useState<Exclusion[]>(member.exclusions);
   /** 「はじめる前に」に答えたあとで入れる、目的か時間。 */
   const [asking, setAsking] = useState<Body | null>(null);
-  const [answered, setAnswered] = useState(false);
 
   const adult = body.age >= 18;
   const tabs = SET_TABS.filter((t) => adult || t.id === 'body' || t.id === 'allergy');
@@ -88,30 +93,39 @@ export function PersonSetSheet({
   const last = at === tabs.length - 1;
   // 札を替えたら、いちばん上から見せる。
   const top = useRef<HTMLDivElement>(null);
-  useEffect(() => toSheetTop(top.current), [shown]);
+  /** からだの札（身長・体重）を見たか。 */
+  const seen = useRef(false);
+  useEffect(() => {
+    toSheetTop(top.current);
+    if (shown === 'body') seen.current = true;
+  }, [shown]);
 
+  // 年齢を動かして、幼児・小学生・中高生・大人の区分を出たら、区分も合わせる。
+  const band = bandAt(body.age, member.ageBand);
   // 選べない目的・時間（体重を動かしたあとなど）は、いまのままで計算する。もとの体重に戻せば、選んだ目的も戻る。
-  const fitted = fitBody(body, member.ageBand) ?? body;
+  const fitted = fitBody(body, band) ?? body;
   const set = (patch: Partial<Body>) => setBody((cur) => ({ ...cur, ...patch }));
   const setSized = (patch: Partial<Pick<Body, 'sex' | 'age'>>) =>
     setBody((cur) => {
       const next = { ...cur, ...patch, ...(patch.age !== undefined && patch.age !== cur.age ? { ageOn: state.today } : {}) };
       return touched.current.size ? next : { ...next, ...usualSize(next.age, next.sex) };
     });
-  /** 食べる量・回数を減らす物を、はじめて選んだとき：持病などを1度だけ確かめる。 */
+  /** 食べる量・回数を減らす物や筋トレを、はじめて選んだとき：持病などを1度だけ確かめる。 */
   const choose = (next: Body) => {
-    if (needsCheck(next) && !answered && !(saved && needsCheck(saved))) setAsking(next);
+    if (needsCheck(next) && !wasChecked(body) && !(saved && wasChecked(saved))) setAsking(next);
     else setBody(next);
   };
 
-  const draft: Member = { ...member, body: fitted, exclusions };
+  const draft: Member = { ...(band === member.ageBand || band === 'adult' ? { ...member, ageBand: band } : { ...member, ...withAgeBand(member, band) }), body: fitted, exclusions };
   const done = () => {
     if (!sexKnown) {
       onTab('body');
       onToast('女性か男性を選んでください');
       return;
     }
-    onDone(draft, backNote(body, fitted));
+    // 育つ人の身長・体重を見てもらった日を、控えておく（半年たったら、また見てもらう）。
+    const done: Member = !adult && seen.current ? { ...draft, body: { ...fitted, sizeOn: state.today } } : draft;
+    onDone(done, backNote(body, fitted), body.goal !== fitted.goal);
   };
 
   return (
@@ -127,35 +141,14 @@ export function PersonSetSheet({
       }
       over={
         asking ? (
-          <Panel
-            title="はじめる前に"
+          <CheckPanel
             onClose={() => setAsking(null)}
-            footer={
-              <>
-                <button type="button" className="btn" onClick={() => setAsking(null)}>
-                  やめておく
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary pick-go"
-                  onClick={() => {
-                    setAnswered(true);
-                    setBody(asking);
-                    setAsking(null);
-                  }}
-                >
-                  あてはまらない
-                </button>
-              </>
-            }
-          >
-            <ul className="check-list">
-              <li>薬をのんでいる</li>
-              <li>持病がある</li>
-              <li>摂食障害があった</li>
-            </ul>
-            <p className="check-note">あてはまる人は、先に医師へ。</p>
-          </Panel>
+            onStop={() => setAsking(null)}
+            onGo={() => {
+              setBody({ ...asking, checked: true });
+              setAsking(null);
+            }}
+          />
         ) : null
       }
       footer={
@@ -197,8 +190,8 @@ export function PersonSetSheet({
         <GoalTiles body={fitted} onPick={(goal) => choose({ ...body, goal })} onBlocked={() => onToast(whyNot(fitted))} />
       ) : shown === 'body' ? (
         <BodyFields
-          member={member}
-          body={body}
+          band={band}
+          body={fitted}
           sexKnown={sexKnown}
           onSex={(sex) => {
             setSexKnown(true);
@@ -226,7 +219,15 @@ export function PersonSetSheet({
           onBlocked={() => onToast(fitted.age >= 65 && eatHourChoices(fitted).length > 0 ? '65歳からは12時間だけです' : whyNot(fitted))}
         />
       ) : (
-        <AllergyTiles catalog={catalog} value={exclusions} onChange={setExclusions} live={live} />
+        <AllergyTiles
+          catalog={catalog}
+          value={exclusions}
+          onChange={(next) => {
+            setExclusions(next);
+            onAllergy(next);
+          }}
+          live={live}
+        />
       )}
     </Sheet>
   );
@@ -273,6 +274,11 @@ const TickMark = () => (
 // からだ
 // ---------------------------------------------------------------------------
 
+/** 選べる年齢。つまみは、18歳より下と大人で分ける（全部を1本にすると、1歳ずつ選びにくい）。境目は、［−］［＋］でまたぐ。 */
+const AGES = [1, 99] as const;
+const CHILD_AGES = [1, 17] as const;
+const ADULT_AGES = [18, 99] as const;
+
 /** 座る・歩く・よく動く（56px の箱に、線で描いた人）。 */
 const FIGURE: Record<Body['activity'], string> = {
   low: 'M20 12.5a4.5 4.5 0 1 0 .01 0M20 22v13h12v13M12 20v22h9M12 42v7',
@@ -281,7 +287,7 @@ const FIGURE: Record<Body['activity'], string> = {
 };
 
 function BodyFields({
-  member,
+  band,
   body,
   sexKnown,
   onSex,
@@ -290,7 +296,7 @@ function BodyFields({
   onActivity,
   onCare,
 }: {
-  member: Member;
+  band: AgeBand;
   body: Body;
   sexKnown: boolean;
   onSex: (sex: Body['sex']) => void;
@@ -299,7 +305,7 @@ function BodyFields({
   onActivity: (a: Body['activity']) => void;
   onCare: (care: Care | null) => void;
 }) {
-  const range = bodyRangeOf(member.ageBand);
+  const range = bodyRangeOf(band);
   if (!range) return null;
   const zone = weightRange(body);
   // 体重のつまみは、身長に合った範囲だけにする（広すぎると、選びにくい）。範囲の外は、［−］［＋］で選べる。
@@ -309,7 +315,7 @@ function BodyFields({
   return (
     <>
       <RadioSeg name="body-sex" label="女性か男性" even value={sexKnown ? body.sex : null} options={SEXES.map((s) => ({ value: s, label: SEX_LABEL[s] }))} onChange={onSex} />
-      <Amount label="年齢" unit="歳" value={body.age} range={range.age} step={1} onChange={onAge} />
+      <Amount label="年齢" unit="歳" value={body.age} range={AGES} slide={body.age < 18 ? CHILD_AGES : ADULT_AGES} step={1} onChange={onAge} />
       <Amount label="身長" unit="cm" value={body.heightCm} range={range.height} step={1} onChange={(heightCm) => onSize({ heightCm })} />
       <Amount label="体重" unit="kg" value={body.weightKg} range={range.weight} slide={[kgFrom, kgTo]} step={0.5} digits={1} zone={zone} onChange={(weightKg) => onSize({ weightKg })} />
       <div className="acts" role="radiogroup" aria-label="動く量">

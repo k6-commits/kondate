@@ -3,12 +3,13 @@
 // - 料理は、家族みんなの分を1つの鍋で作り、1人ずつの大きさ（body.ts の portionOf）で分ける。
 // - ごはんは、その人の夕食のめやすから、おかずの分を引いた残り。おかずが重い日は少なく、軽い日は多くなる。
 // - 夕食は献立から自動で数える。ほかの食事は「いつもの」を1度選べば、ちがう日だけ直せばよい。
+// - 過ぎた日は、あとで「いつもの」を変えても変わらない（body.ts の keepPast）。
 import type { Body, Catalog, Dish, EatSlot, Eaten, Household, ISODate, Member, Nutrients, PlannedMeal, QuickFood } from './types';
 import { eatingMembers, mealDishes } from './context';
 import { extrasOn, type ExtraMeal } from './extras';
 import { lunchCountOf } from './settings';
 import { NO_NUTRIENTS, STAPLE_CARB, addNutrients, dishNutrients, staplesOf, timesNutrients } from './nutrition';
-import { ADULT_AGE, dinnerKcal, isPersonal, portionOf, skipsBreakfast, targetOf, windowSkipsBreakfast } from './body';
+import { ADULT_AGE, dinnerKcal, isPersonal, keepPast, portionOf, targetOf, usualOn, windowSkipsBreakfast } from './body';
 
 export const EAT_SLOTS: readonly EatSlot[] = ['breakfast', 'lunch', 'snack', 'dinner'];
 
@@ -156,7 +157,7 @@ export interface PersonDay {
   eaten: Nutrients;
   /** このあとの予定の分（夕食の献立など）。 */
   ahead: Nutrients;
-  /** 夕食の盛りつけ（献立があって、家で食べる日）。 */
+  /** 夕食の盛りつけ（献立があって、この人が食べる日）。 */
   plate: Plate | null;
 }
 
@@ -164,7 +165,7 @@ export interface PersonDay {
 export const SIZE_TIMES = { s: 0.7, m: 1, l: 1.5 } as const;
 
 /** その食事を食べ終わる時刻（時計で「食べた」とみなす）。 */
-const DONE_HOUR: Record<EatSlot, number> = { breakfast: 9, lunch: 13, snack: 16, dinner: 20 };
+export const DONE_HOUR: Record<EatSlot, number> = { breakfast: 9, lunch: 13, snack: 16, dinner: 20 };
 
 /** 食べた物の栄養は、小さい子では、その子の大きさに合わせる（大人の1人分で書いてあるため）。 */
 const childScale = (member: Member): number => (member.ageBand === 'child' || member.ageBand === 'preschool' ? portionOf(member) : 1);
@@ -191,10 +192,9 @@ export function planFor(household: Household, catalog: Catalog, member: Member, 
 const planByDefault = (household: Household, slot: EatSlot): boolean =>
   slot === 'breakfast' || lunchCountOf(household.settings) >= eatingMembers(household).length;
 
-/** その日の夕食の献立（作らなかった日・その人が外で食べる日は、ない）。 */
-function dinnerFor(meals: readonly PlannedMeal[], member: Member, date: ISODate): PlannedMeal | undefined {
-  const meal = meals.find((m) => m.date === date);
-  return meal && meal.status !== 'skipped' && meal.dishIds.length > 0 && !meal.absentMemberIds.includes(member.id) ? meal : undefined;
+/** その日の夕食の献立（作らなかった日は、ない）。 */
+export function dinnerOn(meals: readonly PlannedMeal[], date: ISODate): PlannedMeal | undefined {
+  return meals.find((m) => m.date === date && m.status !== 'skipped' && m.dishIds.length > 0);
 }
 
 /** その日・その人の、1日に食べる物。hour：いまの時刻（きょうだけ使う）。 */
@@ -212,10 +212,10 @@ export function personDay(
 
   const slotDay = (slot: EatSlot, planned: { dishes: Dish[]; nutrients: Nutrients } | null, byDefault: boolean): SlotDay => {
     const own = mine[slot];
-    const usual = body.usual?.[slot];
+    const usual = usualOn(body, slot, date);
     // いつもの物が献立だけなのに、その日に献立がなければ、まだ決めていないとみる。
     const usable = usual && (planned || usual.foods.length === 0 || usual.foods.some((f) => f !== 'plan')) ? usual : undefined;
-    const pick: Eaten | undefined = own ?? (slot === 'breakfast' && skipsBreakfast(body) ? { foods: [] } : (usable ?? (planned && byDefault ? { foods: ['plan'] } : undefined)));
+    const pick: Eaten | undefined = own ?? usable ?? (planned && byDefault ? { foods: ['plan'] } : undefined);
     const foods = (pick?.foods ?? []).filter((f) => (f === 'plan' ? planned : catalog.quick.has(f)));
     const size = pick?.size;
     const nutrients = foods.map((f) => (f === 'plan' ? (planned as { nutrients: Nutrients }).nutrients : quickNutrients(catalog.quick.get(f) as QuickFood, member)));
@@ -236,8 +236,8 @@ export function personDay(
       foods,
       ...(size ? { size } : {}),
       dishes: foods.includes('plan') && planned ? planned.dishes : [],
-      // 献立の夕食の量は、盛りつけで決まっているので、大きさの倍率はほかの物だけにかける。
-      nutrients: addNutrients(...nutrients.map((n, i) => (foods[i] === 'plan' && slot === 'dinner' ? n : timesNutrients(n, SIZE_TIMES[size ?? 'm'])))),
+      // 献立の量は、その人の大きさで決まっている。おかわりした日・残した日は、［多め］［少なめ］で直す。
+      nutrients: timesNutrients(addNutrients(...nutrients), SIZE_TIMES[size ?? 'm']),
       done: kind !== 'unset' && (passed(slot) || (!!own && date === today)),
       own: !!own,
     };
@@ -245,14 +245,16 @@ export function personDay(
 
   const extra = (slot: EatSlot): { dishes: Dish[]; nutrients: Nutrients } | null => {
     const x = planFor(household, catalog, member, slot, date);
-    if (!x) return null;
-    const by = slot === 'breakfast' ? portionOf(member) : childScale(member);
-    return { dishes: [x.dish], nutrients: timesNutrients(dishNutrients(household, catalog, x.dish), by) };
+    // 作る量（extras.ts）と同じで、その人の大きさにする（朝を食べない人は、昼も多くなる）。
+    return x ? { dishes: [x.dish], nutrients: timesNutrients(dishNutrients(household, catalog, x.dish), portionOf(member)) } : null;
   };
   const before = (['breakfast', 'lunch', 'snack'] as const).map((slot) => slotDay(slot, extra(slot), planByDefault(household, slot)));
 
   const target = targetOf(body);
-  const meal = dinnerFor(meals, member, date);
+  // 献立の夕食を食べるか：その日の記録があれば、それで決める（なければ、家で食べる日は食べる）。
+  const dinnerPlan = dinnerOn(meals, date);
+  const eats = !!dinnerPlan && (mine.dinner ? mine.dinner.foods.includes('plan') : !dinnerPlan.absentMemberIds.includes(member.id));
+  const meal = eats ? { ...dinnerPlan, absentMemberIds: dinnerPlan.absentMemberIds.filter((id) => id !== member.id) } : undefined;
   const used = before.reduce((sum, s) => sum + s.nutrients.kcal, 0);
   const plate = meal
     ? (platingOf(household, catalog, meal, (m) => (m.id === member.id ? target - used : Infinity))?.plates.find((p) => p.member.id === member.id) ?? null)
@@ -283,24 +285,34 @@ export function platingOn(data: { household: Household; meals: readonly PlannedM
 // 記録する
 // ---------------------------------------------------------------------------
 
-/** 食べた物を記録する。always：これからの「いつもの」にする（その日だけの記録は消す）。はじめて選ぶ食事は、いつも「いつもの」になる。 */
-export function recordEaten(body: Body, slot: EatSlot, date: ISODate, eaten: Eaten, always: boolean): Body {
-  const value: Eaten = { foods: [...eaten.foods], ...(eaten.size ? { size: eaten.size } : {}) };
-  const { [slot]: _, ...rest } = body.log?.[date] ?? {};
-  const log = { ...body.log };
-  if (always) {
-    if (Object.keys(rest).length > 0) log[date] = rest;
-    else delete log[date];
-    return clean({ ...body, usual: { ...body.usual, [slot]: value }, log });
-  }
-  log[date] = { ...rest, [slot]: value };
-  return clean({ ...body, log });
-}
+/**
+ * 「いつもの」にできる食事か。夕食は献立から自動で数えるので、その日だけ。食べる時間に朝が入らない人の朝も、その日だけ
+ * （いつもは食べないので、食べた日を記録する）。
+ */
+export const canBeUsual = (body: Body, slot: EatSlot): boolean => slot !== 'dinner' && !(slot === 'breakfast' && windowSkipsBreakfast(body.window));
 
-const clean = (body: Body): Body => {
-  if (body.log && Object.keys(body.log).length === 0) delete body.log;
-  return body;
-};
+const sameEaten = (a: Eaten, b: Eaten): boolean => a.size === b.size && a.foods.join('|') === b.foods.join('|');
+
+/**
+ * 食べた物を記録する。always：今日（today）からの「いつもの」にする（その日だけの記録は消す）。過ぎた日を見ながら「いつもの」にしたら、
+ * その日の記録にもする。今日より前の日は、前の「いつもの」のまま残す。
+ */
+export function recordEaten(body: Body, slot: EatSlot, date: ISODate, eaten: Eaten, always: boolean, today: ISODate): Body {
+  const value: Eaten = { foods: [...eaten.foods], ...(eaten.size ? { size: eaten.size } : {}) };
+  const usual = always && canBeUsual(body, slot);
+  const old = body.usual?.[slot];
+  // 同じ物を「いつもの」にし直しても、決めた日は変えない。
+  const next: Body = !usual || (old && sameEaten(old, value)) ? { ...body } : { ...keepPast(body, slot, today), usual: { ...body.usual, [slot]: { ...value, from: today } } };
+  const log = { ...next.log };
+  const { [slot]: _, ...rest } = log[date] ?? {};
+  const on = usual ? usualOn(next, slot, date) : undefined;
+  if (!on || !sameEaten(on, value)) log[date] = { ...rest, [slot]: value };
+  else if (Object.keys(rest).length > 0) log[date] = rest;
+  else delete log[date];
+  if (Object.keys(log).length > 0) next.log = log;
+  else delete next.log;
+  return next;
+}
 
 /** 体重の記録を残す数。 */
 const MAX_WEIGHTS = 400;

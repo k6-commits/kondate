@@ -36,7 +36,7 @@ import { Sheet, scrollInSheet } from './Sheet';
 
 /** 夕食のほかの食事の1行の中身（「鶏の照り焼き弁当（2人分）」）。朝ごはんは家族みんなの分なので、人数は書かない。 */
 function extraText(x: ExtraMeal): string {
-  return x.slot === 'breakfast' ? x.dish.name : `${x.dish.name}（${x.servings}人分）`;
+  return x.slot === 'breakfast' ? x.dish.name : `${x.dish.name}（${x.people}人分）`;
 }
 
 /** 夕食のほかの食事の1行（「お弁当：鶏の照り焼き弁当（2人分）」）。 */

@@ -19,6 +19,7 @@ import {
   householdNotices,
   lunchStyleOf,
   mealsOf,
+  noteBody,
   spiceOf,
   trialReport,
   weekCost,
@@ -339,7 +340,8 @@ export function HouseholdSheet({
     }
     const before = editing.id ? h.members.find((m) => m.id === editing.id) : undefined;
     // 目的と体は、この欄では変えない。年齢帯を変えたら、その年齢帯に合わせて直す。
-    const body = before?.body && fitBody(before.body, editing.draft.ageBand);
+    const fitted = before?.body && fitBody(before.body, editing.draft.ageBand);
+    const body = fitted && noteBody(before?.body, fitted, state.today);
     const member: Member = {
       id: editing.id ?? nextMemberId(h.members),
       nickname,

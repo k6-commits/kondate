@@ -209,7 +209,7 @@ export type {
   NoDishReason,
 } from './fridge';
 /** 夕食のほかの食事（朝ごはん・お弁当・お昼）。 */
-export { EXTRA_SLOT_LABEL, extraSlotsOf, extrasOn } from './extras';
+export { EXTRA_SLOT_LABEL, extraSlotsOf, extrasOn, slotAmount } from './extras';
 export type { ExtraMeal, ExtraSlot } from './extras';
 /** 体に合わせる（パーソナル）：1日に必要な量・目的・食べる時間・1人分の大きさ。 */
 export {
@@ -217,7 +217,11 @@ export {
   CARES,
   EAT_HOURS,
   GOALS,
+  GOAL_LABEL,
   SEXES,
+  askOf,
+  backNote,
+  bandAt,
   bmiOf,
   bodyRangeOf,
   canCare,
@@ -232,18 +236,22 @@ export {
   isPersonal,
   needOf,
   needsCheck,
+  noteBody,
   portionOf,
   slimWeight,
   targetOf,
   usualSize,
+  wasChecked,
   weightRange,
   windowSkipsBreakfast,
   zonesOf,
 } from './body';
-export type { BodyRange, Zone } from './body';
+export type { BodyAsk, BodyRange, Zone } from './body';
 /** 体に合わせる：夕食の盛りつけと、その日に食べた量。 */
-export { EAT_SLOTS, goOf, hidesNumbers, personDay, planFor, platingOn, quickFoodsFor, recordEaten, recordWeight, usualRice } from './intake';
+export { EAT_SLOTS, canBeUsual, dinnerOn, goOf, hidesNumbers, personDay, planFor, platingOn, quickFoodsFor, recordEaten, recordWeight, usualRice } from './intake';
 export type { PersonDay, Plate, Plating, SlotDay } from './intake';
+/** followDinner(state, catalog, memberId, hour) — 今夜の献立を食べない（食べる）と記録した人の分を、作る量・買い物に合わせる。 */
+export { followDinner } from './replan';
 /** 金額の目安。 */
 export { dishCost, listCost, mealCost, weekCost, yenText, roundYen, dinnerBudgetPerServing } from './cost';
 export type { WeekCost } from './cost';

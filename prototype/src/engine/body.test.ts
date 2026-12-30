@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity, Body, Household, Member, Sex } from './types';
 import {
-  ageBody,
+  ageMember,
+  agedNote,
+  askOf,
+  bandAt,
   bmrOf,
   dinnerKcal,
   eatHourChoices,
@@ -13,10 +16,12 @@ import {
   isBody,
   needOf,
   needsCheck,
+  noteBody,
   portionOf,
   slimWeight,
   targetOf,
   usualSize,
+  wasChecked,
   weightRange,
   windowSkipsBreakfast,
   zonesOf,
@@ -141,11 +146,22 @@ describe('選べる目的と、食べる時間（安全のための決まり）'
       }
     }
   });
-  it('量や回数を減らす物を選ぶときだけ、確かめる', () => {
+  it('量や回数を減らす物と、たんぱく質を増やす物（筋トレ）を選ぶときは、確かめる', () => {
     expect(needsCheck(mama())).toBe(false);
-    expect(needsCheck(mama({ goal: 'build', window: { start: 7, hours: 12 } }))).toBe(false);
+    expect(needsCheck(mama({ goal: 'health', window: { start: 7, hours: 12 } }))).toBe(false);
     expect(needsCheck(mama({ goal: 'slim' }))).toBe(true);
+    expect(needsCheck(mama({ goal: 'build' }))).toBe(true);
     expect(needsCheck(mama({ window: { start: 12, hours: 8 } }))).toBe(true);
+  });
+  it('1人に1度だけ聞く。前からの記録で、ダイエットや8時間を選んでいる人には、もう聞いてある。筋トレの人には、まだ', () => {
+    expect(wasChecked(mama())).toBe(false);
+    expect(wasChecked(mama({ goal: 'slim' }))).toBe(true);
+    expect(wasChecked(mama({ window: { start: 12, hours: 8 } }))).toBe(true);
+    expect(wasChecked(mama({ goal: 'build' }))).toBe(false);
+    expect(wasChecked(mama({ goal: 'build', checked: true }))).toBe(true);
+    // やめて、また始めても聞かない
+    expect(noteBody(mama({ goal: 'slim' }), mama({ goal: 'keep' }), TODAY).checked).toBe(true);
+    expect(noteBody(mama(), mama({ goal: 'health' }), TODAY)).not.toHaveProperty('checked');
   });
   it('年齢・体重を変えて、選べなくなった目的と時間は外す', () => {
     const body = mama({ goal: 'slim', window: { start: 12, hours: 8 } });
@@ -155,11 +171,67 @@ describe('選べる目的と、食べる時間（安全のための決まり）'
     expect(fitBody({ ...body, care: 'mid' }, 'adult')).toMatchObject({ goal: 'keep', care: 'mid' });
     expect(fitBody(body, 'child')).toMatchObject({ age: 12, goal: 'keep', weightKg: 58 });
     expect(fitBody(body, 'infant')).toBeUndefined();
+    // 外した物の控えは、残さない
+    expect(fitBody({ ...body, care: 'mid', careOn: TODAY, slimKg: 58 }, 'adult')).toMatchObject({ care: 'mid', careOn: TODAY });
+    expect(fitBody({ ...body, care: 'mid', careOn: TODAY, slimKg: 58 }, 'adult')).not.toHaveProperty('slimKg');
+    expect(fitBody({ ...body, age: 70, care: 'mid', careOn: TODAY }, 'adult')).not.toHaveProperty('careOn');
   });
-  it('はじめのめやすは、いまの体重の3%減。ちょうどよい体重の範囲は大人だけ', () => {
+});
+
+describe('減量のめやす', () => {
+  it('はじめたときの体重の3%減。ちょうどよい体重の範囲は大人だけ', () => {
     expect(slimWeight(mama())).toBe(56.3);
     expect(weightRange(mama())).toEqual([46.2, 62.1]);
     expect(weightRange(mama({ age: 12 }))).toBeNull();
+    // 減っていっても、増えても、めやすは動かない
+    const start = noteBody(mama(), mama({ goal: 'slim' }), TODAY);
+    expect(start.slimKg).toBe(58);
+    expect(slimWeight({ ...start, weightKg: 57 })).toBe(56.3);
+    expect(slimWeight({ ...start, weightKg: 60, weights: [{ date: TODAY, kg: 60 }] })).toBe(56.3);
+  });
+  it('ずっと前の、やせていたときの記録からは引かない。ちょうどよい体重の下には、しない', () => {
+    // 165cm の人の範囲は 50.4kg から。はじめの記録（50.5kg）の3%減は 49.0kg で、やせすぎになる
+    const tall = (over: Partial<Body>) => mama({ heightCm: 165, weightKg: 58, weights: [{ date: '2026-06-01', kg: 50.5 }, { date: TODAY, kg: 58 }], ...over });
+    expect(weightRange(tall({}))?.[0]).toBe(50.4);
+    expect(noteBody(tall({}), tall({ goal: 'slim' }), TODAY).slimKg).toBe(58);
+    expect(slimWeight(noteBody(tall({}), tall({ goal: 'slim' }), TODAY))).toBe(56.3);
+    // 控えのない前からの記録は、いちばん重かった記録から（きつくならないように）
+    expect(slimWeight(tall({ goal: 'slim' }))).toBe(56.3);
+    expect(slimWeight(tall({ goal: 'slim', slimKg: 51 }))).toBe(50.4);
+  });
+  it('やめたら控えを消し、また始めたら、そのときの体重から', () => {
+    const slim = mama({ goal: 'slim', slimKg: 58, weightKg: 56 });
+    expect(noteBody(slim, { ...slim, goal: 'keep' }, TODAY)).not.toHaveProperty('slimKg');
+    expect(noteBody({ ...slim, goal: 'keep', slimKg: undefined }, { ...slim, goal: 'slim' }, TODAY).slimKg).toBe(56);
+    // 続けているあいだは、そのまま。控えのない前からの記録には、ここで付ける
+    expect(noteBody(slim, { ...slim, weightKg: 55.5 }, TODAY).slimKg).toBe(58);
+    const old = mama({ goal: 'slim', weights: [{ date: '2026-12-01', kg: 59 }, { date: TODAY, kg: 58 }] });
+    expect(noteBody(old, { ...old, weightKg: 57 }, TODAY).slimKg).toBe(59);
+  });
+});
+
+describe('妊娠・授乳の時期', () => {
+  const on = (care: Body['care'], careOn?: string) => mama({ care, ...(careOn ? { careOn } : {}) });
+  it('選んだ日を控える。同じ時期のままなら、日は変えない', () => {
+    expect(noteBody(mama(), on('early'), TODAY).careOn).toBe(TODAY);
+    expect(noteBody(on('early', '2026-12-01'), on('early', '2026-12-01'), TODAY).careOn).toBe('2026-12-01');
+    expect(noteBody(on('early', '2026-12-01'), on('mid', '2026-12-01'), TODAY).careOn).toBe(TODAY);
+    expect(noteBody(on('early', '2026-12-01'), mama({ careOn: '2026-12-01' }), TODAY)).not.toHaveProperty('careOn');
+    // 「まだ同じ時期」と答えた日は、画面が新しくする
+    expect(noteBody(on('early', '2026-12-01'), on('early', TODAY), TODAY).careOn).toBe(TODAY);
+  });
+  it('妊娠中は4週間ごと、授乳中は12週間ごとに、もう一度聞く。アプリは、時期を進めない', () => {
+    const start = '2026-12-01';
+    for (const care of ['early', 'mid', 'late'] as const) {
+      expect(askOf(on(care, start), '2026-12-28')).toBeNull();
+      expect(askOf(on(care, start), '2026-12-29')).toBe('care');
+    }
+    expect(askOf(on('nursing', start), '2027-02-22')).toBeNull();
+    expect(askOf(on('nursing', start), '2027-02-23')).toBe('care');
+    expect(ageMember({ id: 'm', nickname: 'ママ', ageBand: 'adult', exclusions: [], body: on('early', start) }, '2027-12-29').body?.care).toBe('early');
+  });
+  it('控えのない前からの記録は、体を入れた日から数える', () => {
+    expect(askOf(mama({ care: 'mid', ageOn: '2026-11-01' }), '2026-12-29')).toBe('care');
   });
 });
 
@@ -195,31 +267,82 @@ describe('夕食の1人分の大きさ', () => {
   });
 });
 
-describe('記録', () => {
+describe('日がたったとき', () => {
+  const who = (body: Body, ageBand: Member['ageBand'] = 'adult', nickname = 'ママ'): Member => ({ id: 'm', nickname, ageBand, role: 'child', exclusions: [], body });
+  const later = (body: Body, today: string, band?: Member['ageBand']) => ageMember(who(body, band), today);
+
   it('1年たつと、年齢が1つ増える', () => {
-    const body = mama();
-    expect(ageBody(body, 'adult', '2027-12-28')).toBe(body);
-    expect(ageBody(body, 'adult', '2027-12-29').age).toBe(39);
-    expect(ageBody(body, 'adult', '2029-12-29').age).toBe(41);
-    expect(ageBody({ ...body, age: 5 }, 'preschool', '2027-12-29').age).toBe(5); // 区分の中に収める
+    const member = who(mama());
+    expect(ageMember(member, '2027-12-28')).toBe(member);
+    expect(ageMember(member, '2027-12-29').body?.age).toBe(39);
+    expect(ageMember(member, '2029-12-29').body?.age).toBe(41);
+    const none: Member = { id: 'n', nickname: 'x', ageBand: 'child', exclusions: [] };
+    expect(ageMember(none, '2029-12-29')).toBe(none);
+  });
+  it('育つ人は、幼児 → 小学生 → 中高生 → 大人と、区分も進む（続柄は変えない）', () => {
+    const at = (age: number, band: Member['ageBand']) => {
+      const next = later(mama({ age, ...usualSize(age, 'female') }), '2027-12-29', band);
+      return [next.ageBand, next.body?.age, next.role];
+    };
+    expect(at(4, 'preschool')).toEqual(['preschool', 5, 'child']);
+    expect(at(5, 'preschool')).toEqual(['child', 6, 'child']);
+    expect(at(11, 'child')).toEqual(['child', 12, 'child']);
+    expect(at(12, 'child')).toEqual(['teen', 13, 'child']);
+    expect(at(17, 'teen')).toEqual(['teen', 18, 'child']);
+    expect(at(18, 'teen')).toEqual(['adult', 19, 'child']);
+    expect(at(98, 'adult')).toEqual(['adult', 99, 'child']);
+    expect(at(99, 'adult')).toEqual(['adult', 99, 'child']);
+    // 5歳で入れた子は、4年たつと9歳。必要な量も増える
+    const kid = mama({ age: 5, ...usualSize(5, 'female') });
+    const grown = later(kid, '2030-12-29', 'preschool');
+    expect(grown).toMatchObject({ ageBand: 'child', body: { age: 9 } });
+    expect(targetOf(grown.body as Body)).toBeGreaterThan(targetOf(kid));
+  });
+  it('設定で動かした年齢に合わせた区分（いまの区分に入る年齢なら、そのまま）', () => {
+    expect([1, 5, 6, 12, 13, 18, 19, 99].map((a) => bandAt(a, 'preschool'))).toEqual(['preschool', 'preschool', 'child', 'child', 'teen', 'teen', 'adult', 'adult']);
+    expect([11, 12, 18, 19].map((a) => bandAt(a, 'teen'))).toEqual(['child', 'teen', 'teen', 'adult']);
+    expect([17, 18].map((a) => bandAt(a, 'adult'))).toEqual(['teen', 'adult']);
+    expect(bandAt(30, 'infant')).toBe('infant');
+  });
+  it('身長と体重を、しばらく直していない子には、しるしを出す（約半年。誕生日をはさんでも消えない）', () => {
+    const kid = mama({ age: 9, ...usualSize(9, 'female') });
+    expect(askOf(kid, '2027-06-26')).toBeNull();
+    expect(askOf(kid, '2027-06-27')).toBe('size');
+    const year = later(kid, '2027-12-29', 'child').body as Body;
+    expect(year).toMatchObject({ age: 10, sizeOn: TODAY });
+    expect(askOf(year, '2027-12-29')).toBe('size');
+    expect(askOf({ ...year, sizeOn: '2027-12-29' }, '2027-12-29')).toBeNull();
+    // 大人には出さない
+    expect(askOf(mama(), '2029-12-29')).toBeNull();
+    expect(later(mama({ age: 17 }), '2027-12-29', 'teen').body).not.toHaveProperty('sizeOn');
   });
   it('65歳になったら、8時間・10時間は12時間に。やせている人は、ダイエットを終える', () => {
     const body = mama({ age: 64, goal: 'slim', window: { start: 12, hours: 8 } });
-    expect(ageBody(body, 'adult', '2027-12-28')).toBe(body);
-    expect(ageBody(body, 'adult', '2027-12-29')).toMatchObject({ age: 65, goal: 'slim', window: { start: 10, hours: 12 } });
+    expect(later(body, '2027-12-28').body).toBe(body);
+    expect(later(body, '2027-12-29').body).toMatchObject({ age: 65, goal: 'slim', window: { start: 10, hours: 12 } });
     // 65歳からは、やせの線が上がる（BMI 21.5）
-    const light = ageBody({ ...body, weightKg: 53 }, 'adult', '2027-12-29');
-    expect(light.goal).toBe('keep');
-    expect(light.window).toBeUndefined();
+    const light = later({ ...body, weightKg: 53 }, '2027-12-29').body;
+    expect(light?.goal).toBe('keep');
+    expect(light?.window).toBeUndefined();
+  });
+  it('知らせるのは、目的や時間を直したときと、育つ人だけ', () => {
+    const note = (body: Body, band?: Member['ageBand']) => agedNote(who(body, band), later(body, '2027-12-29', band));
+    expect(note(mama())).toBe('');
+    expect(note(mama({ age: 64, window: { start: 12, hours: 8 } }))).toBe('ママの年齢を1つ進めました。食べる時間は12時間にしました。');
+    expect(note(mama({ age: 49, heightCm: 160, weightKg: 51.5, goal: 'slim' }))).toBe('ママの年齢を1つ進めました。目的は「いまのまま」に戻しました。');
+    expect(note(mama({ age: 9, ...usualSize(9, 'female') }), 'child')).toBe('ママの年齢を1つ進めました。身長と体重も、新しくしてください。');
+    expect(agedNote(who(mama()), later(mama(), TODAY))).toBe('');
   });
   it('古い食べた記録を片づける', () => {
     const body = mama({ log: { '2026-11-01': { lunch: { foods: ['ramen'] } }, '2026-12-28': { lunch: { foods: ['curry'] } } } });
-    expect(Object.keys(ageBody(body, 'adult', TODAY).log ?? {})).toEqual(['2026-12-28']);
+    expect(Object.keys(later(body, TODAY).body?.log ?? {})).toEqual(['2026-12-28']);
   });
   it('読み込みの検査', () => {
     expect(isBody(mama())).toBe(true);
     expect(isBody(mama({ window: { start: 12, hours: 8 }, usual: { lunch: { foods: ['ramen'], size: 'l' } }, weights: [{ date: TODAY, kg: 58 }], log: { [TODAY]: { snack: { foods: [] } } }, rice: 0.8, quiet: true }))).toBe(true);
+    expect(isBody(mama({ goal: 'slim', slimKg: 60, checked: true, care: 'mid', careOn: TODAY, sizeOn: TODAY, usual: { lunch: { foods: ['ramen'], from: TODAY } } }))).toBe(true);
     for (const bad of [
+      { ...mama(), slimKg: '60' }, { ...mama(), checked: false }, { ...mama(), careOn: 'きのう' }, { ...mama(), sizeOn: 3 }, { ...mama(), usual: { lunch: { foods: [], from: '3月' } } },
       null, [], {}, { ...mama(), sex: 'x' }, { ...mama(), weightKg: '58' }, { ...mama(), heightCm: 0 }, { ...mama(), goal: 'fast' },
       { ...mama(), window: { start: 12, hours: 9 } }, { ...mama(), log: { きのう: {} } }, { ...mama(), usual: { lunch: { foods: 'ramen' } } }, { ...mama(), weights: [{ date: TODAY }] },
     ]) {

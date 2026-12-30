@@ -13,6 +13,8 @@ const B: EatSlot = 'breakfast';
 const L: EatSlot = 'lunch';
 const S: EatSlot = 'snack';
 const D: EatSlot = 'dinner';
+/** 食事に足す物（ほかは、これだけで1食になる物）。 */
+const SIDE = { side: true } as const;
 
 /** 並びは、画面に出す順。 */
 export const QUICK_FOODS: readonly QuickFood[] = [
@@ -30,17 +32,17 @@ export const QUICK_FOODS: readonly QuickFood[] = [
   food('donburi', '丼', [L, D]),
   food('curry', 'カレー', [L, D]),
   food('burger', 'バーガー', [L, D]),
-  food('salad', 'サラダ', [B, L, D]),
+  food('salad', 'サラダ', [B, L, D], SIDE),
   food('cereal', 'シリアル', [B]),
-  food('yogurt', 'ヨーグルト', [B, S]),
-  food('banana', 'バナナ', [B, S]),
-  food('fruit', 'くだもの', [B, S]),
-  food('milk', '牛乳', [B, S]),
-  food('latte', 'ラテ', [B, S]),
-  food('chocolate', 'チョコ', [S]),
-  food('cookie', 'クッキー', [S]),
-  food('cake', 'ケーキ', [S]),
-  food('icecream', 'アイス', [S]),
-  food('nuts', 'ナッツ', [S]),
-  food('beer', 'ビール', [S, D], { ages: [20, 120] }),
+  food('yogurt', 'ヨーグルト', [B, S], SIDE),
+  food('banana', 'バナナ', [B, S], SIDE),
+  food('fruit', 'くだもの', [B, S], SIDE),
+  food('milk', '牛乳', [B, S], SIDE),
+  food('latte', 'ラテ', [B, S], SIDE),
+  food('chocolate', 'チョコ', [S], SIDE),
+  food('cookie', 'クッキー', [S], SIDE),
+  food('cake', 'ケーキ', [S], SIDE),
+  food('icecream', 'アイス', [S], SIDE),
+  food('nuts', 'ナッツ', [S], SIDE),
+  food('beer', 'ビール', [S, D], { ages: [20, 120], ...SIDE }),
 ];

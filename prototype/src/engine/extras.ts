@@ -1,12 +1,12 @@
 // 夕食のほかの食事（朝ごはん・お弁当・家で食べるお昼）。決まった組み合わせ（Catalog.extras）から、日ごとに順に選ぶ。
 // 記録には書かない（世帯・設定・日付から、いつも同じに決まる）。夕食の献立・トークの読み取り・試用の記録には入れない。
-import type { Catalog, Dish, Household, ISODate } from './types';
+import type { Catalog, Dish, Household, ISODate, Member } from './types';
 import { diffDays, weekStartOf, weekdayOf } from './dates';
 import { eatingMembers, servingsFor } from './context';
 import { checkDishSafetyFor, isAllowed } from './safety';
 import { createRng, seedFrom } from './rng';
 import { breakfastStyleOf, lunchCountOf, lunchStyleOf, mealsOf, spiceOf } from './settings';
-import { skipsBreakfast } from './body';
+import { isPersonal, portionOf, skipsBreakfast, usualOn } from './body';
 
 export type ExtraSlot = 'breakfast' | 'bento' | 'lunch';
 
@@ -16,8 +16,10 @@ export interface ExtraMeal {
   date: ISODate;
   slot: ExtraSlot;
   dish: Dish;
-  /** 人数（1人分の大きさの合計。お弁当・お昼は人数そのまま）。 */
+  /** 作る量（1人分の大きさの合計）。 */
   servings: number;
+  /** 食べる人数（画面に出す）。 */
+  people: number;
 }
 
 /** その世帯で作る、夕食のほかの食事の枠（食事の設定から。夕食だけなら空）。 */
@@ -28,10 +30,26 @@ export function extraSlotsOf(household: Household): ExtraSlot[] {
   return ['breakfast', lunchStyleOf(household.settings) === 'home' ? 'lunch' : 'bento'];
 }
 
-/** 枠の人数。朝ごはんは家族みんな（乳児と、朝を食べない人は除く）、お弁当・お昼は設定の人数。 */
-export function slotServings(household: Household, slot: ExtraSlot): number {
-  if (slot !== 'breakfast') return lunchCountOf(household.settings);
-  return servingsFor(household, household.members.filter((m) => skipsBreakfast(m.body)).map((m) => m.id));
+/** その人が、きめとくのお弁当・お昼を食べるか（date がなければ、ふだんの日）。everyone：決めていない人も食べるとみるか。 */
+function eatsLunch({ body }: Member, date: ISODate | undefined, everyone: boolean): boolean {
+  const lunch = body && (date ? (body.log?.[date]?.lunch ?? usualOn(body, 'lunch', date)) : body.usual?.lunch);
+  return lunch ? lunch.foods.includes('plan') : everyone;
+}
+
+/**
+ * 枠の人数と、作る量（date がなければ、ふだんの日）。朝ごはんは家族みんな（乳児と、朝を食べない人は除く）、お弁当・お昼は設定の人数。
+ * お弁当・お昼は、体に合わせた人が食べると分かるときだけ、その人の大きさにする（ほかの人は1人分ずつ）。
+ */
+export function slotAmount(household: Household, slot: ExtraSlot, date?: ISODate): { people: number; servings: number } {
+  if (slot === 'breakfast') {
+    const skip = household.members.filter((m) => skipsBreakfast(m.body)).map((m) => m.id);
+    return { people: eatingMembers(household, skip).length, servings: servingsFor(household, skip) };
+  }
+  const people = lunchCountOf(household.settings);
+  const eaters = eatingMembers(household);
+  const known = eaters.filter((m) => isPersonal(m) && eatsLunch(m, date, people >= eaters.length)).slice(0, people);
+  const servings = known.reduce((sum, m) => sum + portionOf(m) - 1, people);
+  return { people, servings: Math.round(servings * 10) / 10 };
 }
 
 /**
@@ -64,7 +82,7 @@ export function extrasOn(household: Household, catalog: Catalog, date: ISODate):
   const weekStart = weekStartOf(date);
   const day = diffDays(date, weekStart);
   for (const slot of extraSlotsOf(household)) {
-    const servings = slotServings(household, slot);
+    const { people, servings } = slotAmount(household, slot, date);
     if (servings <= 0) continue; // みんな朝を食べない
     let pool = extraCandidates(household, catalog, slot);
     if (slot === 'breakfast') {
@@ -79,7 +97,7 @@ export function extrasOn(household: Household, catalog: Catalog, date: ISODate):
       .map((d) => ({ d, k: rng() }))
       .sort((a, b) => a.k - b.k)
       .map((x) => x.d);
-    out.push({ date, slot, dish: order[day % order.length], servings });
+    out.push({ date, slot, dish: order[day % order.length], servings, people });
   }
   return out;
 }

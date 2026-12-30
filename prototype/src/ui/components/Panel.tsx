@@ -21,12 +21,14 @@ export function Panel({
   const heading = useRef<HTMLHeadingElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  // 開いたら見出しへ、閉じたら、開いたときのボタンへ、フォーカスを移す。
+  // 開いたら見出しへ、閉じたら、開いたときのボタンへ、フォーカスを移す（ひとりでに開いたときは、下の画面の見出しへ）。
   useEffect(() => {
     const from = document.activeElement;
+    const sheet = heading.current?.closest('.sheet');
     heading.current?.focus({ preventScroll: true });
     return () => {
       if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
+      if (sheet?.isConnected && !sheet.contains(document.activeElement)) sheet.querySelector<HTMLElement>('.sheet-title')?.focus({ preventScroll: true });
     };
   }, []);
   // Escape：この画面だけを閉じる（App は、下の画面まで閉じるので、先に受け取る）。

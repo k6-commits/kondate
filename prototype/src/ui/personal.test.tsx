@@ -3,13 +3,13 @@
 // 計算の中身は engine/body.test.ts と engine/intake.test.ts、色と形は cssRules.test.ts で確かめる。
 import { act as flush, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AppState, Body, Member } from '../engine';
-import { applyAction, createInitialState, findDish, isPersonal, personDay, platingOn, targetOf } from '../engine';
+import { addDays, applyAction, createInitialState, extrasOn, findDish, isPersonal, personDay, platingOn, targetOf } from '../engine';
 import { ALLERGENS, DEMO_ONBOARDING, defaultCatalog } from '../data';
 import { pressBack } from '../device/back';
 import { App } from './App';
 import { arcPath, hourAngle, pointAt, ringDash, wedgePath } from './arc';
 import { homeKey } from './osusume';
-import { SET_TABS, allergenShort, eatsWithUs, guessSex, hourText, japanHour, kcalText, kgText, marksOf, peopleOf, ringOf, slotArt, slotNames } from './personal';
+import { SET_TABS, allergenShort, eatsWithUs, guessSex, hourText, japanHour, kcalText, keepExclusions, kgText, marksOf, peopleOf, ringOf, slotArt, slotNames } from './personal';
 import { STORAGE_KEY } from './storage';
 
 const MONDAY = '2026-11-09';
@@ -44,6 +44,8 @@ const press = (name: string | RegExp, root: HTMLElement = document.body) => fire
 const pick = (name: string | RegExp, root: HTMLElement = document.body) => fireEvent.click(within(root).getByRole('radio', { name }));
 const dialog = () => screen.queryByRole('dialog');
 const toast = () => document.querySelector('.toast')?.textContent ?? '';
+/** 食べた物の画面で、選んである物。 */
+const chosen = (root: HTMLElement) => [...root.querySelectorAll('.food-tile[aria-pressed="true"]')].map((b) => b.textContent);
 const slot = (name: string) => [...sheet('person').querySelectorAll<HTMLButtonElement>('.slot')].find((b) => b.getAttribute('aria-label')?.startsWith(`${name}、`)) as HTMLButtonElement;
 const tab = (name: string) => press(name, sheet('person-set').querySelector('.set-tabs') as HTMLElement);
 /** つまみを動かして、離す。 */
@@ -147,6 +149,7 @@ describe('言葉・絵・形', () => {
     const s = family({ ママ: mamaBody });
     const withBody = (body: Body): AppState => ({ ...s, household: { ...s.household, members: s.household.members.map((m) => (m.nickname === 'ママ' ? { ...m, body } : m)) } });
     expect(homeKey(withBody({ ...mamaBody, usual: { lunch: { foods: ['udon'] } }, weights: [{ date: MONDAY, kg: 58 }], quiet: true }))).toBe(homeKey(s));
+    expect(homeKey(withBody({ ...mamaBody, checked: true, sizeOn: MONDAY, slimKg: 60 }))).toBe(homeKey(s));
     expect(homeKey(withBody({ ...mamaBody, goal: 'slim' }))).not.toBe(homeKey(s));
   });
 });
@@ -246,6 +249,34 @@ describe('はじめて体に合わせる', () => {
     expect(value('身長')).toBe(140);
   });
 
+  it('年齢は、区分の上限（小学生の12歳・中高生の18歳）で止まらない。区分も合わせて直す', () => {
+    const s = family({ はると: { ...kidBody, age: 12, sizeOn: addDays(MONDAY, -200) } });
+    const first = open(s);
+    // 半年たったら、身長と体重を見てもらう
+    expect(one('はると').querySelector('.ask-dot')).toBeTruthy();
+    fireEvent.click(one('はると'));
+    expect(sheet('person').querySelector('.side--left .ask-dot')).toBeTruthy();
+    press('体重、確かめることがあります', sheet('person'));
+    const set = sheet('person-set');
+    const age = () => within(set).getByRole('group', { name: '年齢' });
+    press('増やす', age());
+    expect(age().textContent).toContain('13歳');
+    slide('身長', 150);
+    press('決める', set);
+    const kid = () => saved().household.members[2];
+    expect(kid()).toMatchObject({ ageBand: 'teen', role: 'child', body: { age: 13, heightCm: 150, sizeOn: MONDAY } });
+    expect(sheet('person').querySelector('.ask-dot')).toBeNull();
+    first.unmount();
+    // 18歳をこえたら大人（続柄は子どものまま）。目的と時間の札も出る
+    open(family({ はると: { ...kidBody, age: 17, heightCm: 170, weightKg: 60 } }, { ...s, household: { ...s.household, members: s.household.members.map((m) => (m.nickname === 'はると' ? { ...m, ageBand: 'teen' } : m)) } }), 'person');
+    press('はるとの設定');
+    press('増やす', within(sheet('person-set')).getByRole('group', { name: '年齢' }));
+    press('増やす', within(sheet('person-set')).getByRole('group', { name: '年齢' }));
+    expect(sheet('person-set').querySelectorAll('.set-tab')).toHaveLength(4);
+    press('決める');
+    expect(kid()).toMatchObject({ ageBand: 'adult', role: 'child', body: { age: 19 } });
+  });
+
   it('途中でやめたら、何も変わらない。まだの人の設定から戻ると、前に見ていた人の画面（同じ設定を行ったり来たりしない）', () => {
     open(family({ パパ: papaBody }), 'person');
     expect(sheet('person').querySelector('.who-pill')?.getAttribute('aria-label')).toBe('パパの設定');
@@ -338,6 +369,135 @@ describe('選べない目的と時間（無理をさせない）', () => {
     expect(toast()).toMatch(/^食べる時間は「なし」に戻しました。ママに合わせ/);
   });
 
+  it('ダイエットが終わっても、もう買ってある献立は替えない（量だけ直す）。目的を自分で選び直したら、作り直す', () => {
+    const s = family({ ママ: { ...mamaBody, weightKg: 49, goal: 'slim' } });
+    const first = open(s, 'person');
+    press('体重 49.0kg');
+    slide('体重', 47);
+    press('記録', dialog() as HTMLElement);
+    const dishes = (st: AppState) => st.meals.map((m) => m.dishIds.join('+'));
+    expect(savedBody().goal).toBe('keep');
+    expect(dishes(saved())).toEqual(dishes(s));
+    expect(saved().meals[1].servings).toBeGreaterThan(s.meals[1].servings);
+    expect(saved().chat).toHaveLength(s.chat.length);
+    expect(toast()).toBe('目的は「いまのまま」に戻しました。ママに合わせました。');
+    first.unmount();
+    // 設定で、やせた体重を入れたときも同じ
+    open(s, 'person');
+    press('ママの設定');
+    tab('からだ');
+    slide('体重', 47);
+    press('決める');
+    expect(savedBody().goal).toBe('keep');
+    expect(dishes(saved())).toEqual(dishes(s));
+  });
+
+  it('筋トレ（たんぱく質が増える）も、はじめに1度だけ確かめる。答えは覚えておく', () => {
+    const set = setting(mamaBody);
+    pick('筋トレ', set);
+    expect(dialog()?.textContent).toContain('腎臓病');
+    press('あてはまらない');
+    press('決める', set);
+    expect(savedBody()).toMatchObject({ goal: 'build', checked: true });
+    expect(dialog()).toBeNull();
+    // やめて、また選んでも、もう聞かない
+    press('ママの設定');
+    pick('いまのまま');
+    press('決める');
+    press('ママの設定');
+    pick('筋トレ');
+    expect(dialog()).toBeNull();
+  });
+
+  it('前の版で、確かめずに筋トレを選んだ人には、本人の画面で確かめる。閉じたら、次に開いたときにまた聞く', () => {
+    const s = family({ ママ: { ...mamaBody, goal: 'build' } });
+    const first = open(s);
+    expect(one('ママ').getAttribute('aria-label')).toMatch(/、きょう0%、確かめることがあります$/);
+    expect(one('ママ').querySelector('.ask-dot')).toBeTruthy();
+    expect(one('パパ').querySelector('.ask-dot')).toBeNull();
+    fireEvent.click(one('ママ'));
+    expect(dialog()?.textContent).toContain('はじめる前に');
+    press('閉じる', dialog() as HTMLElement);
+    expect(dialog()).toBeNull();
+    expect(savedBody()).not.toHaveProperty('checked');
+    press('戻る', sheet('person'));
+    fireEvent.click(one('ママ'));
+    press('あてはまらない');
+    expect(savedBody()).toMatchObject({ goal: 'build', checked: true });
+    expect(toast()).toBe('');
+    press('戻る', sheet('person'));
+    expect(one('ママ').querySelector('.ask-dot')).toBeNull();
+    first.unmount();
+    // あてはまる人が「やめておく」を押したら、目的を戻す（献立は替えない）
+    open(s, 'person');
+    expect(sheet('person').querySelector('.sheet-body')?.hasAttribute('inert')).toBe(true);
+    press('やめておく');
+    expect(savedBody()).toMatchObject({ goal: 'keep' });
+    expect(dialog()).toBeNull();
+    // ひとりでに開いた札なので、フォーカスは、下の画面の見出しへ
+    expect(document.activeElement).toBe(sheet('person').querySelector('.sheet-title'));
+    expect(saved().meals.map((m) => m.dishIds)).toEqual(s.meals.map((m) => m.dishIds));
+  });
+
+  it('めやすの線は、ダイエットをはじめたときの体重から。健康な体重の下限より下には引かない', () => {
+    const weights = [{ date: '2026-05-01', kg: 50.5 }, { date: '2026-11-02', kg: 58 }];
+    const line = (body: Body) => {
+      const { unmount } = open(family({ ママ: body }), 'person');
+      press(/^体重 /);
+      const text = (dialog() as HTMLElement).querySelector('.weight-line')?.getAttribute('aria-label') ?? '';
+      unmount();
+      return Number(text.match(/めやす([\d.]+)kg/)?.[1]);
+    };
+    const tall: Body = { ...mamaBody, heightCm: 165, weightKg: 58, weights, goal: 'slim' };
+    // 58kg の3%減。前にやせていたときの記録（50.5kg）からは引かない
+    expect(line(tall)).toBe(56.3);
+    expect(line({ ...tall, slimKg: 58 })).toBe(56.3);
+    // 165cm の下限は 50.4kg
+    expect(line({ ...tall, weightKg: 51.5, slimKg: 51.5, weights: [{ date: '2026-11-02', kg: 51.5 }] })).toBeGreaterThanOrEqual(50.3);
+  });
+
+  it('妊娠・授乳の人には、いまの時期を、いつも見せる。4週間たったら、押すだけで直せる札を出す', () => {
+    const s = family({ ママ: { ...mamaBody, age: 31, care: 'early', careOn: addDays(MONDAY, -28) } });
+    open(s);
+    expect(one('ママ').querySelector('.ask-dot')).toBeTruthy();
+    fireEvent.click(one('ママ'));
+    const page = sheet('person');
+    const ask = () => within(page).queryByRole('group', { name: 'いまの時期' });
+    expect(within(page).getByRole('button', { name: '妊娠初期' })).toBeTruthy();
+    const target = () => Number(page.querySelector('.day-of')?.textContent?.replace(/\D/g, ''));
+    const early = target();
+    press('後期', ask() as HTMLElement);
+    expect(savedBody()).toMatchObject({ care: 'late', careOn: MONDAY });
+    expect(target()).toBeGreaterThan(early);
+    expect(ask()).toBeNull();
+    // 押した札が消えても、フォーカスは、いまの時期の名前にある
+    expect(document.activeElement?.textContent).toBe('妊娠後期');
+    expect(toast()).toBe('');
+    // 札の名前を押すと、からだの設定
+    press('妊娠後期', page);
+    expect(sheet('person-set').querySelector('.set-tab[aria-pressed="true"]')?.textContent).toBe('からだ');
+    // 時期を変えずに決めても、選んだ日はそのまま
+    press('決める', sheet('person-set'));
+    expect(savedBody()).toMatchObject({ care: 'late', careOn: MONDAY });
+    press('戻る', sheet('person'));
+    expect(one('ママ').querySelector('.ask-dot')).toBeNull();
+  });
+
+  it('いまの時期は、変わっていなくても1回押す。「なし」にすれば、もう聞かない', () => {
+    const s = family({ ママ: { ...mamaBody, age: 31, care: 'mid', careOn: addDays(MONDAY, -30) } });
+    const first = open(s, 'person');
+    press('中期');
+    expect(savedBody()).toMatchObject({ care: 'mid', careOn: MONDAY });
+    first.unmount();
+    open(s, 'person');
+    press('なし');
+    expect(savedBody()).not.toHaveProperty('care');
+    expect(savedBody()).not.toHaveProperty('careOn');
+    expect(sheet('person').querySelector('.care-now')).toBeNull();
+    expect(sheet('person').querySelector('.care-ask')).toBeNull();
+    expect(document.activeElement).toBe(sheet('person').querySelector('.sheet-title'));
+  });
+
   it('ずっとダイエットの人が、ほかの札を直すときは、もう聞かない', () => {
     const set = setting({ ...mamaBody, goal: 'slim' });
     tab('時間');
@@ -419,6 +579,126 @@ describe('アレルギー', () => {
       { type: 'text', text: 'パクチー' },
     ]);
   });
+
+  describe('［決める］を押さずに離れても、足した物は消えない', () => {
+    const egg = { type: 'allergen', id: 'egg' };
+    const start = (s = family({ ママ: { ...mamaBody } })) => {
+      const r = open(s, 'person');
+      press('ママの設定');
+      tab('アレルギー');
+      return r;
+    };
+    const mine = () => saved().household.members[0].exclusions;
+
+    it.each<[string, () => void]>([
+      ['［戻る］', () => press('戻る', sheet('person-set'))],
+      ['スマホの［戻る］', () => flush(() => void pressBack())],
+      ['下のメニュー', () => press('買い物リスト', document.querySelector('.menu') as HTMLElement)],
+      ['画面の名前', () => flush(() => {
+        window.location.hash = 'week';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      })],
+    ])('%s', (_, leave) => {
+      start();
+      press('卵', sheet('person-set'));
+      expect(mine()).toEqual([]);
+      leave();
+      expect(sheet('person-set')).toBeNull();
+      expect(mine()).toEqual([egg]);
+      expect(toast()).toMatch(/^アレルギーを保存しました。/);
+    });
+
+    it('当たる料理の日は、その日だけ替える。目的やからだは、［決める］を押すまで変えない', () => {
+      const s = family({ ママ: mamaBody });
+      start(s);
+      press('さば', sheet('person-set'));
+      tab('からだ');
+      slide('体重', 70);
+      press('戻る', sheet('person-set'));
+      expect(mine()).toEqual([{ type: 'allergen', id: 'mackerel' }]);
+      expect(savedBody().weightKg).toBe(58);
+      expect(saved().meals[0].dishIds).not.toEqual(s.meals[0].dishIds);
+      expect(saved().meals[1].dishIds).toEqual(s.meals[1].dishIds);
+      expect(toast()).toMatch(/^アレルギーを保存しました。11\/9\(月\)は、家族の変更に合わせて作り直しました。/);
+    });
+
+    it('まだ体を入れていない人も同じ', () => {
+      open(demo());
+      fireEvent.click(one('ママ'));
+      press('つぎへ');
+      press('つぎへ');
+      press('つぎへ');
+      press('卵', sheet('person-set'));
+      press('戻る', sheet('person-set'));
+      expect(mine()).toEqual([egg]);
+      expect(savedBody()).toBeUndefined();
+    });
+
+    it('押して、もう一度押したら、何も変わらない。［決める］なら、これまでどおり', () => {
+      start();
+      press('卵', sheet('person-set'));
+      press('卵', sheet('person-set'));
+      press('戻る', sheet('person-set'));
+      expect(mine()).toEqual([]);
+      expect(toast()).toBe('');
+      press('ママの設定');
+      tab('アレルギー');
+      press('乳', sheet('person-set'));
+      press('決める', sheet('person-set'));
+      expect(mine()).toEqual([{ type: 'allergen', id: 'milk' }]);
+      expect(toast()).toMatch(/^ママに合わせました。/);
+    });
+
+    it('外した物は、［決める］を押すまで、除いたまま（危ない方へは、だまって変えない）', () => {
+      const s = family({ ママ: mamaBody });
+      const with2 = { ...s, household: { ...s.household, members: s.household.members.map((m) => (m.nickname === 'ママ' ? { ...m, exclusions: [egg, { type: 'text', text: 'パクチー' }] as Member['exclusions'] } : m)) } };
+      start(with2);
+      press('卵', sheet('person-set'));
+      press('戻る', sheet('person-set'));
+      expect(mine()).toEqual([egg, { type: 'text', text: 'パクチー' }]);
+      expect(toast()).toBe('卵は、除いたままです。変えるときは、［決める］を押してください。');
+      press('ママの設定');
+      tab('アレルギー');
+      press('卵', sheet('person-set'));
+      press('決める', sheet('person-set'));
+      expect(mine()).toEqual([{ type: 'text', text: 'パクチー' }]);
+    });
+
+    it('設定の途中で、ほかのアプリへ移ったら、その場で保存する（そのまま閉じられても残る）。戻って外せば、もとどおり', () => {
+      start();
+      const hide = (state: 'hidden' | 'visible') => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+        fireEvent(document, new Event('visibilitychange'));
+      };
+      try {
+        press('卵', sheet('person-set'));
+        hide('hidden');
+        expect(mine()).toEqual([egg]);
+        expect(toast()).toBe('');
+        hide('visible');
+        // 画面は、選んでいる途中のまま
+        expect(within(sheet('person-set')).getByRole('button', { name: '卵' }).getAttribute('aria-pressed')).toBe('true');
+        press('卵', sheet('person-set'));
+        press('乳', sheet('person-set'));
+        press('戻る', sheet('person-set'));
+        expect(mine()).toEqual([{ type: 'allergen', id: 'milk' }]);
+        expect(toast()).toMatch(/^アレルギーを保存しました。/);
+      } finally {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+    });
+
+    it('除外の足し方：ほかの所で足した物は残す。［重い］は、付けたら残し、外しただけでは消さない', () => {
+      const a = (id: string, severe?: boolean) => ({ type: 'allergen', id, ...(severe ? { severe } : {}) }) as Member['exclusions'][number];
+      const keep = (stored: Member['exclusions'], base: Member['exclusions'], value: Member['exclusions'], early: Member['exclusions'] = []) => keepExclusions(stored, { base, value, early });
+      expect(keep([a('milk')], [], [a('egg')]).exclusions).toEqual([a('milk'), a('egg')]);
+      expect(keep([a('egg')], [a('egg')], [a('egg', true)]).exclusions).toEqual([a('egg', true)]);
+      expect(keep([a('egg', true)], [a('egg', true)], [a('egg')])).toMatchObject({ exclusions: [a('egg', true)], added: [], dropped: [a('egg', true)] });
+      expect(keep([a('egg')], [a('egg')], [])).toMatchObject({ exclusions: [a('egg')], added: [], dropped: [a('egg')] });
+      // 先に保存した物は、外せばもとに戻る
+      expect(keep([a('egg'), a('milk')], [], [], [a('egg')])).toEqual({ exclusions: [a('milk')], added: [], dropped: [] });
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -443,7 +723,7 @@ describe('きょうの輪', () => {
     press('ふつう', d);
     press('決める', d);
     expect(dialog()).toBeNull();
-    expect(savedBody().usual).toEqual({ lunch: { foods: ['udon'] } });
+    expect(savedBody().usual).toEqual({ lunch: { foods: ['udon'], from: MONDAY } });
     expect(savedBody().log).toBeUndefined();
     expect(now()).toContain(String(udon));
     expect(slot('昼').getAttribute('aria-label')).toBe(`昼、うどん、${udon}kcal`);
@@ -457,8 +737,9 @@ describe('きょうの輪', () => {
     fireEvent.click(slot('昼'));
     const d = dialog() as HTMLElement;
     expect(within(d).getByRole('button', { name: 'きょう' }).getAttribute('aria-pressed')).toBe('true');
-    press('うどん', d);
+    // いつもの物は、別の食事を押すと入れ替わる
     press('ラーメン', d);
+    expect(chosen(d)).toEqual(['ラーメン']);
     press('決める', d);
     expect(savedBody().usual).toEqual({ lunch: { foods: ['udon'] } });
     expect(savedBody().log).toEqual({ [MONDAY]: { lunch: { foods: ['ramen'] } } });
@@ -484,10 +765,140 @@ describe('きょうの輪', () => {
     fireEvent.click(slot('夕'));
     const d = dialog() as HTMLElement;
     expect(within(d).queryByRole('button', { name: 'いつも' })).toBeNull();
-    press('献立', d);
     press('ラーメン', d);
     press('決める', d);
     expect(savedBody().log).toEqual({ [MONDAY]: { dinner: { foods: ['ramen'] } } });
+    // もう作って食べる時刻なので、作る量は変えない
+    expect(saved().meals[0].absentMemberIds).toEqual([]);
+    expect(toast()).toBe('');
+  });
+
+  it('はじめから選んである献立は、別の食事を押すと入れ替わる（足した2食分にならない）。両方食べた日は、もう一度押す', () => {
+    open(family({ ママ: mamaBody }), 'person', 20.5);
+    fireEvent.click(slot('夕'));
+    const d = dialog() as HTMLElement;
+    const kcal = () => Number(d.querySelector('.pick-sum b')?.textContent?.replace(',', ''));
+    const plan = kcal();
+    expect(chosen(d)).toEqual(['献立']);
+    press('ラーメン', d);
+    expect(chosen(d)).toEqual(['ラーメン']);
+    const ramen = kcal();
+    // 押しまちがいを取り消すと、献立に戻る
+    press('ラーメン', d);
+    expect(chosen(d)).toEqual(['献立']);
+    press('ラーメン', d);
+    press('献立', d);
+    expect(chosen(d)).toEqual(['献立', 'ラーメン']);
+    expect(Math.abs(kcal() - plan - ramen)).toBeLessThanOrEqual(10);
+    // サラダや飲み物は、献立に足す
+    press('食べない', d);
+    expect(chosen(d)).toEqual(['食べない']);
+    press('食べない', d);
+    press('献立', d);
+    press('サラダ', d);
+    expect(chosen(d)).toEqual(['献立', 'サラダ']);
+    // 両方食べた日を開き直したときは、そのまま足せる
+    press('ラーメン', d);
+    press('決める', d);
+    expect(savedBody().log?.[MONDAY]?.dinner?.foods).toEqual(['plan', 'salad', 'ramen']);
+    fireEvent.click(slot('夕'));
+    press('丼');
+    expect(chosen(dialog() as HTMLElement)).toEqual(['献立', 'ラーメン', '丼', 'サラダ']);
+  });
+
+  it('献立の夕食も、少なめ・多めで、食べた量が変わる', () => {
+    open(family({ ママ: mamaBody }), 'person', 20.5);
+    const eaten = () => Number(sheet('person').querySelector('.day-now')?.textContent?.replace(/\D/g, ''));
+    const usual = eaten();
+    fireEvent.click(slot('夕'));
+    press('多め');
+    press('決める');
+    expect(savedBody().log).toEqual({ [MONDAY]: { dinner: { foods: ['plan'], size: 'l' } } });
+    expect(eaten() / usual).toBeCloseTo(1.5, 1);
+  });
+
+  it('食べる時間に朝が入らない人も、食べた朝を記録できる（その日だけ。「いつも」は出さない）', () => {
+    open(family({ ママ: { ...mamaBody, goal: 'slim', window: { start: 12, hours: 8 } } }), 'person', 10);
+    expect(slot('朝').getAttribute('aria-label')).toBe('朝、食べない時間');
+    fireEvent.click(slot('朝'));
+    const d = dialog() as HTMLElement;
+    expect(within(d).queryByRole('button', { name: 'いつも' })).toBeNull();
+    press('パン', d);
+    const bread = Number(d.querySelector('.pick-sum b')?.textContent);
+    expect(bread).toBeGreaterThan(100);
+    press('決める', d);
+    expect(savedBody().log).toEqual({ [MONDAY]: { breakfast: { foods: ['toast'] } } });
+    expect(savedBody().usual).toBeUndefined();
+    expect(slot('朝').getAttribute('aria-label')).toBe(`朝、パン、${bread}kcal`);
+  });
+
+  it('「いつも」を変えても、過ぎた日は変わらない', () => {
+    const s = { ...family({ ママ: { ...mamaBody, usual: { lunch: { foods: ['bento'] } } } }), today: WEDNESDAY };
+    const first = open(s, 'person', 14);
+    const monday = () => fireEvent.click(sheet('person').querySelectorAll('.day-dot')[0]);
+    monday();
+    const before = slot('昼').getAttribute('aria-label');
+    expect(before).toContain('弁当');
+    first.unmount();
+    open(s, 'person', 14);
+    fireEvent.click(slot('昼'));
+    const d = dialog() as HTMLElement;
+    press('ラーメン', d);
+    press('いつも', d);
+    press('決める', d);
+    expect(savedBody().usual).toEqual({ lunch: { foods: ['ramen'], from: WEDNESDAY } });
+    expect(slot('昼').getAttribute('aria-label')).toContain('ラーメン');
+    monday();
+    expect(slot('昼').getAttribute('aria-label')).toBe(before);
+  });
+
+  it('今夜の夕食を「食べない」にすると、作る量・買い物・盛りつけから外れる。献立に戻すと、もとどおり', () => {
+    const s = family({ ママ: mamaBody });
+    open(s, 'person');
+    fireEvent.click(slot('夕'));
+    press('食べない');
+    press('決める');
+    expect(toast()).toBe('今夜の夕食から、ママの分を減らしました。');
+    expect(slot('夕').getAttribute('aria-label')).toBe('夕、食べない');
+    const out = saved();
+    expect(out.meals[0].absentMemberIds).toEqual([out.household.members[0].id]);
+    expect(out.meals[0].servings).toBeLessThan(s.meals[0].servings);
+    expect(out.shopping).not.toEqual(s.shopping);
+    expect(out.chat).toHaveLength(s.chat.length);
+    press('戻る', sheet('person'));
+    expect(one('ママ').getAttribute('aria-label')).toBe('ママ、夕食なし、きょう0%');
+    fireEvent.click(one('ママ'));
+    fireEvent.click(slot('夕'));
+    press('献立');
+    press('決める');
+    expect(toast()).toBe('今夜の夕食に、ママの分を戻しました。');
+    expect(saved().meals.map(({ changedBy: _, ...m }) => m)).toEqual(s.meals.map(({ changedBy: _, ...m }) => m));
+    expect(saved().shopping).toEqual(s.shopping);
+    expect(savedBody().log).toBeUndefined();
+    expect(slot('夕').className).toContain('is-ahead');
+  });
+
+  it('家で食べる昼の量は、その人の体に合わせて作る。いつもの昼が変わったら、買い物も直す', () => {
+    const base = createInitialState({ ...DEMO_ONBOARDING, extras: { ...DEMO_ONBOARDING.extras, meals: 'three', lunchStyle: 'home', lunchCount: 4 } }, defaultCatalog, MONDAY);
+    const s = family({ ママ: mamaBody, パパ: { ...papaBody, goal: 'build', activity: 'high', checked: true } }, base);
+    const lunch = (st: AppState, date = MONDAY) => extrasOn(st.household, defaultCatalog, date).find((x) => x.slot === 'lunch')!;
+    const first = open(s, 'person', 14);
+    const kcal = () => Number(slot('昼').getAttribute('aria-label')?.match(/、([\d,]+)kcal/)?.[1].replace(',', ''));
+    const mama = kcal();
+    press('パパ', sheet('person'));
+    expect(kcal()).toBeGreaterThan(mama * 1.3);
+    first.unmount();
+    open(s, 'person', 14);
+    const before = lunch(saved()).servings;
+    fireEvent.click(slot('昼'));
+    press('丼');
+    press('いつも');
+    press('決める');
+    expect(lunch(saved(), addDays(MONDAY, 1)).people).toBe(4);
+    expect(lunch(saved(), addDays(MONDAY, 1)).servings).not.toBe(before);
+    expect(saved().shopping).not.toEqual(s.shopping);
+    expect(saved().meals).toEqual(s.meals);
+    expect(toast()).toBe('');
   });
 
   it('体重：記録すると、必要な量も計算し直す。2回目からは線が出る', () => {
@@ -694,6 +1105,15 @@ describe('文字を増やさない', () => {
     press('決める', set);
     press('盛りつけ', sheet('person'));
     count(sheet('plate'), 40, '盛りつけ');
+  });
+
+  it('しばらくたって、いまの時期を聞く札が出ているときも、短い言葉だけ', () => {
+    open(family({ ママ: { ...mamaBody, age: 31, care: 'nursing', careOn: addDays(MONDAY, -84) } }), 'person', 14);
+    const text = visible(sheet('person'));
+    expect(text).toContain('いまの時期初期中期後期授乳なし');
+    expect(text).not.toMatch(/[。！？]/);
+    expect(text.length, text).toBeLessThanOrEqual(110);
+    expect(visible(sheet('person').querySelector('.care-now') as Element)).toBe('授乳中');
   });
 
   it('家族と設定の行は、名前と、除外の札だけ（年代や役割は、読み上げにだけ残す）', () => {

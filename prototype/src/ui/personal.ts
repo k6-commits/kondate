@@ -1,27 +1,22 @@
 // 体に合わせる（パーソナル）の画面で使う、言葉・絵・色。
 // 言葉は、部品1つに1つだけ。説明の文は置かない（DESIGN.md 3-22）。
-import type { Activity, AllergenId, AppState, Body, Care, Catalog, EatSlot, Goal, Member, PersonDay, Sex, SlotDay } from '../engine';
-import { isPersonal, personDay } from '../engine';
+import type { Activity, AllergenId, AppState, BodyAsk, Care, Catalog, EatSlot, Exclusion, Goal, Member, PersonDay, Sex, SlotDay } from '../engine';
+import { askOf, isPersonal, personDay } from '../engine';
 import { dishArt } from './art';
+
+export { GOAL_LABEL } from '../engine';
 
 // ---------------------------------------------------------------------------
 // 選ぶ物
 // ---------------------------------------------------------------------------
 
-export const GOAL_LABEL: Readonly<Record<Goal, string>> = { keep: 'いまのまま', slim: 'ダイエット', build: '筋トレ', health: '健康' };
 export const GOAL_ART: Readonly<Record<Goal, string>> = { keep: 'rice', slim: 'tape', build: 'dumbbell', health: 'heart' };
 
 export const SEX_LABEL: Readonly<Record<Sex, string>> = { female: '女性', male: '男性' };
 export const ACTIVITY_LABEL: Readonly<Record<Activity, string>> = { low: '座る', normal: '歩く', high: 'よく動く' };
 export const CARE_LABEL: Readonly<Record<Care, string>> = { early: '初期', mid: '中期', late: '後期', nursing: '授乳' };
-
-/** 体重などが変わって、選べなくなった目的・食べる時間を直したときの、ひとこと（直していなければ、空）。 */
-export function backNote(chosen: Body, fitted: Body): string {
-  const goal = chosen.goal !== fitted.goal ? `目的は「${GOAL_LABEL[fitted.goal]}」` : '';
-  if (fitted.window && chosen.window && fitted.window.hours !== chosen.window.hours) return `${goal ? `${goal}、` : ''}食べる時間は${fitted.window.hours}時間にしました。`;
-  const time = chosen.window && !fitted.window ? '食べる時間は「なし」' : '';
-  return goal || time ? `${[goal, time].filter(Boolean).join('、')}に戻しました。` : '';
-}
+/** 本人の画面に、いつも出しておく札。 */
+export const CARE_NOW: Readonly<Record<Care, string>> = { early: '妊娠初期', mid: '妊娠中期', late: '妊娠後期', nursing: '授乳中' };
 
 /** 食べる時間帯の名前。 */
 export const SLOT_LABEL: Readonly<Record<EatSlot, string>> = { breakfast: '朝', lunch: '昼', snack: '間食', dinner: '夕' };
@@ -64,6 +59,38 @@ const ALLERGEN_SHORT: Readonly<Partial<Record<AllergenId, string>>> = {
   macadamia: 'マカダミア',
 };
 export const allergenShort = (a: { id: AllergenId; name: string }): string => ALLERGEN_SHORT[a.id] ?? a.name;
+
+/** 除外の短い名前。 */
+export function exclusionName(e: Exclusion, catalog: Catalog): string {
+  if (e.type === 'text') return e.text;
+  if (e.type === 'ingredient') return catalog.ingredientById.get(e.id)?.name ?? e.id;
+  const a = catalog.allergens.find((x) => x.id === e.id);
+  return a ? allergenShort(a) : e.id;
+}
+
+const exclusionKey = (e: Exclusion): string => (e.type === 'text' ? `text:${e.text}` : `${e.type}:${e.id}`);
+const isSevere = (e: Exclusion | undefined): boolean => e?.type === 'allergen' && !!e.severe;
+
+/** 設定の画面で、いま選んでいる除外。base：開いたとき、value：画面で選んだ物、early：アプリを離れたときに、先に保存した物。 */
+export interface AllergyDraft {
+  id: string;
+  base: readonly Exclusion[];
+  value: readonly Exclusion[];
+  early: readonly Exclusion[];
+}
+
+/**
+ * 設定で［決める］を押さずに離れたときの、除外の直し方。足した物（［重い］を付けた物も）は、忘れると危ないので保存する。
+ * 外した物は、うっかり触れただけかもしれないので、［決める］を押すまで除外したままにする。stored は、いまの記録。
+ */
+export function keepExclusions(stored: readonly Exclusion[], { base, value, early }: Omit<AllergyDraft, 'id'>): { exclusions: Exclusion[]; added: Exclusion[]; dropped: Exclusion[] } {
+  const was = new Map(base.map((e) => [exclusionKey(e), e]));
+  const now = new Map(value.map((e) => [exclusionKey(e), e]));
+  const added = value.filter((e) => !was.has(exclusionKey(e)) || (isSevere(e) && !isSevere(was.get(exclusionKey(e)))));
+  const dropped = base.filter((e) => !now.has(exclusionKey(e)) || (isSevere(e) && !isSevere(now.get(exclusionKey(e)))));
+  const replaced = new Set([...added, ...early.filter((e) => !now.has(exclusionKey(e)))].map(exclusionKey));
+  return { exclusions: [...stored.filter((e) => !replaced.has(exclusionKey(e))), ...added], added, dropped };
+}
 
 /** このモードだけで使う、ほかの絵（食べる時間の太陽と月）。 */
 export const TIME_ART = { day: 'sun', night: 'moon' } as const;
@@ -140,7 +167,12 @@ export interface Person {
   mark: Mark;
   /** 今日の輪。まだ体に合わせていない人は 'empty'。 */
   ring: Ring | 'empty';
+  /** その人の画面で、確かめてほしいこと（丸に、小さなしるしを付ける）。 */
+  ask: BodyAsk | null;
 }
+
+/** 丸のしるしの、読み上げ。 */
+export const ASK_NOTE = '確かめることがあります';
 
 /** 献立の食事を食べる家族（乳児のほか）と、その今日の輪。 */
 export function peopleOf(state: AppState, catalog: Catalog, hour: number): Person[] {
@@ -149,6 +181,7 @@ export function peopleOf(state: AppState, catalog: Catalog, hour: number): Perso
     member,
     mark: marks.get(member.id) as Mark,
     ring: isPersonal(member) ? ringOf(personDay(state, catalog, member, state.today, hour)) : 'empty',
+    ask: isPersonal(member) ? askOf(member.body, state.today) : null,
   }));
 }
 

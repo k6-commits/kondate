@@ -8,12 +8,14 @@
 // Mac のアプリの広い窓では、トークを左に、ほかの画面を右に並べる（split。見た目は mac.css）。
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   Action,
   AppState,
   Body,
   Catalog,
   CountryId,
+  Exclusion,
   FridgeChoice,
   FridgeDish,
   Household,
@@ -27,16 +29,21 @@ import {
   addDays,
   advanceDay,
   applyAction,
+  backNote,
   buildShoppingLists,
   createInitialState,
   decideFridge,
   droppedMealsText,
+  extraSlotsOf,
   fitBody,
+  followDinner,
   formatJa,
   handleUserText,
   isExtraDinner,
   isPersonal,
+  noteBody,
   portionOf,
+  slotAmount,
   weekStartOf,
   weekdayOf,
 } from '../engine';
@@ -86,8 +93,8 @@ import type { NoticePrefs } from './notices';
 import { NOTICE_DENIED_TOAST, useNotices } from './useNotices';
 import { useFridge } from './useFridge';
 import { useOsusume } from './useOsusume';
-import { backNote, eatsWithUs, japanHour, marksOf } from './personal';
-import type { SetTab } from './personal';
+import { eatsWithUs, exclusionName, japanHour, keepExclusions, marksOf } from './personal';
+import type { AllergyDraft, SetTab } from './personal';
 import { countryDays, newStamps, stampToast, worldToast } from './world';
 import { AboutPanel } from './components/AboutPanel';
 import { joined } from './components/Breaks';
@@ -403,6 +410,13 @@ function replan(state: AppState, catalog: Catalog, chat: AppState['chat'], keepS
   return { state: { ...s, chat: s.chat.filter((m) => m.from !== 'user' || before.has(m.id)) }, regenerated };
 }
 
+/** これからの日の、朝ごはん・お弁当・お昼を作る量（食べる人の体・時間・いつもの昼で変わる）。変わったら、買い物も直す。 */
+function extraAmounts(s: AppState): string {
+  const slots = extraSlotsOf(s.household);
+  const days = s.meals.filter((m) => m.date >= s.today).map((m) => m.date);
+  return JSON.stringify([...new Set([s.today, ...days])].map((date) => slots.map((slot) => slotAmount(s.household, slot, date).servings)));
+}
+
 /** 5分ごとに丸めた時刻（1分ごとに描き直さないように）。 */
 const fiveMinutes = (hour: number): number => Math.floor(hour * 12) / 12;
 
@@ -548,6 +562,9 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
   const toastRegion = useRef<HTMLDivElement>(null);
   /** 家族や記録を丸ごと入れ替えた回数（はじめからの設定・リセット・読み込み・家族を外す）。読み取り中に変わったら、その結果は使わない。 */
   const epochRef = useRef(0);
+  /** 設定の画面で選んでいる途中のアレルギー（［決める］を押さずに離れても、足した物は保存する）。 */
+  const allergyDraft = useRef<AllergyDraft | null>(null);
+  const keepAllergyRef = useRef<(early?: boolean) => void>(() => undefined);
   const routeRef = useRef(route);
   routeRef.current = route;
   const sheetReturn = useRef<HTMLElement | null>(null);
@@ -849,6 +866,8 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
     };
     const onVisibility = () => {
       if (document.visibilityState !== 'hidden') run();
+      // 設定の途中で、ほかのアプリへ移った（そのまま、アプリが閉じられることがある）：足したアレルギーを、いま保存する。
+      else flushSync(() => keepAllergyRef.current(true));
     };
     // ほかのタブが保存した（このタブが開いたままでも届く）。localStorage.clear() のときは key が null。
     const onStorage = (e: StorageEvent) => {
@@ -936,18 +955,44 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
     openOver('person-set');
   };
   /** 設定で［決める］を押したとき：その人の画面へ（はじめて入れた人は、設定の代わりに開く）。 */
-  const savePerson = (next: Member, note = '') => {
+  const savePerson = (next: Member, note: string, ended: boolean) => {
+    allergyDraft.current = null;
     setPersonId(next.id);
-    changeMember(next, 'settings', note);
+    changeMember(next, 'settings', note, ended);
     if (trail.current[trail.current.length - 1] === 'person') trail.current = trail.current.slice(0, -1);
     navigate('person', true);
   };
   /** 本人の画面で記録したとき（食べた物・体重・ごはんの量）：何も言わない。体重がへって、選べなくなった目的・食べる時間を戻したときだけ知らせる。 */
-  const recordBody = (member: Member, body: Body) => {
+  const recordBody = (member: Member, body: Body, ended = false) => {
     const fitted = fitBody(body, member.ageBand) ?? body;
     const note = backNote(body, fitted);
-    changeMember({ ...member, body: fitted }, note ? 'settings' : 'quiet', note);
+    changeMember({ ...member, body: fitted }, note ? 'settings' : 'quiet', note, ended || body.goal !== fitted.goal);
   };
+  /** 設定の画面で、アレルギーを押したとき。 */
+  const pickAllergy = (member: Member, value: Exclusion[]) => {
+    const cur = allergyDraft.current;
+    allergyDraft.current = cur?.id === member.id ? { ...cur, value } : { id: member.id, base: member.exclusions, value, early: [] };
+  };
+  /**
+   * ［決める］を押さずに設定を離れたとき（［戻る］・端末の「戻る」・下のメニュー・ほかの人）：足したアレルギーは保存する。
+   * 目的や体は、これまでどおり、［決める］を押すまで変えない。early：アプリを離れただけ（画面は開いたまま。何も言わない）。
+   */
+  const keepAllergy = (early = false) => {
+    const draft = allergyDraft.current;
+    const member = stateRef.current.household.members.find((m) => m.id === draft?.id);
+    if (!early) allergyDraft.current = null;
+    if (!draft || !member) return;
+    const { exclusions, added, dropped } = keepExclusions(member.exclusions, draft);
+    if (early) allergyDraft.current = { ...draft, early: added };
+    const next = { ...member, exclusions };
+    const rest = dropped.length > 0 ? `${dropped.map((e) => exclusionName(e, catalog)).join('・')}は、除いたままです。変えるときは、［決める］を押してください。` : '';
+    if (added.length > 0 && !early) changeMember(next, 'allergy', rest);
+    else {
+      if (added.length > 0 || draft.early.length > 0) changeMember(next, 'quiet');
+      if (rest && !early) showToast(rest);
+    }
+  };
+  keepAllergyRef.current = keepAllergy;
   /** 料理モードを開いているか（アプリの上に重なる）。base は、その下（ふだんは今）の画面。 */
   const cooking = route === 'cook' && !welcome;
   const base: Route = route === 'cook' ? (under === 'start' ? 'talk' : under) : route;
@@ -957,6 +1002,10 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
   const side: Route = split && base === 'talk' ? 'week' : base;
   /** トークの上に、ほかの画面が重なっているか（並べているときは、重ならない）。 */
   const sheetOpen = isSheet(base) && !split;
+
+  // 設定の画面を離れたとき・ほかの人の設定に変わったとき。
+  const setting = base === 'person-set' ? person?.id : undefined;
+  useEffect(() => () => keepAllergyRef.current(), [setting]);
 
   // トークでは、知らせを上の帯（今日の夕食）のすぐ下に出す。下に出すと、いま押してほしい返事のボタンに重なるため。
   useLayoutEffect(() => {
@@ -1228,39 +1277,55 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
   };
 
   /**
-   * 1人分の、目的・体・アレルギー・食べた物を変える。目的が変わったら献立を作り直し、アレルギーが変わったら出せない日だけを
-   * 替え、食べる量が変わったら人数と買い物だけを直す。how が 'quiet'（食べた物・体重の記録など）なら、知らせを出さない。
-   * note は、知らせのはじめに足すひとこと。
+   * 1人分の、目的・体・アレルギー・食べた物を変える。目的を選び直したら献立を作り直し、アレルギーや年齢の区分が変わったら出せない日だけを
+   * 替え、食べる量が変わったら人数と買い物だけを直す。体重がへったなどで目的が終わった（ended）ときは、献立は替えない（もう買って
+   * あることがある）。今夜の献立を食べない（食べる）と記録したら、その人の分を、作る量から外す（戻す）。
+   * how が 'quiet'（食べた物・体重の記録など）なら、作る量が変わったときのほかは、知らせを出さない。'allergy' は、設定の途中で離れたとき。
+   * note は、知らせに足すひとこと（'allergy' は終わりに、ほかは、はじめに）。
    */
-  const changeMember = (next: Member, how: 'settings' | 'quiet', note = '') => {
+  const changeMember = (given: Member, how: 'settings' | 'quiet' | 'allergy', note = '', ended = false) => {
     const prev = stateRef.current;
-    const old = prev.household.members.find((m) => m.id === next.id);
+    const old = prev.household.members.find((m) => m.id === given.id);
     if (!old) return;
-    const goal = (old.body?.goal ?? 'keep') !== (next.body?.goal ?? 'keep');
+    const next: Member = given.body ? { ...given, body: noteBody(old.body, given.body, prev.today) } : given;
+    const goal = !ended && (old.body?.goal ?? 'keep') !== (next.body?.goal ?? 'keep');
     const safety = JSON.stringify(old.exclusions) !== JSON.stringify(next.exclusions);
     let s: AppState = { ...prev, household: { ...prev.household, members: prev.household.members.map((m) => (m.id === next.id ? next : m)) } };
     let replanned = false;
-    if (goal || safety || portionOf(old) !== portionOf(next)) {
+    if (goal || safety || old.ageBand !== next.ageBand || portionOf(old) !== portionOf(next)) {
       const r = replan(s, catalog, prev.chat, !goal);
       s = r.state;
       replanned = r.regenerated;
+    } else if (extraAmounts(prev) !== extraAmounts(s)) {
+      s = { ...s, shopping: buildShoppingLists(s, catalog) };
     }
     const { redone, raku } = redoneDays(prev, s);
     const changed = replanned && (redone.length > 0 || raku.length > 0 || droppedMeals(prev, s).length > 0);
     // 料理が変わらなければ、トークには何も足さない（人数と買い物だけを、だまって直す）。
     if (!changed) s = { ...s, chat: prev.chat };
+    const tonight = (m: Member) => JSON.stringify(m.body?.log?.[prev.today]?.dinner);
+    const dinner = tonight(old) === tonight(next) ? null : followDinner(s, catalog, next.id, hourRef.current());
+    if (dinner?.change) {
+      const swapped = redoneDays(s, dinner.state).redone.length > 0;
+      commit(dinner.state);
+      showToast(dinner.change === 'out' ? `今夜の夕食から、${next.nickname}の分を減らしました。` : `今夜の夕食に、${next.nickname}の分を戻しました。${swapped ? '料理も替えました。' : ''}`);
+      return;
+    }
     commit(s);
     if (how === 'quiet') return;
     const fitted = `${note}${next.nickname}に合わせ`;
-    if (!changed) showToast(`${fitted}ました。`);
+    const lead = how === 'allergy' ? 'アレルギーを保存しました。' : `${fitted}ました。`;
+    const tail = how === 'allergy' ? note : '';
+    if (!changed) showToast(`${lead}${tail}`);
     else if (goal) showToast(`${fitted}て、献立も作り直しました。${keptText(prev, s)}`);
-    else showToast(`${fitted}ました。${familyRedoText(redone, raku, droppedMealsText(s, catalog, droppedMeals(prev, s)))}`);
+    else showToast(`${lead}${familyRedoText(redone, raku, droppedMealsText(s, catalog, droppedMeals(prev, s)))}${tail}`);
   };
 
   /** mode：日付の進め方。本物の日付（calendar）で始めるときは、today を日本時間の今日にする。 */
   const startWith = (input: OnboardingInput, today: ISODate, message: string, mode: ClockMode) => {
     const s = createInitialState(input, catalog, today);
     epochRef.current += 1;
+    allergyDraft.current = null;
     setSenders({});
     setMarks({});
     setSenderPref(adultsOf(s.household.members)[0]?.id);
@@ -1302,6 +1367,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
     // 本番の版は本物の日付だけで進めるので、今日より先の日付の記録は読み込まない（日付は戻さない）。
     if (live && s.today > todayFn()) return importAheadText(s.today);
     epochRef.current += 1;
+    allergyDraft.current = null;
     setSenders({});
     setMarks({});
     setCook(null);
@@ -1444,6 +1510,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
       return;
     }
     epochRef.current += 1;
+    allergyDraft.current = null;
     setSenders({});
     setMarks({});
     setCook(null);
@@ -1662,7 +1729,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
                         openOver('person-set');
                       }}
                       onPlate={() => openOver('plate')}
-                      onBody={(body) => recordBody(person, body)}
+                      onBody={(body, ended) => recordBody(person, body, ended)}
                       onBack={goBack}
                     />
                   ) : null}
@@ -1676,6 +1743,7 @@ function KimetokuApp({ catalog = defaultCatalog, todayFn = japanToday, hourFn = 
                       live={live}
                       tab={setTab}
                       onTab={setSetTab}
+                      onAllergy={(value) => pickAllergy(person, value)}
                       onDone={savePerson}
                       onToast={showToast}
                       onBack={goBack}

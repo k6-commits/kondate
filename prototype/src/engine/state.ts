@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { addDays, formatJa, weekStartOf, weekdayOf } from './dates';
 import { seedFrom } from './rng';
-import { dinnerDatesOfWeek, everyoneOut, ingredientsOf, isExtraDinner, mealDishes, mealOn, sortMeals } from './context';
+import { dinnerDatesOfWeek, everyoneOut, ingredientsOf, isExtraDinner, mealDishes, mealOn, servingsFor, sortMeals } from './context';
 import { planWeek } from './planner';
 import { buildShoppingLists, FREEZE_NOTE } from './shopping';
 import { excludedDishCount, householdNotices } from './safety';
@@ -23,7 +23,7 @@ import { addBotMessage, chatIds, clone, newBotMessages, normalizeJa, uniq } from
 import { addMealMessage, addWeekMessage, BTN_SHOPPING, BTN_TODAY, lastWeekSummaryText } from './messages';
 import { mealTitle } from './text';
 import { askCheckinIfDue } from './checkin';
-import { ageBody } from './body';
+import { ageMember, agedNote, portionOf } from './body';
 
 export function defaultSettings(input: Pick<OnboardingInput, 'plan' | 'shoppingWeekdays' | 'extras'>): HouseholdSettings {
   const settings: HouseholdSettings = {
@@ -291,6 +291,25 @@ export function createInitialState(input: OnboardingInput, catalog: Catalog, tod
   return s;
 }
 
+/**
+ * 年齢を入れてから1年たった人の、年齢を1つ進める。必要な量が変わったら、これから作る夕食の量も直す（料理は変えない）。
+ * 家族に知らせること（目的や食べる時間を直した・身長と体重を新しくしてほしい）を返す。
+ */
+function growOlder(s: AppState): string[] {
+  const notes: string[] = [];
+  let resized = false;
+  s.household.members = s.household.members.map((m) => {
+    const next = ageMember(m, s.today);
+    if (next === m) return m;
+    const note = agedNote(m, next);
+    if (note) notes.push(note);
+    resized ||= portionOf(m) !== portionOf(next);
+    return next;
+  });
+  if (resized) for (const m of s.meals) if (m.date >= s.today && m.status === 'planned') m.servings = servingsFor(s.household, m.absentMemberIds);
+  return notes;
+}
+
 /** 公開API：1日進める。 */
 export function advanceDay(state: AppState, catalog: Catalog): StepResult {
   const s = clone(state);
@@ -301,7 +320,7 @@ export function advanceDay(state: AppState, catalog: Catalog): StepResult {
   const ending = mealOn(s, yesterday);
   if (ending) ending.safetyAtDayEnd = { dishIds: [...ending.dishIds], excluded: excludedDishCount(s.household, catalog, ending) };
   s.today = addDays(s.today, 1);
-  for (const m of s.household.members) if (m.body) m.body = ageBody(m.body, m.ageBand, s.today);
+  const older = growOlder(s);
   const paid = s.household.settings.plan === 'paid';
 
   // 古い献立と、過ぎた提案を片づける（先週分は振り返りのために残す）。
@@ -319,6 +338,7 @@ export function advanceDay(state: AppState, catalog: Catalog): StepResult {
   const generated = ensureUpcomingWeek(s, catalog);
   s.shopping = buildShoppingLists(s, catalog);
 
+  for (const text of older) addBotMessage(s, text);
   if (askAbout) {
     addBotMessage(s, `昨日の${mealTitle(s, catalog, askAbout)}は作りましたか？`, {
       card: { kind: 'meal', date: yesterday },

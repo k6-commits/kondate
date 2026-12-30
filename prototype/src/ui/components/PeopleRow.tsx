@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import type { AppState, Catalog, PlannedMeal } from '../../engine';
 import { isPersonal, platingOn } from '../../engine';
-import { peopleOf } from '../personal';
+import { ASK_NOTE, peopleOf } from '../personal';
 import { cls } from '../lib';
 import { Art } from './Art';
 import { Who } from './Who';
@@ -34,10 +34,10 @@ export function PeopleRow({
           {bowls ? <span className="num">{plating.go}合</span> : null}
         </button>
       ) : null}
-      {people.map(({ member, mark, ring }) => {
+      {people.map(({ member, mark, ring, ask }) => {
         const plate = plating?.plates.find((p) => p.member.id === member.id);
         const g = bowls ? (plate ? `${plate.rice}g` : '−') : '';
-        const about = ring === 'empty' ? '体に合わせる' : `きょう${Math.round(ring.eaten * 100)}%`;
+        const about = ring === 'empty' ? '体に合わせる' : `きょう${Math.round(ring.eaten * 100)}%${ask ? `、${ASK_NOTE}` : ''}`;
         return (
           <button
             key={member.id}
@@ -46,7 +46,7 @@ export function PeopleRow({
             aria-label={`${member.nickname}、${plating && !plate ? '夕食なし' : g ? `ごはん${g}` : ''}${g || (plating && !plate) ? '、' : ''}${about}`}
             onClick={() => onPerson(member.id)}
           >
-            <Who mark={mark} ring={ring} size={36} />
+            <Who mark={mark} ring={ring} dot={!!ask} size={36} />
             {g ? <span className="num">{g}</span> : null}
           </button>
         );

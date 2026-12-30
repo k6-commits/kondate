@@ -11,9 +11,10 @@ const MON = '2026-11-09';
 /** ほかの所に出てこない値にしておく。 */
 const BODY: Body = {
   sex: 'female', age: 73, ageOn: '2026-10-07', heightCm: 157, weightKg: 61.7, activity: 'high', goal: 'health', window: { start: 9, hours: 12 }, rice: 0.83,
-  usual: { lunch: { foods: ['ramen'], size: 'l' } }, log: { [MON]: { snack: { foods: ['icecream'] } } }, weights: [{ date: '2026-10-07', kg: 62.9 }],
+  usual: { lunch: { foods: ['ramen'], size: 'l', from: '2026-10-08' } }, log: { [MON]: { snack: { foods: ['icecream'] } } }, weights: [{ date: '2026-10-07', kg: 62.9 }],
+  care: 'nursing', careOn: '2026-10-09', checked: true, slimKg: 63.8, sizeOn: '2026-10-10',
 };
-const SECRET = /61\.7|62\.9|0\.83|heightCm|weightKg|"body"|activity|"goal"|"usual"|"weights"|icecream|2026-10-07|健康/;
+const SECRET = /61\.7|62\.9|63\.8|0\.83|heightCm|weightKg|"body"|activity|"goal"|"usual"|"weights"|"care|nursing|"checked"|slimKg|sizeOn|icecream|2026-10-(07|08|09|10)|健康|授乳/;
 
 const state = (): AppState => createInitialState({ ...DEMO_ONBOARDING, members: DEMO_ONBOARDING.members.map((m, i) => (i === 0 ? { ...m, body: BODY } : m)) }, catalog, MON);
 
