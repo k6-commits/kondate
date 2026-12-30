@@ -22,7 +22,7 @@ on:
         type: boolean
         default: true
       old:
-        description: 確かめる古い iOS（小さい iPhone）の並び
+        description: 確かめる古い iOS（小さい iPhone）の並び（[] なら、確かめない）
         default: '["16.4", "17.5"]'
       old_mac:
         description: 古い iOS を確かめる Mac（空かないときは macos-15-intel）
@@ -97,7 +97,7 @@ jobs:
   # キーボードに隠れるなど）を見つけるため。手で動かしたときだけ。古い iOS が入るのは、少し前の Mac と Xcode（こちらは、空きが多い）。
   old:
     name: 古い iPhone（iOS ${{ matrix.ios }}）
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.old != '[]'
     strategy:
       fail-fast: false
       matrix:
