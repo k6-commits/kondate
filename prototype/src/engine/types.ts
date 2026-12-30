@@ -360,6 +360,8 @@ export interface Body {
   checked?: true;
   /** 食べる時間（ファスティング）。ないときは、決めていない。 */
   window?: EatWindow;
+  /** 朝を食べる人・食べない人に変わった日（古い順）。過ぎた日の量は、その日の形で数える。 */
+  breakfastTurns?: ISODate[];
   care?: Care;
   /** 妊娠・授乳の時期を、選んだ（確かめた）日。しばらくたったら、もう一度聞く。 */
   careOn?: ISODate;

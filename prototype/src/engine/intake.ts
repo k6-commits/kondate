@@ -62,7 +62,7 @@ export interface Plating {
 }
 
 /** ふつうの日のごはんの量（g）。 */
-export const usualRice = (body: Body): number => round10((dinnerKcal(body) * RICE_SHARE) / 1.6);
+export const usualRice = (body: Body, date?: ISODate): number => round10((dinnerKcal(body, date) * RICE_SHARE) / 1.6);
 
 /** その料理は、ごはんを別に盛るか（カレー・丼は盛る。チャーハン・リゾットは盛らない）。 */
 const ricePart = (household: Household, dish: Dish): number =>
@@ -70,18 +70,19 @@ const ricePart = (household: Household, dish: Dish): number =>
 
 /**
  * その日の夕食の盛りつけ。room：その人が、その日にあと食べられる kcal（ダイエットの人だけ。昼が多かった日は、ごはんを減らす）。
- * 家で食べる人がいない日・料理のない日は null。
+ * 家で食べる人がいない日・料理のない日は null。meal.date が過ぎた日なら、その日の大きさで分ける。
  */
 export function platingOf(
   household: Household,
   catalog: Catalog,
-  meal: Pick<PlannedMeal, 'dishIds' | 'swaps' | 'absentMemberIds'>,
+  meal: Pick<PlannedMeal, 'dishIds' | 'swaps' | 'absentMemberIds'> & Partial<Pick<PlannedMeal, 'date'>>,
   room: (member: Member) => number = () => Infinity,
 ): Plating | null {
   const eaters = eatingMembers(household, meal.absentMemberIds);
   const dishes = mealDishes(household, catalog, meal);
   if (eaters.length === 0 || dishes.length === 0) return null;
-  const total = eaters.reduce((sum, m) => sum + portionOf(m), 0);
+  const { date } = meal;
+  const total = eaters.reduce((sum, m) => sum + portionOf(m, date), 0);
   const riceDish = dishes.find((d) => ricePart(household, d) > 0) ?? null;
   const own = riceDish ? ricePart(household, riceDish) / DRY_PER_COOKED : 0;
   // 主食の入った料理（めん・パン・まぜごはん）の日は、ごはんを付けない。
@@ -90,15 +91,15 @@ export function platingOf(
   const riceEach = cookedRice(catalog);
 
   const plates = eaters.map((member): Plate => {
-    const portion = portionOf(member);
+    const portion = portionOf(member, date);
     const food = timesNutrients(perAdult, portion);
     const personal = isPersonal(member);
     let base: number | null = null;
     if (bowl) {
       if (personal) {
         const body = member.body as Body;
-        const usual = usualRice(body);
-        const kcal = Math.min(dinnerKcal(body), body.goal === 'slim' ? room(member) : Infinity);
+        const usual = usualRice(body, date);
+        const kcal = Math.min(dinnerKcal(body, date), body.goal === 'slim' ? room(member) : Infinity);
         base = between((kcal - food.kcal) / riceEach.kcal, usual * RICE_LIMIT[0], usual * RICE_LIMIT[1]);
       } else {
         base = (own || USUAL_RICE) * portion;
@@ -168,17 +169,17 @@ export const SIZE_TIMES = { s: 0.7, m: 1, l: 1.5 } as const;
 export const DONE_HOUR: Record<EatSlot, number> = { breakfast: 9, lunch: 13, snack: 16, dinner: 20 };
 
 /** 食べた物の栄養は、小さい子では、その子の大きさに合わせる（大人の1人分で書いてあるため）。 */
-const childScale = (member: Member): number => (member.ageBand === 'child' || member.ageBand === 'preschool' ? portionOf(member) : 1);
+const childScale = (member: Member, date: ISODate): number => (member.ageBand === 'child' || member.ageBand === 'preschool' ? portionOf(member, date) : 1);
 
 /** その人が、その食事で選べる食べ物。 */
 export function quickFoodsFor(catalog: Catalog, body: Body, slot: EatSlot): QuickFood[] {
   return [...catalog.quick.values()].filter((f) => f.slots.includes(slot) && (!f.ages || (body.age >= f.ages[0] && body.age <= f.ages[1])));
 }
 
-function quickNutrients(food: QuickFood, member: Member & { body: Body }): Nutrients {
+function quickNutrients(food: QuickFood, member: Member & { body: Body }, date: ISODate): Nutrients {
   const { kcal, protein, fat, carb, fiber, salt, veg } = food;
   const n: Nutrients = { kcal, protein, fat, carb, fiber, salt, veg };
-  return food.share ? timesNutrients(n, (targetOf(member.body) * food.share) / kcal) : timesNutrients(n, childScale(member));
+  return food.share ? timesNutrients(n, (targetOf(member.body) * food.share) / kcal) : timesNutrients(n, childScale(member, date));
 }
 
 /** きめとくの献立の、朝・昼の食事（作る日だけ）。 */
@@ -218,7 +219,7 @@ export function personDay(
     const pick: Eaten | undefined = own ?? usable ?? (planned && byDefault ? { foods: ['plan'] } : undefined);
     const foods = (pick?.foods ?? []).filter((f) => (f === 'plan' ? planned : catalog.quick.has(f)));
     const size = pick?.size;
-    const nutrients = foods.map((f) => (f === 'plan' ? (planned as { nutrients: Nutrients }).nutrients : quickNutrients(catalog.quick.get(f) as QuickFood, member)));
+    const nutrients = foods.map((f) => (f === 'plan' ? (planned as { nutrients: Nutrients }).nutrients : quickNutrients(catalog.quick.get(f) as QuickFood, member, date)));
     const kind: SlotDay['kind'] = !pick
       ? 'unset'
       : foods.length > 0
@@ -246,7 +247,7 @@ export function personDay(
   const extra = (slot: EatSlot): { dishes: Dish[]; nutrients: Nutrients } | null => {
     const x = planFor(household, catalog, member, slot, date);
     // 作る量（extras.ts）と同じで、その人の大きさにする（朝を食べない人は、昼も多くなる）。
-    return x ? { dishes: [x.dish], nutrients: timesNutrients(dishNutrients(household, catalog, x.dish), portionOf(member)) } : null;
+    return x ? { dishes: [x.dish], nutrients: timesNutrients(dishNutrients(household, catalog, x.dish), portionOf(member, date)) } : null;
   };
   const before = (['breakfast', 'lunch', 'snack'] as const).map((slot) => slotDay(slot, extra(slot), planByDefault(household, slot)));
 

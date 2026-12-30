@@ -340,9 +340,9 @@ describe('日がたったとき', () => {
   it('読み込みの検査', () => {
     expect(isBody(mama())).toBe(true);
     expect(isBody(mama({ window: { start: 12, hours: 8 }, usual: { lunch: { foods: ['ramen'], size: 'l' } }, weights: [{ date: TODAY, kg: 58 }], log: { [TODAY]: { snack: { foods: [] } } }, rice: 0.8, quiet: true }))).toBe(true);
-    expect(isBody(mama({ goal: 'slim', slimKg: 60, checked: true, care: 'mid', careOn: TODAY, sizeOn: TODAY, usual: { lunch: { foods: ['ramen'], from: TODAY } } }))).toBe(true);
+    expect(isBody(mama({ goal: 'slim', slimKg: 60, checked: true, care: 'mid', careOn: TODAY, breakfastTurns: [TODAY], sizeOn: TODAY, usual: { lunch: { foods: ['ramen'], from: TODAY } } }))).toBe(true);
     for (const bad of [
-      { ...mama(), slimKg: '60' }, { ...mama(), checked: false }, { ...mama(), careOn: 'きのう' }, { ...mama(), sizeOn: 3 }, { ...mama(), usual: { lunch: { foods: [], from: '3月' } } },
+      { ...mama(), slimKg: '60' }, { ...mama(), checked: false }, { ...mama(), careOn: 'きのう' }, { ...mama(), breakfastTurns: TODAY }, { ...mama(), breakfastTurns: ['きのう'] }, { ...mama(), sizeOn: 3 }, { ...mama(), usual: { lunch: { foods: [], from: '3月' } } },
       null, [], {}, { ...mama(), sex: 'x' }, { ...mama(), weightKg: '58' }, { ...mama(), heightCm: 0 }, { ...mama(), goal: 'fast' },
       { ...mama(), window: { start: 12, hours: 9 } }, { ...mama(), log: { きのう: {} } }, { ...mama(), usual: { lunch: { foods: 'ramen' } } }, { ...mama(), weights: [{ date: TODAY }] },
     ]) {

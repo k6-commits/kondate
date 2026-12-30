@@ -288,9 +288,15 @@ export function fitWindow(body: Body, w: EatWindow): EatWindow | undefined {
 /** 食べる時間に、朝が入らないか（始まりが9時よりあと）。 */
 export const windowSkipsBreakfast = (w: EatWindow | undefined): boolean => !!w && w.start > 9;
 
-/** 朝を食べない人か（食べる時間に入らない、または、いつもの朝を「食べない」にした）。 */
-export function skipsBreakfast(body: Body | undefined): boolean {
-  return !!body && (windowSkipsBreakfast(body.window) || body.usual?.breakfast?.foods.length === 0);
+/**
+ * 朝を食べない人か（食べる時間に入らない、または、いつもの朝を「食べない」にした）。
+ * date：その日は、どうだったか（そのあとで変わった回数が奇数なら、いまと逆）。なければ、いま。
+ */
+export function skipsBreakfast(body: Body | undefined, date?: ISODate): boolean {
+  if (!body) return false;
+  const now = windowSkipsBreakfast(body.window) || body.usual?.breakfast?.foods.length === 0;
+  const turns = date ? (body.breakfastTurns ?? []).filter((d) => d > date).length : 0;
+  return turns % 2 === 1 ? !now : now;
 }
 
 // ---------------------------------------------------------------------------
@@ -298,19 +304,19 @@ export function skipsBreakfast(body: Body | undefined): boolean {
 // ---------------------------------------------------------------------------
 
 /** 1食の量の倍率（朝を食べない人は、残りの食事が少し多くなる）。 */
-const mealBoost = (body: Body): number => (skipsBreakfast(body) ? 1 / (1 - BREAKFAST_SHARE) : 1);
+const mealBoost = (body: Body, date?: ISODate): number => (skipsBreakfast(body, date) ? 1 / (1 - BREAKFAST_SHARE) : 1);
 
-/** 夕食のめやす kcal。 */
-export const dinnerKcal = (body: Body): number => targetOf(body) * mealBoost(body) * DINNER_SHARE;
+/** 夕食のめやす kcal（date：過ぎた日の分を数えるとき）。 */
+export const dinnerKcal = (body: Body, date?: ISODate): number => targetOf(body) * mealBoost(body, date) * DINNER_SHARE;
 
 /**
  * 1人分の大きさ（大人1人分を 1 とする。0.1 きざみ）。体の情報があれば必要な量から、なければ年齢の区分から。
- * 筋トレの人は、おかず（たんぱく質）を増やして、その分ごはんを減らす。
+ * 筋トレの人は、おかず（たんぱく質）を増やして、その分ごはんを減らす。date：過ぎた日の分を数えるとき。
  */
-export function portionOf(member: Pick<Member, 'ageBand' | 'body'>): number {
+export function portionOf(member: Pick<Member, 'ageBand' | 'body'>, date?: ISODate): number {
   const { body, ageBand } = member;
   if (!body || ageBand === 'infant') return SERVING_WEIGHT[ageBand];
-  const m = (targetOf(body) * mealBoost(body)) / REFERENCE_KCAL + (body.goal === 'build' ? 0.15 : 0);
+  const m = (targetOf(body) * mealBoost(body, date)) / REFERENCE_KCAL + (body.goal === 'build' ? 0.15 : 0);
   return Math.round(between(m, [0.3, 1.8]) * 10) / 10;
 }
 
@@ -427,9 +433,10 @@ export function keepPast(body: Body, slot: EatSlot, today: ISODate, otherwise?: 
  * - 妊娠・授乳の時期を選んだ日（しばらくたったら、もう一度聞く）。
  * - 「はじめる前に」に答えたこと（やめたあとで、また始めるときには聞かない）。
  * - 食べる時間を変えて、朝を食べるかどうかが変わったら、過ぎた日の朝は、そのときのまま残す。
+ * - 朝を食べるかどうかが変わった日（過ぎた日の量は、前の大きさのまま数える。その日のうちに戻したら、変えなかったのと同じ）。
  */
 export function noteBody(prev: Body | undefined, next: Body, today: ISODate): Body {
-  const { slimKg, careOn, ...rest } = next;
+  const { slimKg, careOn, breakfastTurns: _, ...rest } = next;
   let out: Body = rest;
   if (prev && wasChecked(prev)) out.checked = true;
   if (next.goal === 'slim') out.slimKg = prev?.goal === 'slim' ? (slimKg ?? slimStart(prev)) : next.weightKg;
@@ -439,6 +446,13 @@ export function noteBody(prev: Body | undefined, next: Body, today: ISODate): Bo
     const { log } = keepPast({ ...prev, log: next.log }, 'breakfast', today, { foods: ['plan'] });
     if (log) out = { ...out, log };
   }
+  const turns = (prev?.breakfastTurns ?? []).filter((d) => d > addDays(today, -LOG_DAYS));
+  if (prev && skipsBreakfast(prev) !== skipsBreakfast(next)) {
+    const at = turns.indexOf(today);
+    if (at >= 0) turns.splice(at, 1);
+    else turns.push(today);
+  }
+  if (turns.length > 0) out.breakfastTurns = turns;
   return out;
 }
 
@@ -473,6 +487,7 @@ export function isBody(v: unknown): v is Body {
     (v.slimKg === undefined || isNumIn(v.slimKg, 3, 400)) &&
     (v.checked === undefined || v.checked === true) &&
     (v.careOn === undefined || isDate(v.careOn)) &&
+    (v.breakfastTurns === undefined || (Array.isArray(v.breakfastTurns) && v.breakfastTurns.every(isDate))) &&
     (v.window === undefined || (isRecord(v.window) && isNumIn(v.window.start, 0, 23) && isOneOf(v.window.hours, EAT_HOURS))) &&
     (v.care === undefined || isOneOf(v.care, CARES)) &&
     (v.rice === undefined || isNumIn(v.rice, 0, 3)) &&

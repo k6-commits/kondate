@@ -42,7 +42,7 @@ function eatsLunch({ body }: Member, date: ISODate | undefined, everyone: boolea
  */
 export function slotAmount(household: Household, slot: ExtraSlot, date?: ISODate): { people: number; servings: number } {
   if (slot === 'breakfast') {
-    const skip = household.members.filter((m) => skipsBreakfast(m.body)).map((m) => m.id);
+    const skip = household.members.filter((m) => skipsBreakfast(m.body, date)).map((m) => m.id);
     return { people: eatingMembers(household, skip).length, servings: servingsFor(household, skip) };
   }
   const people = lunchCountOf(household.settings);

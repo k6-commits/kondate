@@ -200,6 +200,48 @@ describe('1日に食べた量', () => {
     expect(noteBody(body(), body({ window: { start: 7, hours: 12 } }), THU).log).toBeUndefined();
   });
 
+  it('家族みんなが朝を食べなくなっても、過ぎた日の朝の献立と、その日の量は変わらない', () => {
+    const three = { meals: 'three' as const, lunchStyle: 'home' as const, lunchCount: 1 };
+    const alone = (b: Body): AppState => {
+      const s = { ...family(b, undefined, three), today: THU };
+      return { ...s, household: { ...s.household, members: [{ ...s.household.members[0], body: b }] } };
+    };
+    const kcal = (s: AppState, date: string) => day(s, 21, date).slots.map((x) => [x.kind, Math.round(x.nutrients.kcal)]);
+    const breakfast = (s: AppState, date: string) => extrasOn(s.household, catalog, date).some((x) => x.slot === 'breakfast');
+    const was = alone(body());
+    expect(day(was, 21, MON).slots.map((x) => x.kind)).toEqual(['plan', 'plan', 'unset', 'plan']);
+    const window = { start: 12, hours: 8 as const };
+    const { window: _, ...open } = noteBody(body(), body({ window }), THU);
+    const none = recordEaten(body(), 'breakfast', THU, { foods: [] }, true, THU);
+    // 食べる時間を変えたとき・「いつも」の朝を「食べない」にしたとき（2つ目は、その日のうちに戻した体）
+    const cases: [Body, Body][] = [
+      [body({ window }), open],
+      [none, recordEaten(none, 'breakfast', THU, { foods: ['plan'] }, true, THU)],
+    ];
+    for (const [next, again] of cases) {
+      const changed = noteBody(body(), next, THU);
+      const now = alone(changed);
+      expect(kcal(now, MON)).toEqual(kcal(was, MON));
+      expect([breakfast(now, MON), breakfast(now, THU)]).toEqual([true, false]);
+      // 今日からは、朝の分をほかの食事に分ける
+      expect(day(now, 21, THU).slots[1].nutrients.kcal).toBeGreaterThan(day(was, 21, THU).slots[1].nutrients.kcal * 1.2);
+      // その日のうちに戻したら、元のまま
+      const back = noteBody(changed, again, THU);
+      expect(back.breakfastTurns).toBeUndefined();
+      expect([kcal(alone(back), MON), kcal(alone(back), THU)]).toEqual([kcal(was, MON), kcal(was, THU)]);
+    }
+    // 朝を食べるようにしたとき
+    const off = alone(body({ window }));
+    const on = alone(noteBody(body({ window }), body(), THU));
+    expect(kcal(on, MON).slice(1)).toEqual(kcal(off, MON).slice(1));
+    expect([breakfast(on, MON), breakfast(on, THU)]).toEqual([false, true]);
+    // 火曜にはじめて、木曜にやめた：月曜と木曜は朝を食べる大きさ、火曜は朝を食べない大きさ
+    const tried = noteBody(body(), body({ window }), TUE);
+    const { window: __, ...stopped } = tried;
+    const both = noteBody(tried, stopped, THU);
+    expect([MON, TUE, THU].map((d) => portionOf({ ageBand: 'adult', body: both }, d))).toEqual([0.9, 1.2, 0.9]);
+  });
+
   it('食べる時間に朝が入らない人が朝を食べた日は、「いつも」にせず、その日の記録にする', () => {
     const b = body({ window: { start: 12, hours: 8 } });
     expect(canBeUsual(b, 'breakfast')).toBe(false);
